@@ -17,7 +17,7 @@ type Student = {
 };
 
 type AttendanceStatus = "present" | "absent" | "late" | "leave";
-type AttendanceFilter = "all" | AttendanceStatus;
+type AttendanceFilter = "all" | "present" | "absent" | "leave";
 
 type ReportRow = {
   studentId: string;
@@ -62,6 +62,8 @@ export default function AttendancePage() {
   const [reportFrom, setReportFrom] = useState(monthStart());
   const [reportTo, setReportTo] = useState(today());
   const [reportRows, setReportRows] = useState<ReportRow[]>([]);
+  const [reportFilter, setReportFilter] =
+    useState<AttendanceFilter>("all");
   const [reportLoading, setReportLoading] = useState(false);
   const [reportNotice, setReportNotice] = useState("");
 
@@ -101,6 +103,9 @@ export default function AttendancePage() {
       setLoading(true);
       setNotice("");
       setAttendanceFilter("all");
+      setReportRows([]);
+      setReportFilter("all");
+      setReportNotice("");
 
       const client = supabase;
 
@@ -243,6 +248,7 @@ export default function AttendancePage() {
     setReportLoading(true);
     setReportNotice("");
     setReportRows([]);
+    setReportFilter("all");
 
     const client = supabase;
 
@@ -317,6 +323,23 @@ export default function AttendancePage() {
     return statuses[student.id] === attendanceFilter;
   });
 
+  const filteredReportRows = reportRows.filter((row) => {
+    if (reportFilter === "all") return true;
+    return row[reportFilter] > 0;
+  });
+
+  const reportPresentCount = reportRows.filter(
+    (row) => row.present > 0
+  ).length;
+
+  const reportAbsentCount = reportRows.filter(
+    (row) => row.absent > 0
+  ).length;
+
+  const reportLeaveCount = reportRows.filter(
+    (row) => row.leave > 0
+  ).length;
+
   const inputStyle = {
     padding: "11px",
     border: "1px solid #d1d5db",
@@ -325,13 +348,16 @@ export default function AttendancePage() {
     boxSizing: "border-box" as const,
   };
 
-  const filterButtonStyle = (filter: AttendanceFilter) => ({
+  const filterButtonStyle = (
+    filter: AttendanceFilter,
+    selectedFilter: AttendanceFilter
+  ) => ({
     padding: "10px 16px",
     borderRadius: "7px",
     border: "1px solid",
-    borderColor: attendanceFilter === filter ? "#1d4ed8" : "#d1d5db",
-    background: attendanceFilter === filter ? "#1d4ed8" : "white",
-    color: attendanceFilter === filter ? "white" : "#334155",
+    borderColor: selectedFilter === filter ? "#1d4ed8" : "#d1d5db",
+    background: selectedFilter === filter ? "#1d4ed8" : "white",
+    color: selectedFilter === filter ? "white" : "#334155",
     fontWeight: 600,
     cursor: "pointer",
   });
@@ -386,6 +412,7 @@ export default function AttendancePage() {
                 setReportRows([]);
                 setReportNotice("");
                 setAttendanceFilter("all");
+                setReportFilter("all");
               }}
             >
               <option value="">Choose a class</option>
@@ -464,7 +491,7 @@ export default function AttendancePage() {
           <button
             type="button"
             onClick={() => setAttendanceFilter("all")}
-            style={filterButtonStyle("all")}
+            style={filterButtonStyle("all", attendanceFilter)}
           >
             All ({students.length})
           </button>
@@ -472,7 +499,7 @@ export default function AttendancePage() {
           <button
             type="button"
             onClick={() => setAttendanceFilter("present")}
-            style={filterButtonStyle("present")}
+            style={filterButtonStyle("present", attendanceFilter)}
           >
             Present ({presentCount})
           </button>
@@ -480,7 +507,7 @@ export default function AttendancePage() {
           <button
             type="button"
             onClick={() => setAttendanceFilter("absent")}
-            style={filterButtonStyle("absent")}
+            style={filterButtonStyle("absent", attendanceFilter)}
           >
             Absent ({absentCount})
           </button>
@@ -488,7 +515,7 @@ export default function AttendancePage() {
           <button
             type="button"
             onClick={() => setAttendanceFilter("leave")}
-            style={filterButtonStyle("leave")}
+            style={filterButtonStyle("leave", attendanceFilter)}
           >
             Leave ({leaveCount})
           </button>
@@ -647,47 +674,95 @@ export default function AttendancePage() {
         )}
 
         {reportRows.length > 0 && (
-          <div style={{ overflowX: "auto", marginTop: "20px" }}>
-            <table
+          <>
+            <div
               style={{
-                width: "100%",
-                borderCollapse: "collapse",
-                minWidth: "750px",
-                textAlign: "left",
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+                marginTop: "20px",
+                marginBottom: "18px",
               }}
             >
-              <thead>
-                <tr style={{ background: "#f1f5f9" }}>
-                  <th style={{ padding: "12px" }}>Student</th>
-                  <th style={{ padding: "12px" }}>Admission No.</th>
-                  <th style={{ padding: "12px" }}>Present</th>
-                  <th style={{ padding: "12px" }}>Absent</th>
-                  <th style={{ padding: "12px" }}>Late</th>
-                  <th style={{ padding: "12px" }}>Leave</th>
-                  <th style={{ padding: "12px" }}>Total</th>
-                </tr>
-              </thead>
+              <button
+                type="button"
+                onClick={() => setReportFilter("all")}
+                style={filterButtonStyle("all", reportFilter)}
+              >
+                All ({reportRows.length})
+              </button>
 
-              <tbody>
-                {reportRows.map((row) => (
-                  <tr
-                    key={row.studentId}
-                    style={{ borderTop: "1px solid #e5e7eb" }}
-                  >
-                    <td style={{ padding: "12px" }}>{row.name}</td>
-                    <td style={{ padding: "12px" }}>{row.admissionNo}</td>
-                    <td style={{ padding: "12px" }}>{row.present}</td>
-                    <td style={{ padding: "12px" }}>{row.absent}</td>
-                    <td style={{ padding: "12px" }}>{row.late}</td>
-                    <td style={{ padding: "12px" }}>{row.leave}</td>
-                    <td style={{ padding: "12px", fontWeight: 700 }}>
-                      {row.total}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              <button
+                type="button"
+                onClick={() => setReportFilter("present")}
+                style={filterButtonStyle("present", reportFilter)}
+              >
+                Present ({reportPresentCount})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setReportFilter("absent")}
+                style={filterButtonStyle("absent", reportFilter)}
+              >
+                Absent ({reportAbsentCount})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setReportFilter("leave")}
+                style={filterButtonStyle("leave", reportFilter)}
+              >
+                Leave ({reportLeaveCount})
+              </button>
+            </div>
+
+            {filteredReportRows.length === 0 ? (
+              <p>No students found for this report filter.</p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table
+                  style={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    minWidth: "750px",
+                    textAlign: "left",
+                  }}
+                >
+                  <thead>
+                    <tr style={{ background: "#f1f5f9" }}>
+                      <th style={{ padding: "12px" }}>Student</th>
+                      <th style={{ padding: "12px" }}>Admission No.</th>
+                      <th style={{ padding: "12px" }}>Present</th>
+                      <th style={{ padding: "12px" }}>Absent</th>
+                      <th style={{ padding: "12px" }}>Late</th>
+                      <th style={{ padding: "12px" }}>Leave</th>
+                      <th style={{ padding: "12px" }}>Total</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {filteredReportRows.map((row) => (
+                      <tr
+                        key={row.studentId}
+                        style={{ borderTop: "1px solid #e5e7eb" }}
+                      >
+                        <td style={{ padding: "12px" }}>{row.name}</td>
+                        <td style={{ padding: "12px" }}>{row.admissionNo}</td>
+                        <td style={{ padding: "12px" }}>{row.present}</td>
+                        <td style={{ padding: "12px" }}>{row.absent}</td>
+                        <td style={{ padding: "12px" }}>{row.late}</td>
+                        <td style={{ padding: "12px" }}>{row.leave}</td>
+                        <td style={{ padding: "12px", fontWeight: 700 }}>
+                          {row.total}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </section>
     </main>
