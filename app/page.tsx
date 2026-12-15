@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { supabase } from "../lib/supabase";
 import {
   LayoutDashboard, Users, GraduationCap, BookOpen, CalendarCheck,
   Wallet, ClipboardList, Bell, Settings, Search, Menu, ChevronDown,
@@ -31,7 +32,21 @@ export default function Home() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [role, setRole] = useState("Administrator");
+async function handleLogout() {
+  if (!supabase) {
+    setNotice("Supabase is not configured.");
+    return;
+  }
 
+  const { error } = await supabase.auth.signOut();
+
+  if (error) {
+    setNotice(error.message);
+    return;
+  }
+
+  window.location.href = "/login";
+}
   const select = (label: string) => {
     setActive(label);
     setMobileOpen(false);
@@ -65,7 +80,10 @@ export default function Home() {
       <section className="main-area">
         <header className="topbar">
           <div className="top-left"><button className="menu-button" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu/></button><div className="crumb">Workspace <span>/</span> <b>{active}</b></div></div>
-          <div className="top-actions"><div className="searchbox"><Search size={17}/><input placeholder="Search anything..." /></div><button className="icon-button notification" aria-label="Notifications"><Bell size={19}/><i/></button><div className="top-user"><div className="profile-avatar">MS</div><div><b>Admin</b><small>College</small></div><ChevronDown size={15}/></div></div>
+          <div className="top-actions"><div className="searchbox"><Search size={17}/><input placeholder="Search anything..." /></div><button className="icon-button notification" aria-label="Notifications"><Bell size={19}/><i/></button> <button className="outline-btn" onClick={handleLogout}>
+  Logout
+</button><div className="top-user">
+   <div className="profile-avatar">MS</div><div><b>Admin</b><small>College</small></div><ChevronDown size={15}/></div></div>
         </header>
 
         <div className="content">
