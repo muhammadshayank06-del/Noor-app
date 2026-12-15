@@ -18,12 +18,30 @@ type Student = {
 
 type AttendanceStatus = "present" | "absent" | "late" | "leave";
 
+type ReportRow = {
+  studentId: string;
+  name: string;
+  admissionNo: string;
+  present: number;
+  absent: number;
+  late: number;
+  leave: number;
+  total: number;
+};
+
 const today = () => {
   const date = new Date();
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+};
+
+const monthStart = () => {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}-01`;
 };
 
 export default function AttendancePage() {
@@ -36,6 +54,12 @@ export default function AttendancePage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+
+  const [reportFrom, setReportFrom] = useState(monthStart());
+  const [reportTo, setReportTo] = useState(today());
+  const [reportRows, setReportRows] = useState<ReportRow[]>([]);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportNotice, setReportNotice] = useState("");
 
   useEffect(() => {
     async function loadClasses() {
@@ -66,6 +90,7 @@ export default function AttendancePage() {
         setStudents([]);
         setStatuses({});
         setRecords({});
+        setReportRows([]);
         return;
       }
 
@@ -174,7 +199,10 @@ export default function AttendancePage() {
         .in("student_id", students.map((student) => student.id));
 
       if (error) {
-        setNotice("Attendance saved, but records could not be refreshed: " + error.message);
+        setNotice(
+          "Attendance saved, but records could not be refreshed: " +
+            error.message
+        );
       } else {
         const updatedRecords: Record<string, string> = {};
 
@@ -188,6 +216,79 @@ export default function AttendancePage() {
     }
 
     setSaving(false);
+  }
+
+  async function generateReport() {
+    if (!supabase || !classId) {
+      setReportNotice("Please select a class first.");
+      return;
+    }
+
+    if (!reportFrom || !reportTo || reportFrom > reportTo) {
+      setReportNotice("Please select a valid date range.");
+      return;
+    }
+
+    if (students.length === 0) {
+      setReportNotice("No students found in this class.");
+      setReportRows([]);
+      return;
+    }
+
+    setReportLoading(true);
+    setReportNotice("");
+    setReportRows([]);
+
+    const client = supabase;
+
+    const { data, error } = await client
+      .from("attendance")
+      .select("student_id, status, attendance_date")
+      .in("student_id", students.map((student) => student.id))
+      .gte("attendance_date", reportFrom)
+      .lte("attendance_date", reportTo);
+
+    if (error) {
+      setReportNotice(error.message);
+      setReportLoading(false);
+      return;
+    }
+
+    const rows: ReportRow[] = students.map((student) => ({
+      studentId: student.id,
+      name: student.full_name || "Unnamed",
+      admissionNo: student.admission_no,
+      present: 0,
+      absent: 0,
+      late: 0,
+      leave: 0,
+      total: 0,
+    }));
+
+    const rowMap = new Map(
+      rows.map((row) => [row.studentId, row])
+    );
+
+    (data || []).forEach((record) => {
+      const row = rowMap.get(record.student_id);
+      if (!row) return;
+
+      const status = record.status as AttendanceStatus;
+
+      if (
+        status === "present" ||
+        status === "absent" ||
+        status === "late" ||
+        status === "leave"
+      ) {
+        row[status] += 1;
+        row.total += 1;
+      }
+    });
+
+    setReportRows(rows);
+    setReportNotice("Attendance report generated successfully.");
+    setReportLoading(false);
   }
 
   const presentCount = students.filter(
@@ -259,7 +360,11 @@ export default function AttendancePage() {
             <select
               style={inputStyle}
               value={classId}
-              onChange={(e) => setClassId(e.target.value)}
+              onChange={(e) => {
+                setClassId(e.target.value);
+                setReportRows([]);
+                setReportNotice("");
+              }}
             >
               <option value="">Choose a class</option>
               {classes.map((schoolClass) => (
@@ -318,6 +423,7 @@ export default function AttendancePage() {
           border: "1px solid #e5e7eb",
           borderRadius: "12px",
           padding: "20px",
+          marginBottom: "24px",
         }}
       >
         <h2 style={{ fontSize: "20px", fontWeight: 700 }}>
@@ -397,11 +503,125 @@ export default function AttendancePage() {
                 border: 0,
                 borderRadius: "7px",
                 fontWeight: 600,
+                cursor: "pointer",
               }}
             >
               {saving ? "Saving..." : "Save Attendance"}
             </button>
           </>
+        )}
+      </section>
+
+      <section
+        style={{
+          background: "white",
+          border: "1px solid #e5e7eb",
+          borderRadius: "12px",
+          padding: "20px",
+        }}
+      >
+        <h2 style={{ fontSize: "22px", fontWeight: 700 }}>
+          Attendance Report
+        </h2>
+
+        <p style={{ color: "#64748b" }}>
+          View each student's attendance summary for a selected period.
+        </p>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+            gap: "16px",
+            marginTop: "18px",
+          }}
+        >
+          <label>
+            <strong>From Date</strong>
+            <input
+              type="date"
+              style={inputStyle}
+              value={reportFrom}
+              onChange={(e) => setReportFrom(e.target.value)}
+            />
+          </label>
+
+          <label>
+            <strong>To Date</strong>
+            <input
+              type="date"
+              style={inputStyle}
+              value={reportTo}
+              onChange={(e) => setReportTo(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <button
+          onClick={generateReport}
+          disabled={reportLoading || loading || !classId}
+          style={{
+            marginTop: "18px",
+            padding: "12px 22px",
+            background: "#0f766e",
+            color: "white",
+            border: 0,
+            borderRadius: "7px",
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          {reportLoading ? "Generating..." : "Generate Report"}
+        </button>
+
+        {reportNotice && (
+          <p style={{ color: "#1e40af", marginTop: "14px" }}>
+            {reportNotice}
+          </p>
+        )}
+
+        {reportRows.length > 0 && (
+          <div style={{ overflowX: "auto", marginTop: "20px" }}>
+            <table
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                minWidth: "750px",
+                textAlign: "left",
+              }}
+            >
+              <thead>
+                <tr style={{ background: "#f1f5f9" }}>
+                  <th style={{ padding: "12px" }}>Student</th>
+                  <th style={{ padding: "12px" }}>Admission No.</th>
+                  <th style={{ padding: "12px" }}>Present</th>
+                  <th style={{ padding: "12px" }}>Absent</th>
+                  <th style={{ padding: "12px" }}>Late</th>
+                  <th style={{ padding: "12px" }}>Leave</th>
+                  <th style={{ padding: "12px" }}>Total</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {reportRows.map((row) => (
+                  <tr
+                    key={row.studentId}
+                    style={{ borderTop: "1px solid #e5e7eb" }}
+                  >
+                    <td style={{ padding: "12px" }}>{row.name}</td>
+                    <td style={{ padding: "12px" }}>{row.admissionNo}</td>
+                    <td style={{ padding: "12px" }}>{row.present}</td>
+                    <td style={{ padding: "12px" }}>{row.absent}</td>
+                    <td style={{ padding: "12px" }}>{row.late}</td>
+                    <td style={{ padding: "12px" }}>{row.leave}</td>
+                    <td style={{ padding: "12px", fontWeight: 700 }}>
+                      {row.total}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </main>
