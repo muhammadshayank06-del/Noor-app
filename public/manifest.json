@@ -1,0 +1,10 @@
+{
+  "name": "Noor App School Management",
+  "short_name": "Noor App",
+  "description": "School and college management portal",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f8f7",
+  "theme_color": "#123c35",
+  "icons": []
+}
