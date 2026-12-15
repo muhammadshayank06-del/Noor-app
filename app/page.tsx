@@ -1,14 +1,14 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabase";
 import {
   LayoutDashboard, Users, GraduationCap, BookOpen, CalendarCheck,
   Wallet, ClipboardList, Bell, Settings, Search, Menu, ChevronDown,
-  ArrowUpRight, MoreHorizontal, Plus, Download, Clock3, CheckCircle2,
-  TrendingUp, X, School, FileText, MessageSquare
+  ArrowUpRight, MoreHorizontal, Plus, Download, TrendingUp, X,
+  School, FileText, MessageSquare
 } from "lucide-react";
 
 type NavItem = {
@@ -43,6 +43,25 @@ export default function Home() {
   const [active, setActive] = useState("Overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [totalStudents, setTotalStudents] = useState<number | null>(null);
+
+  useEffect(() => {
+    async function loadStudentCount() {
+      if (!supabase) return;
+
+      const { count, error } = await supabase
+        .from("students")
+        .select("*", { count: "exact", head: true });
+
+      if (!error) {
+        setTotalStudents(count ?? 0);
+      } else {
+        console.error("Student count error:", error.message);
+      }
+    }
+
+    loadStudentCount();
+  }, []);
 
   async function handleLogout() {
     if (!supabase) {
@@ -74,9 +93,7 @@ export default function Home() {
     }
 
     if (label !== "Overview") {
-      setNotice(
-        `${label} module is not connected yet.`
-      );
+      setNotice(`${label} module is not connected yet.`);
     } else {
       setNotice("");
     }
@@ -288,9 +305,13 @@ export default function Home() {
               <div className="stats-grid">
                 <Stat
                   title="Total students"
-                  value="1,248"
-                  change="+8.2%"
-                  note="vs. last month"
+                  value={
+                    totalStudents === null
+                      ? "Loading..."
+                      : totalStudents.toLocaleString()
+                  }
+                  change=""
+                  note="Registered students"
                   icon={<GraduationCap/>}
                   tone="green"
                 />
@@ -397,9 +418,7 @@ export default function Home() {
                     <Quick
                       icon={<UserPlusIcon/>}
                       label="Add student"
-                      onClick={() =>
-                        router.push("/students")
-                      }
+                      onClick={() => router.push("/students")}
                     />
 
                     <Quick
@@ -536,7 +555,7 @@ function Stat({
 
       <div className="stat-foot">
         <b>
-          <TrendingUp size={13}/>{change}
+          {change && <><TrendingUp size={13}/>{change}</>}
         </b>
         <span>{note}</span>
       </div>
