@@ -1,0 +1,383 @@
+
+"use client";
+
+import { useEffect, useState } from "react";
+import { supabase } from "../../lib/supabase";
+
+type SchoolClass = {
+  id: string;
+  name: string;
+  section: string | null;
+};
+
+type Student = {
+  id: string;
+  full_name: string | null;
+  admission_no: string;
+};
+
+type AttendanceRecord = {
+  id: string;
+  student_id: string;
+};
+
+const today = () => {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+export default function AttendancePage() {
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [classId, setClassId] = useState("");
+  const [date, setDate] = useState(today());
+  const [students, setStudents] = useState<Student[]>([]);
+  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [records, setRecords] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    async function loadClasses() {
+      if (!supabase) {
+        setNotice("Supabase is not configured.");
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("classes")
+        .select("id, name, section")
+        .order("name");
+
+      if (error) {
+        setNotice(error.message);
+        return;
+      }
+
+      setClasses((data || []) as SchoolClass[]);
+    }
+
+    loadClasses();
+  }, []);
+
+  useEffect(() => {
+    async function loadStudents() {
+      if (!supabase || !classId || !date) {
+        setStudents([]);
+        setStatuses({});
+        setRecords({});
+        return;
+      }
+
+      setLoading(true);
+      setNotice("");
+
+      const { data: studentData, error: studentError } = await supabase
+        .from("students")
+        .select("id, full_name, admission_no")
+        .eq("class_id", classId)
+        .order("full_name");
+
+      if (studentError) {
+        setNotice(studentError.message);
+        setLoading(false);
+        return;
+      }
+
+      const studentList = (studentData || []) as Student[];
+      setStudents(studentList);
+
+      const initialStatuses: Record<string, string> = {};
+      const initialRecords: Record<string, string> = {};
+
+      studentList.forEach((student) => {
+        initialStatuses[student.id] = "Present";
+      });
+
+      if (studentList.length > 0) {
+        const { data: attendanceData, error: attendanceError } =
+          await supabase
+            .from("attendance")
+            .select("id, student_id, status")
+            .eq("attendance_date", date)
+            .in(
+              "student_id",
+              studentList.map((student) => student.id)
+            );
+
+        if (attendanceError) {
+          setNotice(attendanceError.message);
+          setLoading(false);
+          return;
+        }
+
+        (attendanceData || []).forEach((record) => {
+          initialStatuses[record.student_id] = record.status;
+          initialRecords[record.student_id] = record.id;
+        });
+      }
+
+      setStatuses(initialStatuses);
+      setRecords(initialRecords);
+      setLoading(false);
+    }
+
+    loadStudents();
+  }, [classId, date]);
+
+  function changeStatus(studentId: string, status: string) {
+    setStatuses((previous) => ({
+      ...previous,
+      [studentId]: status,
+    }));
+  }
+
+  async function saveAttendance() {
+    if (!supabase || !classId || students.length === 0) {
+      setNotice("Please select a class with students.");
+      return;
+    }
+
+    setSaving(true);
+    setNotice("");
+
+    const results = await Promise.all(
+      students.map((student) => {
+        const recordId = records[student.id];
+        const attendanceData = {
+          student_id: student.id,
+          attendance_date: date,
+          status: statuses[student.id] || "Present",
+        };
+
+        return recordId
+          ? supabase
+              .from("attendance")
+              .update(attendanceData)
+              .eq("id", recordId)
+          : supabase.from("attendance").insert(attendanceData);
+      })
+    );
+
+    const failed = results.find((result) => result.error);
+
+    if (failed?.error) {
+      setNotice(failed.error.message);
+    } else {
+      setNotice("Attendance saved successfully!");
+    }
+
+    setSaving(false);
+  }
+
+  const presentCount = students.filter(
+    (student) => statuses[student.id] === "Present"
+  ).length;
+
+  const absentCount = students.filter(
+    (student) => statuses[student.id] === "Absent"
+  ).length;
+
+  const leaveCount = students.filter(
+    (student) => statuses[student.id] === "Leave"
+  ).length;
+
+  const inputStyle = {
+    padding: "11px",
+    border: "1px solid #d1d5db",
+    borderRadius: "7px",
+    width: "100%",
+    boxSizing: "border-box" as const,
+  };
+
+  return (
+    <main style={{ padding: "24px", maxWidth: "1100px", margin: "auto" }}>
+      <h1 style={{ fontSize: "28px", fontWeight: 700 }}>
+        Student Attendance
+      </h1>
+
+      <p style={{ color: "#64748b", marginBottom: "24px" }}>
+        Mark and manage daily student attendance.
+      </p>
+
+      {notice && (
+        <div
+          style={{
+            background: "#eff6ff",
+            color: "#1e40af",
+            padding: "12px",
+            borderRadius: "8px",
+            marginBottom: "18px",
+          }}
+        >
+          {notice}
+        </div>
+      )}
+
+      <section
+        style={{
+          background: "white",
+          padding: "20px",
+          border: "1px solid #e5e7eb",
+          borderRadius: "12px",
+          marginBottom: "20px",
+        }}
+      >
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gap: "16px",
+          }}
+        >
+          <label>
+            <strong>Select Class</strong>
+            <select
+              style={inputStyle}
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+            >
+              <option value="">Choose a class</option>
+              {classes.map((schoolClass) => (
+                <option key={schoolClass.id} value={schoolClass.id}>
+                  {schoolClass.name}
+                  {schoolClass.section ? ` - ${schoolClass.section}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            <strong>Attendance Date</strong>
+            <input
+              style={inputStyle}
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+          gap: "12px",
+          marginBottom: "20px",
+        }}
+      >
+        {[
+          ["Present", presentCount],
+          ["Absent", absentCount],
+          ["Leave", leaveCount],
+        ].map(([label, count]) => (
+          <div
+            key={label}
+            style={{
+              background: "white",
+              border: "1px solid #e5e7eb",
+              borderRadius: "10px",
+              padding: "16px",
+            }}
+          >
+            <div style={{ color: "#64748b" }}>{label}</div>
+            <strong style={{ fontSize: "25px" }}>{count}</strong>
+          </div>
+        ))}
+      </section>
+
+      <section
+        style={{
+          background: "white",
+          border: "1px solid #e5e7eb",
+          borderRadius: "12px",
+          padding: "20px",
+        }}
+      >
+        <h2 style={{ fontSize: "20px", fontWeight: 700 }}>
+          Student Attendance List
+        </h2>
+
+        {loading ? (
+          <p>Loading students...</p>
+        ) : !classId ? (
+          <p>Please select a class first.</p>
+        ) : students.length === 0 ? (
+          <p>No students found in this class.</p>
+        ) : (
+          <>
+            <div style={{ overflowX: "auto" }}>
+              <table
+                style={{
+                  width: "100%",
+                  borderCollapse: "collapse",
+                  minWidth: "550px",
+                  textAlign: "left",
+                }}
+              >
+                <thead>
+                  <tr style={{ background: "#f1f5f9" }}>
+                    <th style={{ padding: "12px" }}>Student Name</th>
+                    <th style={{ padding: "12px" }}>Admission No.</th>
+                    <th style={{ padding: "12px" }}>Attendance</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {students.map((student) => (
+                    <tr
+                      key={student.id}
+                      style={{ borderTop: "1px solid #e5e7eb" }}
+                    >
+                      <td style={{ padding: "12px" }}>
+                        {student.full_name || "Unnamed"}
+                      </td>
+
+                      <td style={{ padding: "12px" }}>
+                        {student.admission_no}
+                      </td>
+
+                      <td style={{ padding: "12px" }}>
+                        <select
+                          style={inputStyle}
+                          value={statuses[student.id] || "Present"}
+                          onChange={(e) =>
+                            changeStatus(student.id, e.target.value)
+                          }
+                        >
+                          <option value="Present">Present</option>
+                          <option value="Absent">Absent</option>
+                          <option value="Leave">Leave</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <button
+              onClick={saveAttendance}
+              disabled={saving}
+              style={{
+                marginTop: "20px",
+                padding: "12px 22px",
+                background: saving ? "#64748b" : "#1d4ed8",
+                color: "white",
+                border: 0,
+                borderRadius: "7px",
+                fontWeight: 600,
+              }}
+            >
+              {saving ? "Saving..." : "Save Attendance"}
+            </button>
+          </>
+        )}
+      </section>
+    </main>
+  );
+}
