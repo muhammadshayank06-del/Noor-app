@@ -38,11 +38,17 @@ export default function LoginPage() {
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-slate-100 p-4">
-      <form onSubmit={handleLogin} className="w-full max-w-md space-y-5 rounded-2xl bg-white p-8 shadow-lg">
+      <form
+        onSubmit={handleLogin}
+        className="w-full max-w-md space-y-5 rounded-2xl bg-white p-8 shadow-lg"
+      >
         <h1 className="text-3xl font-bold text-center text-slate-900">
           Noor App
         </h1>
-        <p className="text-center text-slate-500">College Admin Login</p>
+
+        <p className="text-center text-slate-500">
+          College Admin Login
+        </p>
 
         <input
           type="email"
@@ -75,4 +81,3 @@ export default function LoginPage() {
     </main>
   );
 }
-
