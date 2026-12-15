@@ -16,6 +16,8 @@ type Student = {
   admission_no: string;
 };
 
+type AttendanceStatus = "present" | "absent" | "late" | "leave";
+
 const today = () => {
   const date = new Date();
   const year = date.getFullYear();
@@ -29,7 +31,7 @@ export default function AttendancePage() {
   const [classId, setClassId] = useState("");
   const [date, setDate] = useState(today());
   const [students, setStudents] = useState<Student[]>([]);
-  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [statuses, setStatuses] = useState<Record<string, AttendanceStatus>>({});
   const [records, setRecords] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -70,7 +72,9 @@ export default function AttendancePage() {
       setLoading(true);
       setNotice("");
 
-      const { data: studentData, error: studentError } = await supabase
+      const client = supabase;
+
+      const { data: studentData, error: studentError } = await client
         .from("students")
         .select("id, full_name, admission_no")
         .eq("class_id", classId)
@@ -85,23 +89,20 @@ export default function AttendancePage() {
       const studentList = (studentData || []) as Student[];
       setStudents(studentList);
 
-      const initialStatuses: Record<string, string> = {};
+      const initialStatuses: Record<string, AttendanceStatus> = {};
       const initialRecords: Record<string, string> = {};
 
       studentList.forEach((student) => {
-        initialStatuses[student.id] = "Present";
+        initialStatuses[student.id] = "present";
       });
 
       if (studentList.length > 0) {
         const { data: attendanceData, error: attendanceError } =
-          await supabase
+          await client
             .from("attendance")
             .select("id, student_id, status")
             .eq("attendance_date", date)
-            .in(
-              "student_id",
-              studentList.map((student) => student.id)
-            );
+            .in("student_id", studentList.map((student) => student.id));
 
         if (attendanceError) {
           setNotice(attendanceError.message);
@@ -110,7 +111,8 @@ export default function AttendancePage() {
         }
 
         (attendanceData || []).forEach((record) => {
-          initialStatuses[record.student_id] = record.status;
+          initialStatuses[record.student_id] =
+            record.status as AttendanceStatus;
           initialRecords[record.student_id] = record.id;
         });
       }
@@ -123,7 +125,7 @@ export default function AttendancePage() {
     loadStudents();
   }, [classId, date]);
 
-  function changeStatus(studentId: string, status: string) {
+  function changeStatus(studentId: string, status: AttendanceStatus) {
     setStatuses((previous) => ({
       ...previous,
       [studentId]: status,
@@ -148,7 +150,7 @@ export default function AttendancePage() {
         const attendanceData = {
           student_id: student.id,
           attendance_date: date,
-          status: statuses[student.id] || "Present",
+          status: statuses[student.id] || "present",
         };
 
         return recordId
@@ -165,25 +167,23 @@ export default function AttendancePage() {
     if (failed?.error) {
       setNotice(failed.error.message);
     } else {
-      setNotice("Attendance saved successfully!");
-
-      const { data } = await client
+      const { data, error } = await client
         .from("attendance")
         .select("id, student_id")
         .eq("attendance_date", date)
-        .in(
-          "student_id",
-          students.map((student) => student.id)
-        );
+        .in("student_id", students.map((student) => student.id));
 
-      if (data) {
+      if (error) {
+        setNotice("Attendance saved, but records could not be refreshed: " + error.message);
+      } else {
         const updatedRecords: Record<string, string> = {};
 
-        data.forEach((record) => {
+        (data || []).forEach((record) => {
           updatedRecords[record.student_id] = record.id;
         });
 
         setRecords(updatedRecords);
+        setNotice("Attendance saved successfully!");
       }
     }
 
@@ -191,15 +191,19 @@ export default function AttendancePage() {
   }
 
   const presentCount = students.filter(
-    (student) => statuses[student.id] === "Present"
+    (student) => statuses[student.id] === "present"
   ).length;
 
   const absentCount = students.filter(
-    (student) => statuses[student.id] === "Absent"
+    (student) => statuses[student.id] === "absent"
+  ).length;
+
+  const lateCount = students.filter(
+    (student) => statuses[student.id] === "late"
   ).length;
 
   const leaveCount = students.filter(
-    (student) => statuses[student.id] === "Leave"
+    (student) => statuses[student.id] === "leave"
   ).length;
 
   const inputStyle = {
@@ -290,6 +294,7 @@ export default function AttendancePage() {
         {[
           ["Present", presentCount],
           ["Absent", absentCount],
+          ["Late", lateCount],
           ["Leave", leaveCount],
         ].map(([label, count]) => (
           <div
@@ -361,14 +366,18 @@ export default function AttendancePage() {
                       <td style={{ padding: "12px" }}>
                         <select
                           style={inputStyle}
-                          value={statuses[student.id] || "Present"}
+                          value={statuses[student.id] || "present"}
                           onChange={(e) =>
-                            changeStatus(student.id, e.target.value)
+                            changeStatus(
+                              student.id,
+                              e.target.value as AttendanceStatus
+                            )
                           }
                         >
-                          <option value="Present">Present</option>
-                          <option value="Absent">Absent</option>
-                          <option value="Leave">Leave</option>
+                          <option value="present">Present</option>
+                          <option value="absent">Absent</option>
+                          <option value="late">Late</option>
+                          <option value="leave">Leave</option>
                         </select>
                       </td>
                     </tr>
