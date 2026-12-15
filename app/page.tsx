@@ -383,7 +383,7 @@ export default function Home() {
             <School size={23}/>
           </div>
           <div>
-            <strong>NOOR<span>APP</span></strong>
+            <strong>ZAMORA</strong>
             <small>LEARN • GROW • SUCCEED</small>
           </div>
           <button
@@ -445,7 +445,7 @@ export default function Home() {
             </div>
             <b>Need help?</b>
             <p>
-              Contact your Noor App administrator for support.
+              Contact your ZAMORA administrator for support.
             </p>
             <a href="mailto:muhammadshayank06@gmail.com">
               Get support ↗
@@ -771,7 +771,7 @@ export default function Home() {
               </section>
 
               <footer>
-                © 2026 Noor App · School & College Management
+                © 2026 ZAMORA · School & College Management
                 <span>Built for better learning experiences.</span>
               </footer>
             </>
