@@ -23,6 +23,15 @@ type AttendanceDay = {
   other: number;
 };
 
+type RecentActivity = {
+  title: string;
+  detail: string;
+  time: string;
+  tag: string;
+  color: string;
+  createdAt: string;
+};
+
 const nav: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Students", icon: GraduationCap, href: "/students" },
@@ -35,12 +44,6 @@ const nav: NavItem[] = [
   { label: "Announcements", icon: Bell, href: "/announcements" },
   { label: "Homework", icon: FileText },
   { label: "Messages", icon: MessageSquare }
-];
-
-const activities = [
-  { title: "New student admission", detail: "A new student record was added", time: "09:42 AM", tag: "Admission", color: "mint" },
-  { title: "Attendance submitted", detail: "Class 10 – Section A", time: "09:15 AM", tag: "Attendance", color: "blue" },
-  { title: "Fee payment received", detail: "Monthly tuition fee recorded", time: "Yesterday", tag: "Fees", color: "gold" }
 ];
 
 function getDateKey(date: Date) {
@@ -65,6 +68,19 @@ function getWeekDays(date: Date) {
   });
 }
 
+function formatActivityTime(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Recently";
+  }
+
+  return date.toLocaleString("en-PK", {
+    dateStyle: "medium",
+    timeStyle: "short"
+  });
+}
+
 export default function Home() {
   const router = useRouter();
 
@@ -78,12 +94,15 @@ export default function Home() {
   const [attendanceToday, setAttendanceToday] = useState("Loading...");
   const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
   const [feesCollected, setFeesCollected] = useState<string>("Loading...");
+  const [recentActivities, setRecentActivities] = useState<RecentActivity[]>([]);
+  const [activityLoading, setActivityLoading] = useState(true);
 
   useEffect(() => {
     async function loadDashboardData() {
       if (!supabase) {
         setAttendanceToday("Unavailable");
         setFeesCollected("Unavailable");
+        setActivityLoading(false);
         return;
       }
 
@@ -110,7 +129,11 @@ export default function Home() {
         studentsResult,
         teachersResult,
         attendanceResult,
-        feesResult
+        feesResult,
+        recentStudents,
+        recentTeachers,
+        recentAttendance,
+        recentFees
       ] = await Promise.all([
         supabase
           .from("students")
@@ -131,7 +154,31 @@ export default function Home() {
           .select("amount")
           .eq("status", "paid")
           .gte("paid_at", monthStart.toISOString())
-          .lt("paid_at", nextMonthStart.toISOString())
+          .lt("paid_at", nextMonthStart.toISOString()),
+
+        supabase
+          .from("students")
+          .select("full_name, created_at")
+          .order("created_at", { ascending: false })
+          .limit(5),
+
+        supabase
+          .from("teachers")
+          .select("full_name, created_at")
+          .order("created_at", { ascending: false })
+          .limit(5),
+
+        supabase
+          .from("attendance")
+          .select("attendance_date, status, created_at")
+          .order("created_at", { ascending: false })
+          .limit(5),
+
+        supabase
+          .from("fee_records")
+          .select("amount, status, created_at")
+          .order("created_at", { ascending: false })
+          .limit(5)
       ]);
 
       if (studentsResult.error) {
@@ -161,55 +208,132 @@ export default function Home() {
       if (attendanceResult.error) {
         console.error("Attendance error:", attendanceResult.error.message);
         setAttendanceToday("Unavailable");
-        return;
-      }
+      } else {
+        const records = attendanceResult.data ?? [];
+        const validStatuses = ["present", "absent", "late", "leave"];
 
-      const records = attendanceResult.data ?? [];
-
-      const validStatuses = ["present", "absent", "late", "leave"];
-
-      const todayRecords = records.filter(
-        (record) =>
-          record.attendance_date === todayKey &&
-          validStatuses.includes(record.status?.toLowerCase())
-      );
-
-      const todayPresent = todayRecords.filter(
-        (record) => record.status?.toLowerCase() === "present"
-      ).length;
-
-      setAttendanceToday(
-        todayRecords.length === 0
-          ? "No data"
-          : `${Math.round((todayPresent / todayRecords.length) * 100)}%`
-      );
-
-      const days = weekDays.map((date) => {
-        const dateKey = getDateKey(date);
-
-        const dayRecords = records.filter(
+        const todayRecords = records.filter(
           (record) =>
-            record.attendance_date === dateKey &&
+            record.attendance_date === todayKey &&
             validStatuses.includes(record.status?.toLowerCase())
         );
 
-        const presentCount = dayRecords.filter(
+        const todayPresent = todayRecords.filter(
           (record) => record.status?.toLowerCase() === "present"
         ).length;
 
-        const percentage =
-          dayRecords.length > 0
-            ? Math.round((presentCount / dayRecords.length) * 100)
-            : 0;
+        setAttendanceToday(
+          todayRecords.length === 0
+            ? "No data"
+            : `${Math.round((todayPresent / todayRecords.length) * 100)}%`
+        );
 
-        return {
-          day: date.toLocaleDateString("en-US", { weekday: "short" }),
-          present: percentage,
-          other: dayRecords.length > 0 ? 100 - percentage : 0
-        };
-      });
+        const days = weekDays.map((date) => {
+          const dateKey = getDateKey(date);
 
-      setWeeklyAttendance(days);
+          const dayRecords = records.filter(
+            (record) =>
+              record.attendance_date === dateKey &&
+              validStatuses.includes(record.status?.toLowerCase())
+          );
+
+          const presentCount = dayRecords.filter(
+            (record) => record.status?.toLowerCase() === "present"
+          ).length;
+
+          const percentage =
+            dayRecords.length > 0
+              ? Math.round((presentCount / dayRecords.length) * 100)
+              : 0;
+
+          return {
+            day: date.toLocaleDateString("en-US", { weekday: "short" }),
+            present: percentage,
+            other: dayRecords.length > 0 ? 100 - percentage : 0
+          };
+        });
+
+        setWeeklyAttendance(days);
+      }
+
+      const combinedActivities: RecentActivity[] = [];
+
+      if (recentStudents.error) {
+        console.error("Recent students error:", recentStudents.error.message);
+      } else {
+        (recentStudents.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "New student admission",
+            detail: record.full_name || "Student record added",
+            time: formatActivityTime(record.created_at),
+            tag: "Admission",
+            color: "mint",
+            createdAt: record.created_at
+          });
+        });
+      }
+
+      if (recentTeachers.error) {
+        console.error("Recent teachers error:", recentTeachers.error.message);
+      } else {
+        (recentTeachers.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "Teacher record added",
+            detail: record.full_name || "Teacher record added",
+            time: formatActivityTime(record.created_at),
+            tag: "Teacher",
+            color: "blue",
+            createdAt: record.created_at
+          });
+        });
+      }
+
+      if (recentAttendance.error) {
+        console.error("Recent attendance error:", recentAttendance.error.message);
+      } else {
+        (recentAttendance.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "Attendance submitted",
+            detail: `${record.attendance_date} · ${record.status}`,
+            time: formatActivityTime(record.created_at),
+            tag: "Attendance",
+            color: "blue",
+            createdAt: record.created_at
+          });
+        });
+      }
+
+      if (recentFees.error) {
+        console.error("Recent fees error:", recentFees.error.message);
+      } else {
+        (recentFees.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "Fee record added",
+            detail: `Rs. ${Number(record.amount || 0).toLocaleString("en-PK")} · ${record.status}`,
+            time: formatActivityTime(record.created_at),
+            tag: "Fees",
+            color: "gold",
+            createdAt: record.created_at
+          });
+        });
+      }
+
+      combinedActivities.sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() -
+          new Date(a.createdAt).getTime()
+      );
+
+      setRecentActivities(combinedActivities.slice(0, 5));
+      setActivityLoading(false);
     }
 
     loadDashboardData();
@@ -599,42 +723,50 @@ export default function Home() {
 
                   <button
                     className="text-btn"
-                    onClick={() =>
-                      setNotice(
-                        "You are viewing the latest sample activity."
-                      )
-                    }
+                    onClick={() => router.refresh()}
                   >
-                    View all <ArrowUpRight size={15}/>
+                    Refresh <ArrowUpRight size={15}/>
                   </button>
                 </div>
 
                 <div className="activity-list">
-                  {activities.map((a, i) => (
-                    <div className="activity-row" key={a.title}>
-                      <div className={`activity-icon ${a.color}`}>
-                        {i === 0 ? (
-                          <GraduationCap size={18}/>
-                        ) : i === 1 ? (
-                          <CalendarCheck size={18}/>
-                        ) : (
-                          <Wallet size={18}/>
-                        )}
+                  {activityLoading ? (
+                    <p className="activity-empty">
+                      Loading recent activities...
+                    </p>
+                  ) : recentActivities.length === 0 ? (
+                    <p className="activity-empty">
+                      No recent activities found.
+                    </p>
+                  ) : (
+                    recentActivities.map((a, i) => (
+                      <div className="activity-row" key={`${a.tag}-${a.createdAt}-${i}`}>
+                        <div className={`activity-icon ${a.color}`}>
+                          {a.tag === "Admission" ? (
+                            <GraduationCap size={18}/>
+                          ) : a.tag === "Teacher" ? (
+                            <Users size={18}/>
+                          ) : a.tag === "Attendance" ? (
+                            <CalendarCheck size={18}/>
+                          ) : (
+                            <Wallet size={18}/>
+                          )}
+                        </div>
+
+                        <div className="activity-copy">
+                          <b>{a.title}</b>
+                          <small>{a.detail}</small>
+                        </div>
+
+                        <span className={`tag ${a.color}`}>
+                          {a.tag}
+                        </span>
+
+                        <time>{a.time}</time>
+                        <MoreHorizontal size={18} className="muted"/>
                       </div>
-
-                      <div className="activity-copy">
-                        <b>{a.title}</b>
-                        <small>{a.detail}</small>
-                      </div>
-
-                      <span className={`tag ${a.color}`}>
-                        {a.tag}
-                      </span>
-
-                      <time>{a.time}</time>
-                      <MoreHorizontal size={18} className="muted"/>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </section>
 
