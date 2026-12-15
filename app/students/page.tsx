@@ -41,6 +41,23 @@ const emptyForm = {
   status: "active",
 };
 
+const classOrder = [
+  "Nursery",
+  "Prep",
+  "Class 1",
+  "Class 2",
+  "Class 3",
+  "Class 4",
+  "Class 5",
+  "Class 6",
+  "Class 7",
+  "Class 8",
+  "Class 9",
+  "Class 10",
+  "Class 11",
+  "Class 12",
+];
+
 export default function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
@@ -75,7 +92,19 @@ export default function StudentsPage() {
     if (classResult.error) {
       setNotice(classResult.error.message);
     } else {
-      setClasses((classResult.data || []) as SchoolClass[]);
+      const sortedClasses = (
+        (classResult.data || []) as SchoolClass[]
+      ).sort((a, b) => {
+        const indexA = classOrder.indexOf(a.name);
+        const indexB = classOrder.indexOf(b.name);
+
+        return (
+          (indexA === -1 ? 999 : indexA) -
+          (indexB === -1 ? 999 : indexB)
+        );
+      });
+
+      setClasses(sortedClasses);
     }
 
     setLoading(false);
@@ -121,7 +150,9 @@ export default function StudentsPage() {
     setEditingId(null);
   }
 
-  async function saveStudent(event: React.FormEvent<HTMLFormElement>) {
+  async function saveStudent(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
     if (!supabase) {
@@ -156,7 +187,12 @@ export default function StudentsPage() {
       return;
     }
 
-    setNotice(editingId ? "Student updated successfully." : "Student added successfully.");
+    setNotice(
+      editingId
+        ? "Student updated successfully."
+        : "Student added successfully."
+    );
+
     resetForm();
     await loadData();
   }
@@ -199,6 +235,7 @@ export default function StudentsPage() {
 
   function className(classId: string | null) {
     const found = classes.find((item) => item.id === classId);
+
     return found
       ? `${found.name}${found.section ? " - " + found.section : ""}`
       : "Not assigned";
@@ -479,7 +516,15 @@ export default function StudentsPage() {
             >
               <thead>
                 <tr style={{ background: "#f1f5f9" }}>
-                  {["Name", "Admission No.", "Class", "Guardian", "Phone", "Status", "Actions"].map((heading) => (
+                  {[
+                    "Name",
+                    "Admission No.",
+                    "Class",
+                    "Guardian",
+                    "Phone",
+                    "Status",
+                    "Actions",
+                  ].map((heading) => (
                     <th
                       key={heading}
                       style={{ padding: "12px", fontSize: "13px" }}
@@ -489,15 +534,31 @@ export default function StudentsPage() {
                   ))}
                 </tr>
               </thead>
+
               <tbody>
                 {filteredStudents.map((student) => (
-                  <tr key={student.id} style={{ borderTop: "1px solid #e5e7eb" }}>
-                    <td style={{ padding: "12px" }}>{student.full_name || "—"}</td>
-                    <td style={{ padding: "12px" }}>{student.admission_no}</td>
-                    <td style={{ padding: "12px" }}>{className(student.class_id)}</td>
-                    <td style={{ padding: "12px" }}>{student.guardian_name || "—"}</td>
-                    <td style={{ padding: "12px" }}>{student.guardian_phone || "—"}</td>
-                    <td style={{ padding: "12px" }}>{student.status}</td>
+                  <tr
+                    key={student.id}
+                    style={{ borderTop: "1px solid #e5e7eb" }}
+                  >
+                    <td style={{ padding: "12px" }}>
+                      {student.full_name || "—"}
+                    </td>
+                    <td style={{ padding: "12px" }}>
+                      {student.admission_no}
+                    </td>
+                    <td style={{ padding: "12px" }}>
+                      {className(student.class_id)}
+                    </td>
+                    <td style={{ padding: "12px" }}>
+                      {student.guardian_name || "—"}
+                    </td>
+                    <td style={{ padding: "12px" }}>
+                      {student.guardian_phone || "—"}
+                    </td>
+                    <td style={{ padding: "12px" }}>
+                      {student.status}
+                    </td>
                     <td style={{ padding: "12px", whiteSpace: "nowrap" }}>
                       <button
                         onClick={() => editStudent(student)}
@@ -505,6 +566,7 @@ export default function StudentsPage() {
                       >
                         Edit
                       </button>
+
                       <button
                         onClick={() => deleteStudent(student.id)}
                         style={{ color: "#dc2626" }}
