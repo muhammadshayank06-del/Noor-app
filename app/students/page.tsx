@@ -9,37 +9,36 @@ type Student = {
   full_name: string | null;
   admission_no: string;
   class_id: string | null;
-  guardian_name: string | null;
-  guardian_phone: string | null;
+  gender: string | null;
   date_of_birth: string | null;
-  status: string;
+  admission_date: string | null;
   phone: string | null;
   email: string | null;
-  gender: string | null;
+  guardian_name: string | null;
+  guardian_phone: string | null;
   address: string | null;
-  admission_date: string | null;
+  status: string;
 };
 
 type SchoolClass = {
   id: string;
   name: string;
   section: string | null;
-  academic_year: string;
 };
 
 const emptyForm = {
   full_name: "",
   admission_no: "",
   class_id: "",
-  guardian_name: "",
-  guardian_phone: "",
+  gender: "",
   date_of_birth: "",
-  status: "active",
+  admission_date: "",
   phone: "",
   email: "",
-  gender: "",
+  guardian_name: "",
+  guardian_phone: "",
   address: "",
-  admission_date: "",
+  status: "active",
 };
 
 export default function StudentsPage() {
@@ -49,9 +48,7 @@ export default function StudentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
-  const [showForm, setShowForm] = useState(false);
 
   async function loadData() {
     if (!supabase) {
@@ -63,20 +60,22 @@ export default function StudentsPage() {
     setLoading(true);
 
     const [studentResult, classResult] = await Promise.all([
-      supabase.from("students").select("*").order("created_at", { ascending: false }),
-      supabase.from("classes").select("id, name, section, academic_year").order("name"),
+      supabase.from("students").select("*").order("created_at", {
+        ascending: false,
+      }),
+      supabase.from("classes").select("id, name, section").order("name"),
     ]);
 
     if (studentResult.error) {
       setNotice(studentResult.error.message);
     } else {
-      setStudents((studentResult.data ?? []) as Student[]);
+      setStudents((studentResult.data || []) as Student[]);
     }
 
     if (classResult.error) {
       setNotice(classResult.error.message);
     } else {
-      setClasses((classResult.data ?? []) as SchoolClass[]);
+      setClasses((classResult.data || []) as SchoolClass[]);
     }
 
     setLoading(false);
@@ -86,171 +85,432 @@ export default function StudentsPage() {
     loadData();
   }, []);
 
-  function updateField(field: keyof typeof emptyForm, value: string) {
-    setForm((previous) => ({ ...previous, [field]: value }));
+  function updateField(
+    field: keyof typeof emptyForm,
+    value: string
+  ) {
+    setForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
   }
 
-  function startEdit(student: Student) {
-    setForm({
-      full_name: student.full_name ?? "",
-      admission_no: student.admission_no,
-      class_id: student.class_id ?? "",
-      guardian_name: student.guardian_name ?? "",
-      guardian_phone: student.guardian_phone ?? "",
-      date_of_birth: student.date_of_birth ?? "",
-      status: student.status,
-      phone: student.phone ?? "",
-      email: student.email ?? "",
-      gender: student.gender ?? "",
-      address: student.address ?? "",
-      admission_date: student.admission_date ?? "",
-    });
+  function editStudent(student: Student) {
     setEditingId(student.id);
-    setShowForm(true);
-    setNotice("");
+
+    setForm({
+      full_name: student.full_name || "",
+      admission_no: student.admission_no || "",
+      class_id: student.class_id || "",
+      gender: student.gender || "",
+      date_of_birth: student.date_of_birth || "",
+      admission_date: student.admission_date || "",
+      phone: student.phone || "",
+      email: student.email || "",
+      guardian_name: student.guardian_name || "",
+      guardian_phone: student.guardian_phone || "",
+      address: student.address || "",
+      status: student.status || "active",
+    });
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function resetForm() {
+    setForm(emptyForm);
+    setEditingId(null);
   }
 
   async function saveStudent(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!supabase || saving) return;
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      return;
+    }
 
-    setSaving(true);
-    setNotice("");
-
-    const payload = {
-      ...form,
+    const studentData = {
+      full_name: form.full_name.trim(),
+      admission_no: form.admission_no.trim(),
       class_id: form.class_id || null,
+      gender: form.gender || null,
       date_of_birth: form.date_of_birth || null,
       admission_date: form.admission_date || null,
-      email: form.email || null,
       phone: form.phone || null,
-      gender: form.gender || null,
-      address: form.address || null,
+      email: form.email || null,
       guardian_name: form.guardian_name || null,
       guardian_phone: form.guardian_phone || null,
+      address: form.address || null,
+      status: form.status,
     };
 
     const result = editingId
-      ? await supabase.from("students").update(payload).eq("id", editingId)
-      : await supabase.from("students").insert(payload);
+      ? await supabase
+          .from("students")
+          .update(studentData)
+          .eq("id", editingId)
+      : await supabase.from("students").insert(studentData);
 
     if (result.error) {
       setNotice(result.error.message);
-    } else {
-      setNotice(editingId ? "Student updated successfully." : "Student added successfully.");
-      setForm(emptyForm);
-      setEditingId(null);
-      setShowForm(false);
-      await loadData();
+      return;
     }
 
-    setSaving(false);
+    setNotice(editingId ? "Student updated successfully." : "Student added successfully.");
+    resetForm();
+    await loadData();
   }
 
   async function deleteStudent(id: string) {
-    if (!supabase || !window.confirm("Are you sure you want to delete this student?")) return;
+    if (!supabase) return;
 
-    const { error } = await supabase.from("students").delete().eq("id", id);
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this student?"
+    );
+
+    if (!confirmed) return;
+
+    const { error } = await supabase
+      .from("students")
+      .delete()
+      .eq("id", id);
 
     if (error) {
       setNotice(error.message);
-    } else {
-      setNotice("Student deleted successfully.");
-      await loadData();
+      return;
     }
+
+    setNotice("Student deleted successfully.");
+    await loadData();
   }
 
-  const filteredStudents = students.filter((student) =>
-    `${student.full_name ?? ""} ${student.admission_no} ${student.guardian_name ?? ""}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
+  const filteredStudents = students.filter((student) => {
+    const text = [
+      student.full_name,
+      student.admission_no,
+      student.guardian_name,
+      student.phone,
+    ]
+      .join(" ")
+      .toLowerCase();
+
+    return text.includes(search.toLowerCase());
+  });
+
+  function className(classId: string | null) {
+    const found = classes.find((item) => item.id === classId);
+    return found
+      ? `${found.name}${found.section ? " - " + found.section : ""}`
+      : "Not assigned";
+  }
+
+  const inputStyle: React.CSSProperties = {
+    width: "100%",
+    padding: "11px",
+    border: "1px solid #d1d5db",
+    borderRadius: "7px",
+    fontSize: "14px",
+    boxSizing: "border-box",
+  };
+
+  const labelStyle: React.CSSProperties = {
+    display: "block",
+    marginBottom: "6px",
+    fontWeight: 600,
+    fontSize: "13px",
+  };
 
   return (
-    <main style={{ padding: 24, maxWidth: 1200, margin: "auto", color: "#182230" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <h1>Students Management</h1>
-          <p>Manage student records for Noor App.</p>
-        </div>
-        <button onClick={() => { setForm(emptyForm); setEditingId(null); setShowForm(true); }}
-          style={buttonStyle}>
-          + Add Student
-        </button>
+    <main style={{ padding: "24px", maxWidth: "1200px", margin: "auto" }}>
+      <div style={{ marginBottom: "24px" }}>
+        <h1 style={{ fontSize: "28px", fontWeight: 700 }}>
+          Students Management
+        </h1>
+        <p style={{ color: "#64748b" }}>
+          Manage student admissions and records.
+        </p>
       </div>
 
-      {notice && <p role="status" style={{ background: "#eef6ff", padding: 12, borderRadius: 8 }}>{notice}</p>}
-
-      {showForm && (
-        <form onSubmit={saveStudent} style={panelStyle}>
-          <h2>{editingId ? "Edit Student" : "Register New Student"}</h2>
-
-          <div style={gridStyle}>
-            <Field label="Full name" value={form.full_name} onChange={(v) => updateField("full_name", v)} required />
-            <Field label="Admission number" value={form.admission_no} onChange={(v) => updateField("admission_no", v)} required />
-            <label>Class
-              <select value={form.class_id} onChange={(e) => updateField("class_id", e.target.value)} style={inputStyle}>
-                <option value="">Select class</option>
-                {classes.map((item) => <option key={item.id} value={item.id}>{item.name}{item.section ? ` - ${item.section}` : ""} ({item.academic_year})</option>)}
-              </select>
-            </label>
-            <label>Gender
-              <select value={form.gender} onChange={(e) => updateField("gender", e.target.value)} style={inputStyle}>
-                <option value="">Select gender</option>
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-                <option value="other">Other</option>
-              </select>
-            </label>
-            <Field label="Date of birth" type="date" value={form.date_of_birth} onChange={(v) => updateField("date_of_birth", v)} />
-            <Field label="Admission date" type="date" value={form.admission_date} onChange={(v) => updateField("admission_date", v)} />
-            <Field label="Student phone" value={form.phone} onChange={(v) => updateField("phone", v)} />
-            <Field label="Student email" type="email" value={form.email} onChange={(v) => updateField("email", v)} />
-            <Field label="Guardian name" value={form.guardian_name} onChange={(v) => updateField("guardian_name", v)} />
-            <Field label="Guardian phone" value={form.guardian_phone} onChange={(v) => updateField("guardian_phone", v)} />
-            <label>Status
-              <select value={form.status} onChange={(e) => updateField("status", e.target.value)} style={inputStyle}>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-                <option value="graduated">Graduated</option>
-              </select>
-            </label>
-            <label style={{ gridColumn: "1 / -1" }}>Address
-              <textarea value={form.address} onChange={(e) => updateField("address", e.target.value)} style={{ ...inputStyle, minHeight: 75 }} />
-            </label>
-          </div>
-
-          <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
-            <button type="submit" disabled={saving} style={buttonStyle}>{saving ? "Saving..." : editingId ? "Update Student" : "Save Student"}</button>
-            <button type="button" onClick={() => { setShowForm(false); setEditingId(null); setForm(emptyForm); }} style={cancelStyle}>Cancel</button>
-          </div>
-        </form>
+      {notice && (
+        <div
+          style={{
+            padding: "12px",
+            marginBottom: "18px",
+            background: "#eff6ff",
+            borderRadius: "8px",
+            color: "#1e40af",
+          }}
+        >
+          {notice}
+          <button
+            onClick={() => setNotice("")}
+            style={{ float: "right", border: 0, background: "none" }}
+          >
+            ✕
+          </button>
+        </div>
       )}
 
-      <section style={panelStyle}>
-        <h2>Student Records ({filteredStudents.length})</h2>
-        <input placeholder="Search by name, admission number or guardian..."
-          value={search} onChange={(e) => setSearch(e.target.value)}
-          style={{ ...inputStyle, marginBottom: 16 }} />
+      <section
+        style={{
+          background: "white",
+          padding: "20px",
+          borderRadius: "12px",
+          border: "1px solid #e5e7eb",
+          marginBottom: "24px",
+        }}
+      >
+        <h2 style={{ fontSize: "20px", fontWeight: 700, marginBottom: "18px" }}>
+          {editingId ? "Edit Student" : "Add New Student"}
+        </h2>
 
-        {loading ? <p>Loading students...</p> : filteredStudents.length === 0 ? <p>No students found.</p> : (
+        <form onSubmit={saveStudent}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+              gap: "16px",
+            }}
+          >
+            <label>
+              <span style={labelStyle}>Student Full Name *</span>
+              <input
+                style={inputStyle}
+                required
+                value={form.full_name}
+                onChange={(e) => updateField("full_name", e.target.value)}
+              />
+            </label>
+
+            <label>
+              <span style={labelStyle}>Admission Number *</span>
+              <input
+                style={inputStyle}
+                required
+                value={form.admission_no}
+                onChange={(e) => updateField("admission_no", e.target.value)}
+              />
+            </label>
+
+            <label>
+              <span style={labelStyle}>Class</span>
+              <select
+                style={inputStyle}
+                value={form.class_id}
+                onChange={(e) => updateField("class_id", e.target.value)}
+              >
+                <option value="">Select Class</option>
+                {classes.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}{item.section ? ` - ${item.section}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              <span style={labelStyle}>Gender</span>
+              <select
+                style={inputStyle}
+                value={form.gender}
+                onChange={(e) => updateField("gender", e.target.value)}
+              >
+                <option value="">Select Gender</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </label>
+
+            <label>
+              <span style={labelStyle}>Date of Birth</span>
+              <input
+                style={inputStyle}
+                type="date"
+                value={form.date_of_birth}
+                onChange={(e) => updateField("date_of_birth", e.target.value)}
+              />
+            </label>
+
+            <label>
+              <span style={labelStyle}>Admission Date</span>
+              <input
+                style={inputStyle}
+                type="date"
+                value={form.admission_date}
+                onChange={(e) => updateField("admission_date", e.target.value)}
+              />
+            </label>
+
+            <label>
+              <span style={labelStyle}>Student Phone</span>
+              <input
+                style={inputStyle}
+                value={form.phone}
+                onChange={(e) => updateField("phone", e.target.value)}
+              />
+            </label>
+
+            <label>
+              <span style={labelStyle}>Student Email</span>
+              <input
+                style={inputStyle}
+                type="email"
+                value={form.email}
+                onChange={(e) => updateField("email", e.target.value)}
+              />
+            </label>
+
+            <label>
+              <span style={labelStyle}>Guardian Name</span>
+              <input
+                style={inputStyle}
+                value={form.guardian_name}
+                onChange={(e) => updateField("guardian_name", e.target.value)}
+              />
+            </label>
+
+            <label>
+              <span style={labelStyle}>Guardian Phone</span>
+              <input
+                style={inputStyle}
+                value={form.guardian_phone}
+                onChange={(e) => updateField("guardian_phone", e.target.value)}
+              />
+            </label>
+
+            <label>
+              <span style={labelStyle}>Status</span>
+              <select
+                style={inputStyle}
+                value={form.status}
+                onChange={(e) => updateField("status", e.target.value)}
+              >
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </label>
+
+            <label style={{ gridColumn: "1 / -1" }}>
+              <span style={labelStyle}>Address</span>
+              <textarea
+                style={{ ...inputStyle, minHeight: "70px" }}
+                value={form.address}
+                onChange={(e) => updateField("address", e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div style={{ display: "flex", gap: "10px", marginTop: "20px" }}>
+            <button
+              type="submit"
+              style={{
+                padding: "11px 20px",
+                background: "#1d4ed8",
+                color: "white",
+                border: 0,
+                borderRadius: "7px",
+                fontWeight: 600,
+              }}
+            >
+              {editingId ? "Update Student" : "Save Student"}
+            </button>
+
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                style={{
+                  padding: "11px 20px",
+                  border: "1px solid #d1d5db",
+                  borderRadius: "7px",
+                  background: "white",
+                }}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section
+        style={{
+          background: "white",
+          padding: "20px",
+          borderRadius: "12px",
+          border: "1px solid #e5e7eb",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+            marginBottom: "18px",
+          }}
+        >
+          <h2 style={{ fontSize: "20px", fontWeight: 700 }}>
+            Student Records ({filteredStudents.length})
+          </h2>
+
+          <input
+            style={{ ...inputStyle, maxWidth: "280px" }}
+            placeholder="Search students..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
+        {loading ? (
+          <p>Loading students...</p>
+        ) : filteredStudents.length === 0 ? (
+          <p style={{ color: "#64748b" }}>No student records found.</p>
+        ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 650 }}>
+            <table
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                minWidth: "750px",
+                textAlign: "left",
+              }}
+            >
               <thead>
-                <tr>{["Name", "Admission No.", "Guardian", "Phone", "Status", "Actions"].map((heading) => <th key={heading} style={cellStyle}>{heading}</th>)}</tr>
+                <tr style={{ background: "#f1f5f9" }}>
+                  {["Name", "Admission No.", "Class", "Guardian", "Phone", "Status", "Actions"].map((heading) => (
+                    <th
+                      key={heading}
+                      style={{ padding: "12px", fontSize: "13px" }}
+                    >
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
               </thead>
               <tbody>
                 {filteredStudents.map((student) => (
-                  <tr key={student.id}>
-                    <td style={cellStyle}>{student.full_name || "—"}</td>
-                    <td style={cellStyle}>{student.admission_no}</td>
-                    <td style={cellStyle}>{student.guardian_name || "—"}</td>
-                    <td style={cellStyle}>{student.guardian_phone || "—"}</td>
-                    <td style={cellStyle}>{student.status}</td>
-                    <td style={cellStyle}>
-                      <button onClick={() => startEdit(student)} style={smallButton}>Edit</button>{" "}
-                      <button onClick={() => deleteStudent(student.id)} style={deleteButton}>Delete</button>
+                  <tr key={student.id} style={{ borderTop: "1px solid #e5e7eb" }}>
+                    <td style={{ padding: "12px" }}>{student.full_name || "—"}</td>
+                    <td style={{ padding: "12px" }}>{student.admission_no}</td>
+                    <td style={{ padding: "12px" }}>{className(student.class_id)}</td>
+                    <td style={{ padding: "12px" }}>{student.guardian_name || "—"}</td>
+                    <td style={{ padding: "12px" }}>{student.guardian_phone || "—"}</td>
+                    <td style={{ padding: "12px" }}>{student.status}</td>
+                    <td style={{ padding: "12px", whiteSpace: "nowrap" }}>
+                      <button
+                        onClick={() => editStudent(student)}
+                        style={{ marginRight: "8px" }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => deleteStudent(student.id)}
+                        style={{ color: "#dc2626" }}
+                      >
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -262,27 +522,3 @@ export default function StudentsPage() {
     </main>
   );
 }
-
-function Field({ label, value, onChange, type = "text", required = false }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  type?: string;
-  required?: boolean;
-}) {
-  return (
-    <label>{label}
-      <input type={type} value={value} required={required}
-        onChange={(e) => onChange(e.target.value)} style={inputStyle} />
-    </label>
-  );
-}
-
-const inputStyle: React.CSSProperties = { width: "100%", padding: 11, marginTop: 6, border: "1px solid #cbd5e1", borderRadius: 7, boxSizing: "border-box" };
-const buttonStyle: React.CSSProperties = { background: "#173b68", color: "white", padding: "11px 17px", border: 0, borderRadius: 7, cursor: "pointer" };
-const cancelStyle: React.CSSProperties = { background: "#e8edf3", padding: "11px 17px", border: 0, borderRadius: 7, cursor: "pointer" };
-const smallButton: React.CSSProperties = { padding: "6px 10px", cursor: "pointer" };
-const deleteButton: React.CSSProperties = { padding: "6px 10px", color: "#b42318", cursor: "pointer" };
-const panelStyle: React.CSSProperties = { background: "white", padding: 20, border: "1px solid #e2e8f0", borderRadius: 12, marginTop: 24 };
-const gridStyle: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16 };
-const cellStyle: React.CSSProperties = { textAlign: "left", padding: 10, borderBottom: "1px solid #e2e8f0" };
