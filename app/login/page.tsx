@@ -43,125 +43,322 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-[#080D2B] via-[#17134A] to-[#32145B] p-4">
+    <main className="login-page">
+      <div className="glow glow-one" />
+      <div className="glow glow-two" />
 
-      {/* Background decoration */}
-      <div className="absolute -left-24 -top-24 h-72 w-72 rounded-full bg-purple-500/20 blur-3xl" />
-      <div className="absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-amber-400/10 blur-3xl" />
+      <section className="login-card">
+        <div className="brand-area">
+          <div className="logo-mark">Z</div>
 
-      <div className="relative w-full max-w-md">
+          <h1>ZAMORA</h1>
+          <p className="brand-subtitle">
+            SCHOOL MANAGEMENT SYSTEM
+          </p>
 
-        <form
-          onSubmit={handleLogin}
-          className="rounded-3xl border border-white/15 bg-white/[0.08] p-7 shadow-2xl backdrop-blur-xl sm:p-9"
-        >
+          <div className="gold-line" />
 
-          {/* Branding */}
-          <div className="mb-8 text-center">
+          <h2>Welcome Back</h2>
+          <p className="welcome-text">
+            Sign in to access your administration dashboard.
+          </p>
+        </div>
 
-            <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-2xl border border-amber-300/40 bg-gradient-to-br from-[#D9B45B] to-[#916B22] text-4xl font-black text-[#11143A] shadow-lg">
-              Z
-            </div>
-
-            <h1 className="text-4xl font-extrabold tracking-[0.18em] text-white">
-              ZAMORA
-            </h1>
-
-            <p className="mt-2 text-sm tracking-widest text-amber-300">
-              SCHOOL MANAGEMENT SYSTEM
-            </p>
-
-            <div className="mx-auto mt-5 h-1 w-16 rounded-full bg-gradient-to-r from-transparent via-amber-300 to-transparent" />
-
-            <h2 className="mt-6 text-xl font-semibold text-white">
-              Welcome Back
-            </h2>
-
-            <p className="mt-2 text-sm text-indigo-200">
-              Sign in to access your administration dashboard
-            </p>
-          </div>
-
-          {/* Email */}
-          <div className="mb-5">
-            <label
-              htmlFor="email"
-              className="mb-2 block text-sm font-medium text-indigo-100"
-            >
-              Email Address
-            </label>
-
+        <form onSubmit={handleLogin}>
+          <div className="form-group">
+            <label htmlFor="email">Email Address</label>
             <input
               id="email"
               type="email"
               placeholder="Enter your email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              required
               autoComplete="username"
-              className="w-full rounded-xl border border-white/15 bg-white/10 p-4 text-white outline-none placeholder:text-indigo-200/60 focus:border-amber-300 focus:ring-2 focus:ring-amber-300/20"
+              required
             />
           </div>
 
-          {/* Password */}
-          <div className="mb-5">
-            <label
-              htmlFor="password"
-              className="mb-2 block text-sm font-medium text-indigo-100"
-            >
-              Password
-            </label>
+          <div className="form-group">
+            <label htmlFor="password">Password</label>
 
-            <div className="relative">
+            <div className="password-wrapper">
               <input
                 id="password"
                 type={showPassword ? "text" : "password"}
                 placeholder="Enter your password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                required
                 autoComplete="current-password"
-                className="w-full rounded-xl border border-white/15 bg-white/10 p-4 pr-20 text-white outline-none placeholder:text-indigo-200/60 focus:border-amber-300 focus:ring-2 focus:ring-amber-300/20"
+                required
               />
 
               <button
                 type="button"
+                className="show-button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-amber-300 hover:text-white"
               >
                 {showPassword ? "HIDE" : "SHOW"}
               </button>
             </div>
           </div>
 
-          {/* Error */}
           {error && (
-            <div
-              role="alert"
-              className="mb-5 rounded-xl border border-red-400/30 bg-red-500/10 p-3 text-sm text-red-200"
-            >
+            <div className="error-message" role="alert">
               {error}
             </div>
           )}
 
-          {/* Login button */}
           <button
             type="submit"
+            className="login-button"
             disabled={loading}
-            className="w-full rounded-xl bg-gradient-to-r from-[#F1D18A] to-[#C69A42] p-4 font-bold tracking-wide text-[#151438] shadow-lg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? "Signing in..." : "SIGN IN →"}
+            {loading ? "Signing in..." : "SIGN IN  →"}
           </button>
-
-          <p className="mt-7 text-center text-xs text-indigo-200/70">
-            Secure access for authorized administrators
-          </p>
         </form>
 
-        <p className="mt-6 text-center text-xs text-indigo-200/50">
-          © {new Date().getFullYear()} ZAMORA. All rights reserved.
+        <p className="secure-text">
+          Secure access for authorized administrators
         </p>
-      </div>
+      </section>
+
+      <footer className="login-footer">
+        © {new Date().getFullYear()} ZAMORA. All rights reserved.
+      </footer>
+
+      <style jsx>{`
+        .login-page {
+          min-height: 100vh;
+          width: 100%;
+          position: relative;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          padding: 30px 18px;
+          background: linear-gradient(
+            135deg,
+            #080d2b 0%,
+            #17134a 50%,
+            #32145b 100%
+          );
+          font-family: Arial, Helvetica, sans-serif;
+        }
+
+        .glow {
+          position: absolute;
+          border-radius: 50%;
+          filter: blur(80px);
+          pointer-events: none;
+        }
+
+        .glow-one {
+          width: 280px;
+          height: 280px;
+          background: rgba(126, 75, 220, 0.22);
+          top: -100px;
+          left: -90px;
+        }
+
+        .glow-two {
+          width: 300px;
+          height: 300px;
+          background: rgba(218, 174, 80, 0.12);
+          bottom: -130px;
+          right: -100px;
+        }
+
+        .login-card {
+          position: relative;
+          z-index: 1;
+          width: 100%;
+          max-width: 430px;
+          padding: 38px 34px;
+          border: 1px solid rgba(255,255,255,0.17);
+          border-radius: 24px;
+          background: rgba(255,255,255,0.09);
+          box-shadow: 0 25px 70px rgba(0,0,0,0.35);
+          backdrop-filter: blur(18px);
+          -webkit-backdrop-filter: blur(18px);
+        }
+
+        .brand-area {
+          text-align: center;
+          margin-bottom: 32px;
+        }
+
+        .logo-mark {
+          width: 76px;
+          height: 76px;
+          margin: 0 auto 17px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 22px;
+          border: 1px solid #f1d18a;
+          background: linear-gradient(135deg, #f1d18a, #a87827);
+          color: #151438;
+          font-size: 43px;
+          font-weight: 900;
+          box-shadow: 0 8px 28px rgba(0,0,0,0.25);
+        }
+
+        .brand-area h1 {
+          margin: 0;
+          color: #fff;
+          font-size: 34px;
+          font-weight: 800;
+          letter-spacing: 7px;
+        }
+
+        .brand-subtitle {
+          color: #f1d18a;
+          font-size: 10px;
+          letter-spacing: 3px;
+          margin-top: 9px;
+        }
+
+        .gold-line {
+          width: 65px;
+          height: 3px;
+          border-radius: 5px;
+          background: #e5bd6b;
+          margin: 23px auto;
+        }
+
+        .brand-area h2 {
+          color: #fff;
+          font-size: 23px;
+          margin: 0 0 9px;
+        }
+
+        .welcome-text {
+          color: #c4c8e5;
+          font-size: 13px;
+          line-height: 1.6;
+          margin: 0;
+        }
+
+        .form-group {
+          margin-bottom: 21px;
+        }
+
+        .form-group label {
+          display: block;
+          color: #e4e4f5;
+          font-size: 13px;
+          font-weight: 600;
+          margin-bottom: 9px;
+        }
+
+        .form-group input {
+          width: 100%;
+          height: 51px;
+          padding: 0 15px;
+          border: 1px solid rgba(255,255,255,0.2);
+          border-radius: 11px;
+          background: rgba(255,255,255,0.09);
+          color: #fff;
+          font-size: 14px;
+          outline: none;
+          box-sizing: border-box;
+        }
+
+        .form-group input::placeholder {
+          color: #b6b8d0;
+        }
+
+        .form-group input:focus {
+          border-color: #e9c77e;
+          box-shadow: 0 0 0 3px rgba(233,199,126,0.12);
+        }
+
+        .password-wrapper {
+          position: relative;
+        }
+
+        .password-wrapper input {
+          padding-right: 70px;
+        }
+
+        .show-button {
+          position: absolute;
+          right: 13px;
+          top: 50%;
+          transform: translateY(-50%);
+          border: 0;
+          background: transparent;
+          color: #f1d18a;
+          font-size: 11px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+
+        .error-message {
+          padding: 12px;
+          margin-bottom: 17px;
+          border: 1px solid rgba(255,100,100,0.4);
+          border-radius: 9px;
+          background: rgba(220,40,40,0.15);
+          color: #ffd1d1;
+          font-size: 13px;
+        }
+
+        .login-button {
+          width: 100%;
+          height: 52px;
+          margin-top: 7px;
+          border: none;
+          border-radius: 11px;
+          background: linear-gradient(100deg, #f1d18a, #c69a42);
+          color: #151438;
+          font-size: 14px;
+          font-weight: 800;
+          letter-spacing: 1px;
+          cursor: pointer;
+          box-shadow: 0 8px 22px rgba(0,0,0,0.2);
+          transition: transform 0.2s, filter 0.2s;
+        }
+
+        .login-button:hover {
+          filter: brightness(1.08);
+          transform: translateY(-2px);
+        }
+
+        .login-button:disabled {
+          opacity: 0.65;
+          cursor: not-allowed;
+          transform: none;
+        }
+
+        .secure-text {
+          margin: 25px 0 0;
+          color: #b8bbd4;
+          font-size: 11px;
+          text-align: center;
+        }
+
+        .login-footer {
+          position: relative;
+          z-index: 1;
+          color: rgba(255,255,255,0.55);
+          font-size: 11px;
+          margin-top: 25px;
+          text-align: center;
+        }
+
+        @media (max-width: 480px) {
+          .login-card {
+            padding: 30px 22px;
+          }
+
+          .brand-area h1 {
+            font-size: 29px;
+            letter-spacing: 5px;
+          }
+        }
+      `}</style>
     </main>
   );
 }
