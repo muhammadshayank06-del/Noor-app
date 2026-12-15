@@ -17,6 +17,12 @@ type NavItem = {
   href?: string;
 };
 
+type AttendanceDay = {
+  day: string;
+  present: number;
+  other: number;
+};
+
 const nav: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Students", icon: GraduationCap, href: "/students" },
@@ -37,26 +43,73 @@ const activities = [
   { title: "Fee payment received", detail: "Monthly tuition fee recorded", time: "Yesterday", tag: "Fees", color: "gold" }
 ];
 
+function getDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function getWeekDays(date: Date) {
+  const monday = new Date(date);
+  monday.setHours(0, 0, 0, 0);
+
+  const day = monday.getDay();
+  monday.setDate(monday.getDate() - (day === 0 ? 6 : day - 1));
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const current = new Date(monday);
+    current.setDate(monday.getDate() + index);
+    return current;
+  });
+}
+
 export default function Home() {
   const router = useRouter();
 
   const [active, setActive] = useState("Overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
+
   const [totalStudents, setTotalStudents] = useState<number | null>(null);
   const [totalTeachers, setTotalTeachers] = useState<number | null>(null);
 
-  useEffect(() => {
-    async function loadDashboardCounts() {
-      if (!supabase) return;
+  const [attendanceToday, setAttendanceToday] = useState("Loading...");
+  const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
 
-      const [studentsResult, teachersResult] = await Promise.all([
+  useEffect(() => {
+    async function loadDashboardData() {
+      if (!supabase) {
+        setAttendanceToday("Unavailable");
+        return;
+      }
+
+      const today = new Date();
+      const todayKey = getDateKey(today);
+      const weekDays = getWeekDays(today);
+
+      const startDate = getDateKey(weekDays[0]);
+      const endDate = getDateKey(weekDays[6]);
+
+      const [
+        studentsResult,
+        teachersResult,
+        attendanceResult
+      ] = await Promise.all([
         supabase
           .from("students")
           .select("*", { count: "exact", head: true }),
+
         supabase
           .from("teachers")
-          .select("*", { count: "exact", head: true })
+          .select("*", { count: "exact", head: true }),
+
+        supabase
+          .from("attendance")
+          .select("attendance_date, status")
+          .gte("attendance_date", startDate)
+          .lte("attendance_date", endDate)
       ]);
 
       if (studentsResult.error) {
@@ -70,9 +123,62 @@ export default function Home() {
       } else {
         setTotalTeachers(teachersResult.count ?? 0);
       }
+
+      if (attendanceResult.error) {
+        console.error("Attendance error:", attendanceResult.error.message);
+        setAttendanceToday("Unavailable");
+        return;
+      }
+
+      const records = attendanceResult.data ?? [];
+
+      const validStatuses = ["present", "absent", "late", "leave"];
+
+      const todayRecords = records.filter(
+        (record) =>
+          record.attendance_date === todayKey &&
+          validStatuses.includes(record.status?.toLowerCase())
+      );
+
+      const todayPresent = todayRecords.filter(
+        (record) => record.status?.toLowerCase() === "present"
+      ).length;
+
+      setAttendanceToday(
+        todayRecords.length === 0
+          ? "No data"
+          : `${Math.round((todayPresent / todayRecords.length) * 100)}%`
+      );
+
+      const days = weekDays.map((date) => {
+        const dateKey = getDateKey(date);
+
+        const dayRecords = records.filter(
+          (record) =>
+            record.attendance_date === dateKey &&
+            validStatuses.includes(record.status?.toLowerCase())
+        );
+
+        const presentCount = dayRecords.filter(
+          (record) => record.status?.toLowerCase() === "present"
+        ).length;
+
+        const percentage =
+          dayRecords.length > 0
+            ? Math.round((presentCount / dayRecords.length) * 100)
+            : 0;
+
+        return {
+          day: date.toLocaleDateString("en-US", { weekday: "short" }),
+          present: percentage,
+          other: dayRecords.length > 0 ? 100 - percentage : 0
+        };
+      });
+
+      setWeeklyAttendance(days);
     }
 
-    loadDashboardCounts();
+    loadDashboardData();
   }, []);
 
   async function handleLogout() {
@@ -343,9 +449,9 @@ export default function Home() {
 
                 <Stat
                   title="Attendance today"
-                  value="94.6%"
-                  change="+1.4%"
-                  note="vs. yesterday"
+                  value={attendanceToday}
+                  change=""
+                  note="Today's recorded attendance"
                   icon={<CalendarCheck/>}
                   tone="purple"
                 />
@@ -378,7 +484,7 @@ export default function Home() {
                       <i className="dot present"/> Present
                     </span>
                     <span>
-                      <i className="dot absent"/> Absent
+                      <i className="dot absent"/> Other
                     </span>
                   </div>
 
@@ -397,24 +503,16 @@ export default function Home() {
                       </div>
 
                       <div className="bars">
-                        {[
-                          ["Mon", 92, 6],
-                          ["Tue", 95, 4],
-                          ["Wed", 89, 9],
-                          ["Thu", 97, 3],
-                          ["Fri", 94, 5],
-                          ["Sat", 0, 0],
-                          ["Sun", 0, 0]
-                        ].map(([day, p, a]) => (
+                        {weeklyAttendance.map((item) => (
                           <div
                             className="bar-group"
-                            key={String(day)}
+                            key={item.day}
                           >
                             <div className="bar-stack">
-                              <i style={{ height: `${p}%` }}/>
-                              <i style={{ height: `${a}%` }}/>
+                              <i style={{ height: `${item.present}%` }}/>
+                              <i style={{ height: `${item.other}%` }}/>
                             </div>
-                            <small>{day}</small>
+                            <small>{item.day}</small>
                           </div>
                         ))}
                       </div>
