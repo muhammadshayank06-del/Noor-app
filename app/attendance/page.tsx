@@ -16,11 +16,6 @@ type Student = {
   admission_no: string;
 };
 
-type AttendanceRecord = {
-  id: string;
-  student_id: string;
-};
-
 const today = () => {
   const date = new Date();
   const year = date.getFullYear();
@@ -141,12 +136,15 @@ export default function AttendancePage() {
       return;
     }
 
+    const client = supabase;
+
     setSaving(true);
     setNotice("");
 
     const results = await Promise.all(
       students.map((student) => {
         const recordId = records[student.id];
+
         const attendanceData = {
           student_id: student.id,
           attendance_date: date,
@@ -154,11 +152,11 @@ export default function AttendancePage() {
         };
 
         return recordId
-          ? supabase
+          ? client
               .from("attendance")
               .update(attendanceData)
               .eq("id", recordId)
-          : supabase.from("attendance").insert(attendanceData);
+          : client.from("attendance").insert(attendanceData);
       })
     );
 
@@ -168,6 +166,25 @@ export default function AttendancePage() {
       setNotice(failed.error.message);
     } else {
       setNotice("Attendance saved successfully!");
+
+      const { data } = await client
+        .from("attendance")
+        .select("id, student_id")
+        .eq("attendance_date", date)
+        .in(
+          "student_id",
+          students.map((student) => student.id)
+        );
+
+      if (data) {
+        const updatedRecords: Record<string, string> = {};
+
+        data.forEach((record) => {
+          updatedRecords[record.student_id] = record.id;
+        });
+
+        setRecords(updatedRecords);
+      }
     }
 
     setSaving(false);
