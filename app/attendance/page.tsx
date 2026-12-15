@@ -17,6 +17,7 @@ type Student = {
 };
 
 type AttendanceStatus = "present" | "absent" | "late" | "leave";
+type AttendanceFilter = "all" | AttendanceStatus;
 
 type ReportRow = {
   studentId: string;
@@ -54,6 +55,9 @@ export default function AttendancePage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+
+  const [attendanceFilter, setAttendanceFilter] =
+    useState<AttendanceFilter>("all");
 
   const [reportFrom, setReportFrom] = useState(monthStart());
   const [reportTo, setReportTo] = useState(today());
@@ -96,6 +100,7 @@ export default function AttendancePage() {
 
       setLoading(true);
       setNotice("");
+      setAttendanceFilter("all");
 
       const client = supabase;
 
@@ -307,6 +312,11 @@ export default function AttendancePage() {
     (student) => statuses[student.id] === "leave"
   ).length;
 
+  const filteredStudents = students.filter((student) => {
+    if (attendanceFilter === "all") return true;
+    return statuses[student.id] === attendanceFilter;
+  });
+
   const inputStyle = {
     padding: "11px",
     border: "1px solid #d1d5db",
@@ -314,6 +324,17 @@ export default function AttendancePage() {
     width: "100%",
     boxSizing: "border-box" as const,
   };
+
+  const filterButtonStyle = (filter: AttendanceFilter) => ({
+    padding: "10px 16px",
+    borderRadius: "7px",
+    border: "1px solid",
+    borderColor: attendanceFilter === filter ? "#1d4ed8" : "#d1d5db",
+    background: attendanceFilter === filter ? "#1d4ed8" : "white",
+    color: attendanceFilter === filter ? "white" : "#334155",
+    fontWeight: 600,
+    cursor: "pointer",
+  });
 
   return (
     <main style={{ padding: "24px", maxWidth: "1100px", margin: "auto" }}>
@@ -364,6 +385,7 @@ export default function AttendancePage() {
                 setClassId(e.target.value);
                 setReportRows([]);
                 setReportNotice("");
+                setAttendanceFilter("all");
               }}
             >
               <option value="">Choose a class</option>
@@ -430,12 +452,56 @@ export default function AttendancePage() {
           Student Attendance List
         </h2>
 
+        <div
+          style={{
+            display: "flex",
+            gap: "10px",
+            flexWrap: "wrap",
+            marginTop: "16px",
+            marginBottom: "18px",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setAttendanceFilter("all")}
+            style={filterButtonStyle("all")}
+          >
+            All ({students.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAttendanceFilter("present")}
+            style={filterButtonStyle("present")}
+          >
+            Present ({presentCount})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAttendanceFilter("absent")}
+            style={filterButtonStyle("absent")}
+          >
+            Absent ({absentCount})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAttendanceFilter("leave")}
+            style={filterButtonStyle("leave")}
+          >
+            Leave ({leaveCount})
+          </button>
+        </div>
+
         {loading ? (
           <p>Loading students...</p>
         ) : !classId ? (
           <p>Please select a class first.</p>
         ) : students.length === 0 ? (
           <p>No students found in this class.</p>
+        ) : filteredStudents.length === 0 ? (
+          <p>No students found for this filter.</p>
         ) : (
           <>
             <div style={{ overflowX: "auto" }}>
@@ -456,7 +522,7 @@ export default function AttendancePage() {
                 </thead>
 
                 <tbody>
-                  {students.map((student) => (
+                  {filteredStudents.map((student) => (
                     <tr
                       key={student.id}
                       style={{ borderTop: "1px solid #e5e7eb" }}
