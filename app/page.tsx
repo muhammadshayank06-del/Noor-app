@@ -77,11 +77,13 @@ export default function Home() {
 
   const [attendanceToday, setAttendanceToday] = useState("Loading...");
   const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
+  const [feesCollected, setFeesCollected] = useState<string>("Loading...");
 
   useEffect(() => {
     async function loadDashboardData() {
       if (!supabase) {
         setAttendanceToday("Unavailable");
+        setFeesCollected("Unavailable");
         return;
       }
 
@@ -92,10 +94,23 @@ export default function Home() {
       const startDate = getDateKey(weekDays[0]);
       const endDate = getDateKey(weekDays[6]);
 
+      const monthStart = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        1
+      );
+
+      const nextMonthStart = new Date(
+        today.getFullYear(),
+        today.getMonth() + 1,
+        1
+      );
+
       const [
         studentsResult,
         teachersResult,
-        attendanceResult
+        attendanceResult,
+        feesResult
       ] = await Promise.all([
         supabase
           .from("students")
@@ -109,7 +124,14 @@ export default function Home() {
           .from("attendance")
           .select("attendance_date, status")
           .gte("attendance_date", startDate)
-          .lte("attendance_date", endDate)
+          .lte("attendance_date", endDate),
+
+        supabase
+          .from("fee_records")
+          .select("amount")
+          .eq("status", "paid")
+          .gte("paid_at", monthStart.toISOString())
+          .lt("paid_at", nextMonthStart.toISOString())
       ]);
 
       if (studentsResult.error) {
@@ -122,6 +144,18 @@ export default function Home() {
         console.error("Teacher count error:", teachersResult.error.message);
       } else {
         setTotalTeachers(teachersResult.count ?? 0);
+      }
+
+      if (feesResult.error) {
+        console.error("Fees error:", feesResult.error.message);
+        setFeesCollected("Unavailable");
+      } else {
+        const totalFees = (feesResult.data ?? []).reduce(
+          (total, record) => total + Number(record.amount || 0),
+          0
+        );
+
+        setFeesCollected(`Rs. ${totalFees.toLocaleString("en-PK")}`);
       }
 
       if (attendanceResult.error) {
@@ -458,9 +492,9 @@ export default function Home() {
 
                 <Stat
                   title="Fees collected"
-                  value="Rs. 8.4L"
-                  change="+12.5%"
-                  note="this month"
+                  value={feesCollected}
+                  change=""
+                  note="Paid fees this month"
                   icon={<Wallet/>}
                   tone="orange"
                 />
