@@ -49,7 +49,12 @@ export default function LoginPage() {
 
       <section className="login-card">
         <div className="brand-area">
-          <div className="logo-mark">Z</div>
+          <div className="logo-mark">
+            <img
+              src="/file_0000000055748211b174e1d2b9053a9d.png"
+              alt="ZAMORA Logo"
+            />
+          </div>
 
           <h1>ZAMORA</h1>
           <p className="brand-subtitle">
@@ -197,11 +202,18 @@ export default function LoginPage() {
           justify-content: center;
           border-radius: 22px;
           border: 1px solid #f1d18a;
-          background: linear-gradient(135deg, #f1d18a, #a87827);
-          color: #151438;
-          font-size: 43px;
-          font-weight: 900;
+          background: rgba(255,255,255,0.95);
           box-shadow: 0 8px 28px rgba(0,0,0,0.25);
+          overflow: hidden;
+          padding: 5px;
+          box-sizing: border-box;
+        }
+
+        .logo-mark img {
+          width: 100%;
+          height: 100%;
+          object-fit: contain;
+          border-radius: inherit;
         }
 
         .brand-area h1 {
