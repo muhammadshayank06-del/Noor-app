@@ -51,7 +51,7 @@ export default function LoginPage() {
         <div className="brand-area">
           <div className="logo-mark">
             <img
-              src="/file_0000000055748211b174e1d2b9053a9d.png"
+              src="https://raw.githubusercontent.com/muhammadshayank06-del/Noor-app/main/public/file_0000000055748211b174e1d2b9053a9d.png"
               alt="ZAMORA Logo"
             />
           </div>
