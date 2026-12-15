@@ -30,6 +30,13 @@ export default function HomeworkPage() {
   const [classId, setClassId] = useState("");
   const [dueDate, setDueDate] = useState("");
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editSubject, setEditSubject] = useState("");
+  const [editClassId, setEditClassId] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -47,7 +54,6 @@ export default function HomeworkPage() {
     }
 
     const client = supabase;
-
     setLoading(true);
 
     const [classResult, homeworkResult] = await Promise.all([
@@ -118,6 +124,65 @@ export default function HomeworkPage() {
     setSaving(false);
   }
 
+  function startEditing(item: Homework) {
+    setEditingId(item.id);
+    setEditTitle(item.title);
+    setEditSubject(item.subject);
+    setEditClassId(item.class_id || "");
+    setEditDueDate(item.due_date || "");
+    setEditDescription(item.description || "");
+    setNotice("");
+  }
+
+  function cancelEditing() {
+    setEditingId(null);
+    setEditTitle("");
+    setEditSubject("");
+    setEditClassId("");
+    setEditDueDate("");
+    setEditDescription("");
+  }
+
+  async function saveHomework(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      return;
+    }
+
+    if (!editingId) return;
+
+    if (!editTitle.trim() || !editSubject.trim() || !editClassId) {
+      setNotice("Please enter the title, subject and select a class.");
+      return;
+    }
+
+    setSaving(true);
+    setNotice("");
+
+    const { error } = await supabase
+      .from("homework")
+      .update({
+        title: editTitle.trim(),
+        subject: editSubject.trim(),
+        class_id: editClassId,
+        due_date: editDueDate || null,
+        description: editDescription.trim() || null,
+      })
+      .eq("id", editingId);
+
+    if (error) {
+      setNotice(error.message);
+    } else {
+      setNotice("Homework updated successfully!");
+      cancelEditing();
+      await loadData();
+    }
+
+    setSaving(false);
+  }
+
   async function deleteHomework(id: string) {
     if (!supabase) {
       setNotice("Supabase is not configured.");
@@ -138,9 +203,14 @@ export default function HomeworkPage() {
     if (error) {
       setNotice(error.message);
     } else {
+      if (editingId === id) {
+        cancelEditing();
+      }
+
       setHomework((previous) =>
         previous.filter((item) => item.id !== id)
       );
+
       setNotice("Homework deleted successfully.");
     }
   }
@@ -175,6 +245,14 @@ export default function HomeworkPage() {
     borderRadius: "7px",
     boxSizing: "border-box" as const,
     fontSize: "14px",
+  };
+
+  const buttonStyle = {
+    padding: "10px 16px",
+    border: 0,
+    borderRadius: "7px",
+    fontWeight: 600,
+    cursor: "pointer",
   };
 
   return (
@@ -283,12 +361,7 @@ export default function HomeworkPage() {
             </label>
           </div>
 
-          <label
-            style={{
-              display: "block",
-              marginTop: "16px",
-            }}
-          >
+          <label style={{ display: "block", marginTop: "16px" }}>
             <strong>Description / Instructions</strong>
             <textarea
               style={{
@@ -306,14 +379,10 @@ export default function HomeworkPage() {
             type="submit"
             disabled={saving}
             style={{
+              ...buttonStyle,
               marginTop: "18px",
-              padding: "12px 22px",
               background: "#1d4ed8",
               color: "white",
-              border: 0,
-              borderRadius: "7px",
-              fontWeight: 600,
-              cursor: "pointer",
             }}
           >
             {saving ? "Saving..." : "Assign Homework"}
@@ -365,50 +434,179 @@ export default function HomeworkPage() {
                   padding: "16px",
                 }}
               >
-                <h3 style={{ fontSize: "18px", fontWeight: 700 }}>
-                  {item.title}
-                </h3>
+                {editingId === item.id ? (
+                  <form onSubmit={saveHomework}>
+                    <h3 style={{ fontSize: "18px", fontWeight: 700 }}>
+                      Edit Homework
+                    </h3>
 
-                <p style={{ color: "#475569" }}>
-                  <strong>Subject:</strong> {item.subject}
-                </p>
+                    <label>
+                      <strong>Homework Title *</strong>
+                      <input
+                        style={inputStyle}
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        required
+                      />
+                    </label>
 
-                <p style={{ color: "#475569" }}>
-                  <strong>Class:</strong> {getClassName(item.class_id)}
-                </p>
+                    <label style={{ display: "block", marginTop: "12px" }}>
+                      <strong>Subject *</strong>
+                      <input
+                        style={inputStyle}
+                        value={editSubject}
+                        onChange={(e) => setEditSubject(e.target.value)}
+                        required
+                      />
+                    </label>
 
-                <p style={{ color: "#475569" }}>
-                  <strong>Due Date:</strong> {item.due_date || "Not set"}
-                </p>
+                    <label style={{ display: "block", marginTop: "12px" }}>
+                      <strong>Class *</strong>
+                      <select
+                        style={inputStyle}
+                        value={editClassId}
+                        onChange={(e) => setEditClassId(e.target.value)}
+                        required
+                      >
+                        <option value="">Choose a class</option>
 
-                {item.description && (
-                  <p
-                    style={{
-                      marginTop: "12px",
-                      whiteSpace: "pre-wrap",
-                      overflowWrap: "anywhere",
-                    }}
-                  >
-                    {item.description}
-                  </p>
+                        {classes.map((schoolClass) => (
+                          <option
+                            key={schoolClass.id}
+                            value={schoolClass.id}
+                          >
+                            {schoolClass.name}
+                            {schoolClass.section
+                              ? ` - ${schoolClass.section}`
+                              : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: "block", marginTop: "12px" }}>
+                      <strong>Due Date</strong>
+                      <input
+                        style={inputStyle}
+                        type="date"
+                        value={editDueDate}
+                        onChange={(e) => setEditDueDate(e.target.value)}
+                      />
+                    </label>
+
+                    <label style={{ display: "block", marginTop: "12px" }}>
+                      <strong>Description</strong>
+                      <textarea
+                        style={{
+                          ...inputStyle,
+                          minHeight: "90px",
+                          resize: "vertical",
+                        }}
+                        value={editDescription}
+                        onChange={(e) =>
+                          setEditDescription(e.target.value)
+                        }
+                      />
+                    </label>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                        marginTop: "14px",
+                      }}
+                    >
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        style={{
+                          ...buttonStyle,
+                          background: "#1d4ed8",
+                          color: "white",
+                        }}
+                      >
+                        {saving ? "Saving..." : "Save Changes"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={cancelEditing}
+                        disabled={saving}
+                        style={{
+                          ...buttonStyle,
+                          background: "#e5e7eb",
+                          color: "#1f2937",
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <h3 style={{ fontSize: "18px", fontWeight: 700 }}>
+                      {item.title}
+                    </h3>
+
+                    <p style={{ color: "#475569" }}>
+                      <strong>Subject:</strong> {item.subject}
+                    </p>
+
+                    <p style={{ color: "#475569" }}>
+                      <strong>Class:</strong> {getClassName(item.class_id)}
+                    </p>
+
+                    <p style={{ color: "#475569" }}>
+                      <strong>Due Date:</strong> {item.due_date || "Not set"}
+                    </p>
+
+                    {item.description && (
+                      <p
+                        style={{
+                          marginTop: "12px",
+                          whiteSpace: "pre-wrap",
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        {item.description}
+                      </p>
+                    )}
+
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                        marginTop: "14px",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => startEditing(item)}
+                        style={{
+                          ...buttonStyle,
+                          background: "#dbeafe",
+                          color: "#1d4ed8",
+                        }}
+                      >
+                        Edit
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteHomework(item.id)}
+                        style={{
+                          ...buttonStyle,
+                          background: "#fee2e2",
+                          color: "#b91c1c",
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => deleteHomework(item.id)}
-                  style={{
-                    marginTop: "14px",
-                    padding: "9px 14px",
-                    background: "#fee2e2",
-                    color: "#b91c1c",
-                    border: 0,
-                    borderRadius: "7px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  Delete
-                </button>
               </article>
             ))}
           </div>
