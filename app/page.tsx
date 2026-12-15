@@ -44,23 +44,35 @@ export default function Home() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [totalStudents, setTotalStudents] = useState<number | null>(null);
+  const [totalTeachers, setTotalTeachers] = useState<number | null>(null);
 
   useEffect(() => {
-    async function loadStudentCount() {
+    async function loadDashboardCounts() {
       if (!supabase) return;
 
-      const { count, error } = await supabase
-        .from("students")
-        .select("*", { count: "exact", head: true });
+      const [studentsResult, teachersResult] = await Promise.all([
+        supabase
+          .from("students")
+          .select("*", { count: "exact", head: true }),
+        supabase
+          .from("teachers")
+          .select("*", { count: "exact", head: true })
+      ]);
 
-      if (!error) {
-        setTotalStudents(count ?? 0);
+      if (studentsResult.error) {
+        console.error("Student count error:", studentsResult.error.message);
       } else {
-        console.error("Student count error:", error.message);
+        setTotalStudents(studentsResult.count ?? 0);
+      }
+
+      if (teachersResult.error) {
+        console.error("Teacher count error:", teachersResult.error.message);
+      } else {
+        setTotalTeachers(teachersResult.count ?? 0);
       }
     }
 
-    loadStudentCount();
+    loadDashboardCounts();
   }, []);
 
   async function handleLogout() {
@@ -318,9 +330,13 @@ export default function Home() {
 
                 <Stat
                   title="Teaching staff"
-                  value="64"
-                  change="+2"
-                  note="new this term"
+                  value={
+                    totalTeachers === null
+                      ? "Loading..."
+                      : totalTeachers.toLocaleString()
+                  }
+                  change=""
+                  note="Registered teachers"
                   icon={<Users/>}
                   tone="blue"
                 />
