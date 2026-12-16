@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -38,10 +39,10 @@ const nav: NavItem[] = [
   { label: "Classes & Subjects", icon: BookOpen, href: "/classes" },
   { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
   { label: "Fees", icon: Wallet, href: "/fees" },
-  { label: "Examinations", icon: ClipboardList, href: "/examinations" },
+  { label: "Examinations", icon: ClipboardList, href: "/exams" },
   { label: "Exam Results", icon: ClipboardList, href: "/results" },
   { label: "Announcements", icon: Bell, href: "/announcements" },
-  { label: "Homework", icon: FileText },
+  { label: "Homework", icon: FileText, href: "/homework" },
   { label: "Messages", icon: MessageSquare }
 ];
 
