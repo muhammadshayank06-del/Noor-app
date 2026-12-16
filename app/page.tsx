@@ -166,7 +166,11 @@ export default function Home() {
           .eq("id", user.id)
           .maybeSingle();
 
-      if (profileError || !profile || profile.role !== "admin") {
+      if (
+        profileError ||
+        !profile ||
+        !["admin", "platform_owner"].includes(profile.role)
+      ) {
         await supabase.auth.signOut();
         router.replace("/login");
         return;
