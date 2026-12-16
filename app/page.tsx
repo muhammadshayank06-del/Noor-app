@@ -43,6 +43,7 @@ const nav: NavItem[] = [
   { label: "Exam Results", icon: ClipboardList, href: "/results" },
   { label: "Announcements", icon: Bell, href: "/announcements" },
   { label: "Homework", icon: FileText, href: "/homework" },
+  { label: "Timetable", icon: CalendarCheck, href: "/timetable" },
   { label: "Messages", icon: MessageSquare }
 ];
 
