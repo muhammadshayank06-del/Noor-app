@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import ManagementLayout from "../components/ManagementLayout";
 
@@ -15,6 +16,8 @@ type Announcement = {
 };
 
 export default function AnnouncementsPage() {
+  const router = useRouter();
+
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -22,10 +25,49 @@ export default function AnnouncementsPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+
+  async function verifyAdmin() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      return false;
+    }
+
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser();
+
+    if (userError || !userData.user) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", userData.user.id)
+      .maybeSingle();
+
+    if (profileError || profile?.role !== "admin") {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    setAuthorized(true);
+    return true;
+  }
 
   async function loadAnnouncements() {
     if (!supabase) {
       setNotice("Supabase is not configured.");
+      setLoading(false);
+      return;
+    }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) {
       setLoading(false);
       return;
     }
@@ -58,6 +100,13 @@ export default function AnnouncementsPage() {
 
     setSaving(true);
     setNotice("");
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) {
+      setSaving(false);
+      return;
+    }
 
     const { data: userData, error: userError } =
       await supabase.auth.getUser();
@@ -92,6 +141,10 @@ export default function AnnouncementsPage() {
   async function togglePublished(item: Announcement) {
     if (!supabase) return;
 
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
+
     const { error } = await supabase
       .from("announcements")
       .update({ published: !item.published })
@@ -107,6 +160,17 @@ export default function AnnouncementsPage() {
       );
       await loadAnnouncements();
     }
+  }
+
+  if (!authorized && loading) {
+    return (
+      <ManagementLayout
+        title="Announcements"
+        description="Create and manage college notices and announcements."
+      >
+        <p>Verifying administrator access...</p>
+      </ManagementLayout>
+    );
   }
 
   return (
