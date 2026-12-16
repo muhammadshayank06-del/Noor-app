@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -98,13 +97,39 @@ export default function Home() {
   const [activityLoading, setActivityLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     async function loadDashboardData() {
       if (!supabase) {
-        setAttendanceToday("Unavailable");
-        setFeesCollected("Unavailable");
-        setActivityLoading(false);
+        router.replace("/login");
         return;
       }
+
+      const {
+        data: { user },
+        error: authError
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle();
+
+      if (profileError || !profile || profile.role !== "admin") {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      if (!active) return;
 
       const today = new Date();
       const todayKey = getDateKey(today);
@@ -180,6 +205,8 @@ export default function Home() {
           .order("created_at", { ascending: false })
           .limit(5)
       ]);
+
+      if (!active) return;
 
       if (studentsResult.error) {
         console.error("Student count error:", studentsResult.error.message);
@@ -337,7 +364,11 @@ export default function Home() {
     }
 
     loadDashboardData();
-  }, []);
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   async function handleLogout() {
     if (!supabase) {
