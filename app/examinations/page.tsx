@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import ManagementLayout from "../components/ManagementLayout";
 
@@ -20,6 +21,8 @@ type Examination = {
 };
 
 export default function ExaminationsPage() {
+  const router = useRouter();
+
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [examinations, setExaminations] = useState<Examination[]>([]);
   const [name, setName] = useState("");
@@ -29,6 +32,38 @@ export default function ExaminationsPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+
+  async function verifyAdmin() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      setLoading(false);
+      return false;
+    }
+
+    const { data: authData, error: authError } =
+      await supabase.auth.getUser();
+
+    if (authError || !authData.user) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", authData.user.id)
+      .maybeSingle();
+
+    if (profileError || profile?.role !== "admin") {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    return true;
+  }
 
   async function loadData() {
     if (!supabase) {
@@ -36,6 +71,10 @@ export default function ExaminationsPage() {
       setLoading(false);
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
 
     const [classResult, examResult] = await Promise.all([
       supabase.from("classes").select("id, name, section").order("name"),
@@ -47,7 +86,9 @@ export default function ExaminationsPage() {
 
     if (classResult.error || examResult.error) {
       setNotice(
-        classResult.error?.message || examResult.error?.message || "Could not load data."
+        classResult.error?.message ||
+        examResult.error?.message ||
+        "Could not load data."
       );
     } else {
       setClasses(classResult.data || []);
@@ -58,8 +99,25 @@ export default function ExaminationsPage() {
   }
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let active = true;
+
+    async function initialize() {
+      const isAdmin = await verifyAdmin();
+
+      if (!active) return;
+
+      if (isAdmin) {
+        setAuthorized(true);
+        await loadData();
+      }
+    }
+
+    void initialize();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,6 +126,10 @@ export default function ExaminationsPage() {
       setNotice("Please enter the examination name.");
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
 
     setSaving(true);
     setNotice("");
@@ -90,6 +152,14 @@ export default function ExaminationsPage() {
     }
 
     setSaving(false);
+  }
+
+  if (!authorized) {
+    return (
+      <div style={{ padding: 30 }}>
+        Verifying administrator access...
+      </div>
+    );
   }
 
   return (
