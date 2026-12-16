@@ -23,14 +23,41 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const { error: loginError } =
+      const { data: loginData, error: loginError } =
         await supabase.auth.signInWithPassword({
-          email,
+          email: email.trim(),
           password,
         });
 
       if (loginError) {
         setError(loginError.message);
+        return;
+      }
+
+      const user = loginData.user;
+
+      if (!user) {
+        await supabase.auth.signOut();
+        setError("Unable to verify your account.");
+        return;
+      }
+
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle();
+
+      if (profileError || !profile) {
+        await supabase.auth.signOut();
+        setError("Your account profile could not be verified. Contact the administrator.");
+        return;
+      }
+
+      if (profile.role !== "admin") {
+        await supabase.auth.signOut();
+        setError("Access denied. This dashboard is for authorized administrators only.");
         return;
       }
 
