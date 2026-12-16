@@ -516,11 +516,7 @@ export default function Home() {
         <div className="sidebar-bottom">
           <button
             className="nav-item"
-            onClick={() =>
-              setNotice(
-                "Settings will be configured with the college administrator."
-              )
-            }
+            onClick={() => router.push("/settings")}
           >
             <Settings size={18}/>
             <span className="nav-title">Settings</span>
