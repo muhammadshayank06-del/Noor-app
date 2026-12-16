@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import ManagementLayout from "../components/ManagementLayout";
 
@@ -13,6 +14,8 @@ type SchoolClass = {
 };
 
 export default function ClassesPage() {
+  const router = useRouter();
+
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [name, setName] = useState("");
   const [section, setSection] = useState("");
@@ -20,10 +23,49 @@ export default function ClassesPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+
+  async function verifyAdmin() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      return false;
+    }
+
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser();
+
+    if (userError || !userData.user) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", userData.user.id)
+      .maybeSingle();
+
+    if (profileError || profile?.role !== "admin") {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    setAuthorized(true);
+    return true;
+  }
 
   async function loadClasses() {
     if (!supabase) {
       setNotice("Supabase is not configured.");
+      setLoading(false);
+      return;
+    }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) {
       setLoading(false);
       return;
     }
@@ -57,6 +99,13 @@ export default function ClassesPage() {
     setSaving(true);
     setNotice("");
 
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) {
+      setSaving(false);
+      return;
+    }
+
     const { error } = await supabase.from("classes").insert({
       name: name.trim(),
       section: section.trim() || null,
@@ -73,6 +122,17 @@ export default function ClassesPage() {
     }
 
     setSaving(false);
+  }
+
+  if (!authorized && loading) {
+    return (
+      <ManagementLayout
+        title="Class Management"
+        description="Create and manage college classes and sections."
+      >
+        <p>Verifying administrator access...</p>
+      </ManagementLayout>
+    );
   }
 
   return (
