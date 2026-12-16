@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -24,6 +23,8 @@ export default function ClassesPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [authorized, setAuthorized] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function verifyAdmin() {
     if (!supabase) {
@@ -88,6 +89,23 @@ export default function ClassesPage() {
     loadClasses();
   }, []);
 
+  function startEditing(schoolClass: SchoolClass) {
+    setEditingId(schoolClass.id);
+    setName(schoolClass.name);
+    setSection(schoolClass.section || "");
+    setAcademicYear(schoolClass.academic_year);
+    setNotice("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function cancelEditing() {
+    setEditingId(null);
+    setName("");
+    setSection("");
+    setAcademicYear("2026-2027");
+    setNotice("");
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -106,22 +124,108 @@ export default function ClassesPage() {
       return;
     }
 
-    const { error } = await supabase.from("classes").insert({
+    const classData = {
       name: name.trim(),
       section: section.trim() || null,
       academic_year: academicYear.trim(),
-    });
+    };
 
-    if (error) {
-      setNotice(error.message);
+    const result = editingId
+      ? await supabase
+          .from("classes")
+          .update(classData)
+          .eq("id", editingId)
+      : await supabase.from("classes").insert(classData);
+
+    if (result.error) {
+      setNotice(result.error.message);
     } else {
-      setNotice("Class added successfully.");
+      setNotice(
+        editingId
+          ? "Class updated successfully."
+          : "Class added successfully."
+      );
+
+      setEditingId(null);
       setName("");
       setSection("");
+      setAcademicYear("2026-2027");
+
       await loadClasses();
     }
 
     setSaving(false);
+  }
+
+  async function deleteClass(schoolClass: SchoolClass) {
+    if (!supabase) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete ${schoolClass.name}${
+        schoolClass.section ? ` - ${schoolClass.section}` : ""
+      }?`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(schoolClass.id);
+    setNotice("");
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) {
+      setDeletingId(null);
+      return;
+    }
+
+    const { count: studentCount, error: studentError } = await supabase
+      .from("students")
+      .select("id", { count: "exact", head: true })
+      .eq("class_id", schoolClass.id);
+
+    if (studentError) {
+      setNotice(studentError.message);
+      setDeletingId(null);
+      return;
+    }
+
+    const { count: examCount, error: examError } = await supabase
+      .from("examinations")
+      .select("id", { count: "exact", head: true })
+      .eq("class_id", schoolClass.id);
+
+    if (examError) {
+      setNotice(examError.message);
+      setDeletingId(null);
+      return;
+    }
+
+    if ((studentCount || 0) > 0 || (examCount || 0) > 0) {
+      setNotice(
+        "This class cannot be deleted because students or examinations are linked to it."
+      );
+      setDeletingId(null);
+      return;
+    }
+
+    const { error } = await supabase
+      .from("classes")
+      .delete()
+      .eq("id", schoolClass.id);
+
+    if (error) {
+      setNotice(error.message);
+    } else {
+      setNotice("Class deleted successfully.");
+
+      if (editingId === schoolClass.id) {
+        cancelEditing();
+      }
+
+      await loadClasses();
+    }
+
+    setDeletingId(null);
   }
 
   if (!authorized && loading) {
@@ -141,7 +245,9 @@ export default function ClassesPage() {
       description="Create and manage college classes and sections."
     >
       <section className="panel" style={{ padding: 20, marginBottom: 20 }}>
-        <h2 style={{ marginTop: 0 }}>Add New Class</h2>
+        <h2 style={{ marginTop: 0 }}>
+          {editingId ? "Edit Class" : "Add New Class"}
+        </h2>
 
         <form onSubmit={handleSubmit}>
           <div style={{ display: "grid", gap: 14 }}>
@@ -182,8 +288,23 @@ export default function ClassesPage() {
               disabled={saving}
               className="primary-btn"
             >
-              {saving ? "Saving..." : "Add Class"}
+              {saving
+                ? "Saving..."
+                : editingId
+                ? "Update Class"
+                : "Add Class"}
             </button>
+
+            {editingId && (
+              <button
+                type="button"
+                onClick={cancelEditing}
+                disabled={saving}
+                style={secondaryButtonStyle}
+              >
+                Cancel Editing
+              </button>
+            )}
           </div>
         </form>
 
@@ -209,6 +330,7 @@ export default function ClassesPage() {
                   <th style={cellStyle}>Class Name</th>
                   <th style={cellStyle}>Section</th>
                   <th style={cellStyle}>Academic Year</th>
+                  <th style={cellStyle}>Actions</th>
                 </tr>
               </thead>
 
@@ -216,11 +338,37 @@ export default function ClassesPage() {
                 {classes.map((schoolClass) => (
                   <tr key={schoolClass.id}>
                     <td style={cellStyle}>{schoolClass.name}</td>
+
                     <td style={cellStyle}>
                       {schoolClass.section || "—"}
                     </td>
+
                     <td style={cellStyle}>
                       {schoolClass.academic_year}
+                    </td>
+
+                    <td style={cellStyle}>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => startEditing(schoolClass)}
+                          disabled={!!deletingId}
+                          style={editButtonStyle}
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => deleteClass(schoolClass)}
+                          disabled={deletingId === schoolClass.id}
+                          style={deleteButtonStyle}
+                        >
+                          {deletingId === schoolClass.id
+                            ? "Deleting..."
+                            : "Delete"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -249,4 +397,31 @@ const cellStyle: React.CSSProperties = {
   borderBottom: "1px solid #e5eae7",
   textAlign: "left",
   whiteSpace: "nowrap",
+};
+
+const editButtonStyle: React.CSSProperties = {
+  padding: "8px 12px",
+  border: "none",
+  borderRadius: 6,
+  background: "#e5efff",
+  color: "#174ea6",
+  cursor: "pointer",
+};
+
+const deleteButtonStyle: React.CSSProperties = {
+  padding: "8px 12px",
+  border: "none",
+  borderRadius: 6,
+  background: "#fee8e7",
+  color: "#b42318",
+  cursor: "pointer",
+};
+
+const secondaryButtonStyle: React.CSSProperties = {
+  padding: 12,
+  border: "1px solid #d5ddd8",
+  borderRadius: 8,
+  background: "white",
+  color: "#172b27",
+  cursor: "pointer",
 };
