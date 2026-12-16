@@ -66,7 +66,7 @@ export default function LoginPage() {
         return;
       }
 
-      if (profile.role !== "admin") {
+      if (!["admin", "platform_owner"].includes(profile.role)) {
         await supabase.auth.signOut();
         setError(
           "Access denied. This dashboard is for authorized administrators only."
