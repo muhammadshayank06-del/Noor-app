@@ -3,12 +3,13 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { supabase } from "../lib/supabase";
 import {
   LayoutDashboard, Users, GraduationCap, BookOpen, CalendarCheck,
   Wallet, ClipboardList, Bell, Settings, Search, Menu, ChevronDown,
   ArrowUpRight, MoreHorizontal, Plus, Download, TrendingUp, X,
-  School, FileText, MessageSquare
+  FileText, MessageSquare
 } from "lucide-react";
 
 type NavItem = {
@@ -453,12 +454,21 @@ export default function Home() {
       <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">
-            <School size={23}/>
+            <Image
+              src="/file_0000000055748211b174e1d2b9053a9d.png"
+              alt="ZAMORA original logo"
+              width={48}
+              height={48}
+              priority
+              className="brand-logo-image"
+            />
           </div>
-          <div>
-            <strong>ZAMORA</strong>
+
+          <div className="brand-copy">
+            <strong className="brand-title">ZAMORA</strong>
             <small>LEARN • GROW • SUCCEED</small>
           </div>
+
           <button
             className="close-menu"
             onClick={() => setMobileOpen(false)}
@@ -492,7 +502,7 @@ export default function Home() {
                 onClick={() => select(item.label)}
               >
                 <Icon size={18}/>
-                <span>{item.label}</span>
+                <span className="nav-title">{item.label}</span>
                 {item.label === "Messages" && <i>3</i>}
               </button>
             );
@@ -509,7 +519,7 @@ export default function Home() {
             }
           >
             <Settings size={18}/>
-            <span>Settings</span>
+            <span className="nav-title">Settings</span>
           </button>
 
           <div className="help-card">
