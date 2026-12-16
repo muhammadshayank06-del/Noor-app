@@ -27,6 +27,8 @@ type TimetableEntry = {
   room: string | null;
 };
 
+type PrintMode = "today" | "all" | null;
+
 const DAYS = [
   "Monday",
   "Tuesday",
@@ -65,10 +67,40 @@ export default function TimetablePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [printMode, setPrintMode] = useState<PrintMode>(null);
+
+  const today = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+  });
+
+  const todayDate = new Date().toLocaleDateString("en-PK", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 
   useEffect(() => {
     checkAdmin();
   }, []);
+
+  useEffect(() => {
+    if (!printMode) return;
+
+    const handleAfterPrint = () => {
+      setPrintMode(null);
+    };
+
+    window.addEventListener("afterprint", handleAfterPrint);
+
+    const printTimer = window.setTimeout(() => {
+      window.print();
+    }, 300);
+
+    return () => {
+      window.clearTimeout(printTimer);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
+  }, [printMode]);
 
   async function checkAdmin() {
     if (!supabase) {
@@ -307,6 +339,71 @@ export default function TimetablePage() {
     filterTeacher,
   ]);
 
+  const printEntries = useMemo(() => {
+    const selectedEntries =
+      printMode === "today"
+        ? entries.filter((entry) => entry.day_of_week === today)
+        : entries;
+
+    return [...selectedEntries].sort((a, b) => {
+      const dayDifference =
+        DAYS.indexOf(a.day_of_week) - DAYS.indexOf(b.day_of_week);
+
+      if (dayDifference !== 0) return dayDifference;
+      return a.start_time.localeCompare(b.start_time);
+    });
+  }, [entries, printMode, today]);
+
+  function escapeCSV(value: string) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+
+  function downloadExcel() {
+    const headings = [
+      "Day",
+      "Class",
+      "Subject",
+      "Teacher",
+      "Start Time",
+      "End Time",
+      "Room",
+    ];
+
+    const rows = filteredEntries.map((entry) => [
+      entry.day_of_week,
+      getClassName(entry.class_id),
+      entry.subject,
+      getTeacherName(entry.teacher_id),
+      formatTime(entry.start_time),
+      formatTime(entry.end_time),
+      entry.room || "-",
+    ]);
+
+    const csvContent = [
+      headings.map(escapeCSV).join(","),
+      ...rows.map((row) => row.map(escapeCSV).join(",")),
+    ].join("\r\n");
+
+    const blob = new Blob(
+      ["\uFEFF" + csvContent],
+      { type: "text/csv;charset=utf-8;" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "ZAMORA-Timetable.csv";
+
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    URL.revokeObjectURL(url);
+
+    setMessage("Excel-compatible timetable file downloaded.");
+  }
+
   if (loading) {
     return (
       <main className="p-6 text-center text-gray-600">
@@ -316,51 +413,335 @@ export default function TimetablePage() {
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 p-4 md:p-6">
-      <div className="mx-auto max-w-7xl space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">
-            Timetable Management
-          </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Create, edit and manage class timetables.
-          </p>
-        </div>
+    <>
+      <style jsx global>{`
+        .print-only {
+          display: none;
+        }
 
-        {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        @media print {
+          @page {
+            size: A4 landscape;
+            margin: 12mm;
+          }
 
-        {message && (
-          <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-            {message}
-          </div>
-        )}
+          body {
+            background: white !important;
+            color: black !important;
+          }
 
-        <section className="rounded-xl border bg-white p-4 shadow-sm md:p-6">
-          <h2 className="mb-4 text-lg font-semibold text-gray-800">
-            {editingId ? "Edit Timetable Entry" : "Add Timetable Entry"}
-          </h2>
+          body * {
+            visibility: hidden !important;
+          }
 
-          <form
-            onSubmit={handleSubmit}
-            className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
-          >
+          .print-only,
+          .print-only * {
+            visibility: visible !important;
+          }
+
+          .print-only {
+            display: block !important;
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            background: white !important;
+            color: black !important;
+          }
+
+          .print-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 10pt;
+          }
+
+          .print-table th,
+          .print-table td {
+            border: 1px solid black !important;
+            padding: 8px;
+            text-align: left;
+          }
+
+          .print-table th {
+            background: #eeeeee !important;
+            color: black !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+
+          .print-heading {
+            text-align: center;
+            margin-bottom: 20px;
+          }
+
+          .print-heading h1 {
+            font-size: 22pt;
+            font-weight: bold;
+          }
+
+          .print-heading p {
+            margin-top: 5px;
+            font-size: 11pt;
+          }
+
+          tr {
+            page-break-inside: avoid;
+          }
+        }
+      `}</style>
+
+      <main className="min-h-screen bg-gray-50 p-4 md:p-6">
+        <div className="mx-auto max-w-7xl space-y-6">
+          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Class *
-              </label>
-              <select
-                value={form.class_id}
-                onChange={(e) =>
-                  setForm({ ...form, class_id: e.target.value })
-                }
-                required
-                className="w-full rounded-lg border p-2.5"
+              <h1 className="text-2xl font-bold text-gray-900">
+                Timetable Management
+              </h1>
+              <p className="mt-1 text-sm text-gray-500">
+                Create, edit, print and download class timetables.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (entries.filter((entry) => entry.day_of_week === today).length === 0) {
+                    setMessage(`No timetable entries found for ${today}.`);
+                    return;
+                  }
+                  setPrintMode("today");
+                }}
+                className="rounded-lg bg-indigo-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-800"
               >
-                <option value="">Select class</option>
+                Print Today's Timetable
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (entries.length === 0) {
+                    setMessage("There are no timetable entries to print.");
+                    return;
+                  }
+                  setPrintMode("all");
+                }}
+                className="rounded-lg bg-gray-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-black"
+              >
+                Print Full Timetable
+              </button>
+
+              <button
+                type="button"
+                onClick={downloadExcel}
+                className="rounded-lg bg-green-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-green-800"
+              >
+                Download Excel
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </div>
+          )}
+
+          {message && (
+            <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+              {message}
+            </div>
+          )}
+
+          <section className="rounded-xl border bg-white p-4 shadow-sm md:p-6">
+            <h2 className="mb-4 text-lg font-semibold text-gray-800">
+              {editingId ? "Edit Timetable Entry" : "Add Timetable Entry"}
+            </h2>
+
+            <form
+              onSubmit={handleSubmit}
+              className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
+            >
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Class *
+                </label>
+                <select
+                  value={form.class_id}
+                  onChange={(e) =>
+                    setForm({ ...form, class_id: e.target.value })
+                  }
+                  required
+                  className="w-full rounded-lg border p-2.5"
+                >
+                  <option value="">Select class</option>
+                  {classes.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.section
+                        ? `${item.name} - ${item.section}`
+                        : item.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Subject *
+                </label>
+                <input
+                  value={form.subject}
+                  onChange={(e) =>
+                    setForm({ ...form, subject: e.target.value })
+                  }
+                  placeholder="Enter subject"
+                  required
+                  className="w-full rounded-lg border p-2.5"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Teacher
+                </label>
+                <select
+                  value={form.teacher_id}
+                  onChange={(e) =>
+                    setForm({ ...form, teacher_id: e.target.value })
+                  }
+                  className="w-full rounded-lg border p-2.5"
+                >
+                  <option value="">Select teacher (optional)</option>
+                  {teachers.map((teacher) => (
+                    <option key={teacher.id} value={teacher.id}>
+                      {teacher.full_name || "Unnamed teacher"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Day *
+                </label>
+                <select
+                  value={form.day_of_week}
+                  onChange={(e) =>
+                    setForm({ ...form, day_of_week: e.target.value })
+                  }
+                  className="w-full rounded-lg border p-2.5"
+                >
+                  {DAYS.map((day) => (
+                    <option key={day} value={day}>
+                      {day}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Start Time *
+                </label>
+                <input
+                  type="time"
+                  value={form.start_time}
+                  onChange={(e) =>
+                    setForm({ ...form, start_time: e.target.value })
+                  }
+                  required
+                  className="w-full rounded-lg border p-2.5"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  End Time *
+                </label>
+                <input
+                  type="time"
+                  value={form.end_time}
+                  onChange={(e) =>
+                    setForm({ ...form, end_time: e.target.value })
+                  }
+                  required
+                  className="w-full rounded-lg border p-2.5"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Room / Classroom
+                </label>
+                <input
+                  value={form.room}
+                  onChange={(e) =>
+                    setForm({ ...form, room: e.target.value })
+                  }
+                  placeholder="e.g. Room 1"
+                  className="w-full rounded-lg border p-2.5"
+                />
+              </div>
+
+              <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-blue-700 px-5 py-2.5 font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+                >
+                  {saving
+                    ? "Saving..."
+                    : editingId
+                      ? "Update Entry"
+                      : "Add Entry"}
+                </button>
+
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="rounded-lg border px-5 py-2.5 font-medium text-gray-700 hover:bg-gray-100"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+            </form>
+          </section>
+
+          <section className="rounded-xl border bg-white p-4 shadow-sm md:p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-gray-800">
+                  Timetable Records
+                </h2>
+                <p className="text-sm text-gray-500">
+                  {filteredEntries.length} entries found
+                </p>
+              </div>
+
+              <button
+                onClick={loadData}
+                className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-gray-100"
+              >
+                Refresh
+              </button>
+            </div>
+
+            <div className="mb-5 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search subject, teacher, room..."
+                className="rounded-lg border p-2.5"
+              />
+
+              <select
+                value={filterClass}
+                onChange={(e) => setFilterClass(e.target.value)}
+                className="rounded-lg border p-2.5"
+              >
+                <option value="">All Classes</option>
                 {classes.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.section
@@ -369,35 +750,26 @@ export default function TimetablePage() {
                   </option>
                 ))}
               </select>
-            </div>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Subject *
-              </label>
-              <input
-                value={form.subject}
-                onChange={(e) =>
-                  setForm({ ...form, subject: e.target.value })
-                }
-                placeholder="Enter subject"
-                required
-                className="w-full rounded-lg border p-2.5"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Teacher
-              </label>
               <select
-                value={form.teacher_id}
-                onChange={(e) =>
-                  setForm({ ...form, teacher_id: e.target.value })
-                }
-                className="w-full rounded-lg border p-2.5"
+                value={filterDay}
+                onChange={(e) => setFilterDay(e.target.value)}
+                className="rounded-lg border p-2.5"
               >
-                <option value="">Select teacher (optional)</option>
+                <option value="">All Days</option>
+                {DAYS.map((day) => (
+                  <option key={day} value={day}>
+                    {day}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={filterTeacher}
+                onChange={(e) => setFilterTeacher(e.target.value)}
+                className="rounded-lg border p-2.5"
+              >
+                <option value="">All Teachers</option>
                 {teachers.map((teacher) => (
                   <option key={teacher.id} value={teacher.id}>
                     {teacher.full_name || "Unnamed teacher"}
@@ -406,236 +778,130 @@ export default function TimetablePage() {
               </select>
             </div>
 
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Day *
-              </label>
-              <select
-                value={form.day_of_week}
-                onChange={(e) =>
-                  setForm({ ...form, day_of_week: e.target.value })
-                }
-                className="w-full rounded-lg border p-2.5"
-              >
-                {DAYS.map((day) => (
-                  <option key={day} value={day}>
-                    {day}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Start Time *
-              </label>
-              <input
-                type="time"
-                value={form.start_time}
-                onChange={(e) =>
-                  setForm({ ...form, start_time: e.target.value })
-                }
-                required
-                className="w-full rounded-lg border p-2.5"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                End Time *
-              </label>
-              <input
-                type="time"
-                value={form.end_time}
-                onChange={(e) =>
-                  setForm({ ...form, end_time: e.target.value })
-                }
-                required
-                className="w-full rounded-lg border p-2.5"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
-                Room / Classroom
-              </label>
-              <input
-                value={form.room}
-                onChange={(e) =>
-                  setForm({ ...form, room: e.target.value })
-                }
-                placeholder="e.g. Room 1"
-                className="w-full rounded-lg border p-2.5"
-              />
-            </div>
-
-            <div className="flex items-end gap-2 md:col-span-2 lg:col-span-3">
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-blue-700 px-5 py-2.5 font-medium text-white hover:bg-blue-800 disabled:opacity-50"
-              >
-                {saving
-                  ? "Saving..."
-                  : editingId
-                    ? "Update Entry"
-                    : "Add Entry"}
-              </button>
-
-              {editingId && (
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  className="rounded-lg border px-5 py-2.5 font-medium text-gray-700 hover:bg-gray-100"
-                >
-                  Cancel Edit
-                </button>
-              )}
-            </div>
-          </form>
-        </section>
-
-        <section className="rounded-xl border bg-white p-4 shadow-sm md:p-6">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold text-gray-800">
-                Timetable Records
-              </h2>
-              <p className="text-sm text-gray-500">
-                {filteredEntries.length} entries found
-              </p>
-            </div>
-
-            <button
-              onClick={loadData}
-              className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-gray-100"
-            >
-              Refresh
-            </button>
-          </div>
-
-          <div className="mb-5 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search subject, teacher, room..."
-              className="rounded-lg border p-2.5"
-            />
-
-            <select
-              value={filterClass}
-              onChange={(e) => setFilterClass(e.target.value)}
-              className="rounded-lg border p-2.5"
-            >
-              <option value="">All Classes</option>
-              {classes.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.section
-                    ? `${item.name} - ${item.section}`
-                    : item.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={filterDay}
-              onChange={(e) => setFilterDay(e.target.value)}
-              className="rounded-lg border p-2.5"
-            >
-              <option value="">All Days</option>
-              {DAYS.map((day) => (
-                <option key={day} value={day}>
-                  {day}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={filterTeacher}
-              onChange={(e) => setFilterTeacher(e.target.value)}
-              className="rounded-lg border p-2.5"
-            >
-              <option value="">All Teachers</option>
-              {teachers.map((teacher) => (
-                <option key={teacher.id} value={teacher.id}>
-                  {teacher.full_name || "Unnamed teacher"}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[950px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="bg-gray-100 text-gray-700">
-                  <th className="border p-3">Day</th>
-                  <th className="border p-3">Class</th>
-                  <th className="border p-3">Subject</th>
-                  <th className="border p-3">Teacher</th>
-                  <th className="border p-3">Start</th>
-                  <th className="border p-3">End</th>
-                  <th className="border p-3">Room</th>
-                  <th className="border p-3">Actions</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {filteredEntries.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={8}
-                      className="border p-6 text-center text-gray-500"
-                    >
-                      No timetable entries found.
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[950px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="bg-gray-100 text-gray-700">
+                    <th className="border p-3">Day</th>
+                    <th className="border p-3">Class</th>
+                    <th className="border p-3">Subject</th>
+                    <th className="border p-3">Teacher</th>
+                    <th className="border p-3">Start</th>
+                    <th className="border p-3">End</th>
+                    <th className="border p-3">Room</th>
+                    <th className="border p-3">Actions</th>
                   </tr>
-                ) : (
-                  filteredEntries.map((entry) => (
-                    <tr key={entry.id} className="hover:bg-gray-50">
-                      <td className="border p-3 font-medium">
-                        {entry.day_of_week}
-                      </td>
-                      <td className="border p-3">
-                        {getClassName(entry.class_id)}
-                      </td>
-                      <td className="border p-3">{entry.subject}</td>
-                      <td className="border p-3">
-                        {getTeacherName(entry.teacher_id)}
-                      </td>
-                      <td className="border p-3">
-                        {formatTime(entry.start_time)}
-                      </td>
-                      <td className="border p-3">
-                        {formatTime(entry.end_time)}
-                      </td>
-                      <td className="border p-3">
-                        {entry.room || "-"}
-                      </td>
-                      <td className="border p-3">
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => startEdit(entry)}
-                            className="rounded bg-blue-100 px-3 py-1.5 font-medium text-blue-700 hover:bg-blue-200"
-                          >
-                            Edit
-                          </button>
+                </thead>
 
-                          <button
-                            onClick={() => deleteEntry(entry.id)}
-                            className="rounded bg-red-100 px-3 py-1.5 font-medium text-red-700 hover:bg-red-200"
-                          >
-                            Delete
-                          </button>
-                        </div>
+                <tbody>
+                  {filteredEntries.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={8}
+                        className="border p-6 text-center text-gray-500"
+                      >
+                        No timetable entries found.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                  ) : (
+                    filteredEntries.map((entry) => (
+                      <tr key={entry.id} className="hover:bg-gray-50">
+                        <td className="border p-3 font-medium">
+                          {entry.day_of_week}
+                        </td>
+                        <td className="border p-3">
+                          {getClassName(entry.class_id)}
+                        </td>
+                        <td className="border p-3">{entry.subject}</td>
+                        <td className="border p-3">
+                          {getTeacherName(entry.teacher_id)}
+                        </td>
+                        <td className="border p-3">
+                          {formatTime(entry.start_time)}
+                        </td>
+                        <td className="border p-3">
+                          {formatTime(entry.end_time)}
+                        </td>
+                        <td className="border p-3">
+                          {entry.room || "-"}
+                        </td>
+                        <td className="border p-3">
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => startEdit(entry)}
+                              className="rounded bg-blue-100 px-3 py-1.5 font-medium text-blue-700 hover:bg-blue-200"
+                            >
+                              Edit
+                            </button>
+
+                            <button
+                              onClick={() => deleteEntry(entry.id)}
+                              className="rounded bg-red-100 px-3 py-1.5 font-medium text-red-700 hover:bg-red-200"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <div className="print-only">
+        <div className="print-heading">
+          <h1>ZAMORA</h1>
+          <h2>Quaid-e-Azam Model College</h2>
+          <p>
+            {printMode === "today"
+              ? `Today's Timetable — ${today}`
+              : "Weekly Class Timetable"}
+          </p>
+          <p>Printed on: {todayDate}</p>
+        </div>
+
+        <table className="print-table">
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>Class</th>
+              <th>Subject</th>
+              <th>Teacher</th>
+              <th>Start Time</th>
+              <th>End Time</th>
+              <th>Room</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {printEntries.length === 0 ? (
+              <tr>
+                <td colSpan={7}>No timetable entries found.</td>
+              </tr>
+            ) : (
+              printEntries.map((entry) => (
+                <tr key={entry.id}>
+                  <td>{entry.day_of_week}</td>
+                  <td>{getClassName(entry.class_id)}</td>
+                  <td>{entry.subject}</td>
+                  <td>{getTeacherName(entry.teacher_id)}</td>
+                  <td>{formatTime(entry.start_time)}</td>
+                  <td>{formatTime(entry.end_time)}</td>
+                  <td>{entry.room || "-"}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+
+        <p style={{ marginTop: "25px", fontSize: "10pt" }}>
+          Authorized Signature: __________________________
+        </p>
       </div>
-    </main>
+    </>
   );
 }
