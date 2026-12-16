@@ -49,20 +49,34 @@ export default function LoginPage() {
           .eq("id", user.id)
           .maybeSingle();
 
-      if (profileError || !profile) {
+      if (profileError) {
+        console.error("Profile verification error:", profileError);
+
         await supabase.auth.signOut();
-        setError("Your account profile could not be verified. Contact the administrator.");
+
+        setError(
+          `Profile check failed: ${profileError.message} (Code: ${profileError.code})`
+        );
+        return;
+      }
+
+      if (!profile) {
+        await supabase.auth.signOut();
+        setError("No profile was found for this account.");
         return;
       }
 
       if (profile.role !== "admin") {
         await supabase.auth.signOut();
-        setError("Access denied. This dashboard is for authorized administrators only.");
+        setError(
+          "Access denied. This dashboard is for authorized administrators only."
+        );
         return;
       }
 
       window.location.href = "/";
-    } catch {
+    } catch (err) {
+      console.error("Login error:", err);
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
@@ -342,6 +356,7 @@ export default function LoginPage() {
           background: rgba(220,40,40,0.15);
           color: #ffd1d1;
           font-size: 13px;
+          overflow-wrap: anywhere;
         }
 
         .login-button {
