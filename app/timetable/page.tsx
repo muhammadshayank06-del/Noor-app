@@ -53,7 +53,6 @@ export default function TimetablePage() {
   const [entries, setEntries] = useState<TimetableEntry[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
-
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -72,7 +71,11 @@ export default function TimetablePage() {
   }, []);
 
   async function checkAdmin() {
-    setLoading(true);
+    if (!supabase) {
+      setError("Supabase configuration is missing. Please check environment variables.");
+      setLoading(false);
+      return;
+    }
 
     const { data: authData, error: authError } =
       await supabase.auth.getUser();
@@ -97,6 +100,12 @@ export default function TimetablePage() {
   }
 
   async function loadData() {
+    if (!supabase) {
+      setError("Supabase client is not available.");
+      setLoading(false);
+      return;
+    }
+
     setError("");
 
     const [classResult, teacherResult, timetableResult] =
@@ -123,9 +132,7 @@ export default function TimetablePage() {
     }
 
     if (timetableResult.error) {
-      setError(
-        "Could not load timetable: " + timetableResult.error.message
-      );
+      setError("Could not load timetable: " + timetableResult.error.message);
     } else {
       setEntries(timetableResult.data || []);
     }
@@ -152,8 +159,7 @@ export default function TimetablePage() {
     const [hourText, minute] = time.split(":");
     const hour = Number(hourText);
     const period = hour >= 12 ? "PM" : "AM";
-    const displayHour = hour % 12 || 12;
-    return `${displayHour}:${minute} ${period}`;
+    return `${hour % 12 || 12}:${minute} ${period}`;
   }
 
   function resetForm() {
@@ -166,13 +172,13 @@ export default function TimetablePage() {
     setError("");
     setMessage("");
 
-    if (!form.class_id || !form.subject.trim()) {
-      setError("Please select a class and enter a subject.");
+    if (!supabase) {
+      setError("Supabase client is not available.");
       return;
     }
 
-    if (!form.start_time || !form.end_time) {
-      setError("Please enter both start and end times.");
+    if (!form.class_id || !form.subject.trim()) {
+      setError("Please select a class and enter a subject.");
       return;
     }
 
@@ -236,11 +242,14 @@ export default function TimetablePage() {
   }
 
   async function deleteEntry(id: string) {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this timetable entry?"
-    );
+    if (!supabase) {
+      setError("Supabase client is not available.");
+      return;
+    }
 
-    if (!confirmed) return;
+    if (!window.confirm("Are you sure you want to delete this timetable entry?")) {
+      return;
+    }
 
     setError("");
     setMessage("");
@@ -266,7 +275,6 @@ export default function TimetablePage() {
       .filter((entry) => {
         const className = getClassName(entry.class_id).toLowerCase();
         const teacherName = getTeacherName(entry.teacher_id).toLowerCase();
-
         const searchText = search.toLowerCase();
 
         const matchesSearch =
@@ -275,20 +283,11 @@ export default function TimetablePage() {
           teacherName.includes(searchText) ||
           (entry.room || "").toLowerCase().includes(searchText);
 
-        const matchesClass =
-          !filterClass || entry.class_id === filterClass;
-
-        const matchesDay =
-          !filterDay || entry.day_of_week === filterDay;
-
-        const matchesTeacher =
-          !filterTeacher || entry.teacher_id === filterTeacher;
-
         return (
           matchesSearch &&
-          matchesClass &&
-          matchesDay &&
-          matchesTeacher
+          (!filterClass || entry.class_id === filterClass) &&
+          (!filterDay || entry.day_of_week === filterDay) &&
+          (!filterTeacher || entry.teacher_id === filterTeacher)
         );
       })
       .sort((a, b) => {
@@ -296,7 +295,6 @@ export default function TimetablePage() {
           DAYS.indexOf(a.day_of_week) - DAYS.indexOf(b.day_of_week);
 
         if (dayDifference !== 0) return dayDifference;
-
         return a.start_time.localeCompare(b.start_time);
       });
   }, [
@@ -346,7 +344,10 @@ export default function TimetablePage() {
             {editingId ? "Edit Timetable Entry" : "Add Timetable Entry"}
           </h2>
 
-          <form onSubmit={handleSubmit} className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <form
+            onSubmit={handleSubmit}
+            className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
+          >
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">
                 Class *
@@ -597,9 +598,7 @@ export default function TimetablePage() {
                       <td className="border p-3">
                         {getClassName(entry.class_id)}
                       </td>
-                      <td className="border p-3">
-                        {entry.subject}
-                      </td>
+                      <td className="border p-3">{entry.subject}</td>
                       <td className="border p-3">
                         {getTeacherName(entry.teacher_id)}
                       </td>
