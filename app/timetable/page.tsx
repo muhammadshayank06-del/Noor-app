@@ -785,15 +785,31 @@ export default function TimetablePage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[950px] border-collapse text-left text-sm">
                 <thead>
-                  <tr className="bg-gray-100 text-gray-700">
-                    <th className="border p-3">Day</th>
-                    <th className="border p-3">Class</th>
-                    <th className="border p-3">Subject</th>
-                    <th className="border p-3">Teacher</th>
-                    <th className="border p-3">Start</th>
-                    <th className="border p-3">End</th>
-                    <th className="border p-3">Room</th>
-                    <th className="border p-3">Actions</th>
+                  <tr className="bg-emerald-800 text-white">
+                    <th className="border border-emerald-700 px-5 py-4 text-center font-bold tracking-wide">
+                      Day
+                    </th>
+                    <th className="border border-emerald-700 px-5 py-4 text-center font-bold tracking-wide">
+                      Class
+                    </th>
+                    <th className="border border-emerald-700 px-5 py-4 text-center font-bold tracking-wide">
+                      Subject
+                    </th>
+                    <th className="border border-emerald-700 px-5 py-4 text-center font-bold tracking-wide">
+                      Teacher
+                    </th>
+                    <th className="border border-emerald-700 px-5 py-4 text-center font-bold tracking-wide">
+                      Start
+                    </th>
+                    <th className="border border-emerald-700 px-5 py-4 text-center font-bold tracking-wide">
+                      End
+                    </th>
+                    <th className="border border-emerald-700 px-5 py-4 text-center font-bold tracking-wide">
+                      Room
+                    </th>
+                    <th className="border border-emerald-700 px-5 py-4 text-center font-bold tracking-wide">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
 
