@@ -11,8 +11,9 @@ const modules = [
   { name: "Teachers", href: "/teachers" },
   { name: "Attendance", href: "/attendance" },
   { name: "Fees", href: "/fees" },
-  { name: "Examinations", href: "/examinations" },
+  { name: "Examinations", href: "/exams" },
   { name: "Exam Results", href: "/results" },
+  { name: "Homework", href: "/homework" },
   { name: "Announcements", href: "/announcements" },
   { name: "Classes", href: "/classes" },
 ];
@@ -50,7 +51,7 @@ export default function ManagementLayout({
 
       <div className="welcome-row">
         <div>
-          <p className="eyebrow">NOOR APP MANAGEMENT</p>
+          <p className="eyebrow">ZAMORA MANAGEMENT</p>
           <h1>{title}</h1>
           <p className="subheading">{description}</p>
         </div>
