@@ -48,7 +48,11 @@ export default function AnnouncementsPage() {
       .eq("id", userData.user.id)
       .maybeSingle();
 
-    if (profileError || profile?.role !== "admin") {
+    if (
+      profileError ||
+      !profile ||
+      !["admin", "platform_owner"].includes(profile.role)
+    ) {
       await supabase.auth.signOut();
       router.replace("/login");
       return false;
