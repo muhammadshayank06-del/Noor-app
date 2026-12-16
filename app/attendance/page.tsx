@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 type SchoolClass = {
@@ -46,6 +47,9 @@ const monthStart = () => {
 };
 
 export default function AttendancePage() {
+  const router = useRouter();
+
+  const [authorized, setAuthorized] = useState(false);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [classId, setClassId] = useState("");
   const [date, setDate] = useState(today());
@@ -67,17 +71,54 @@ export default function AttendancePage() {
   const [reportLoading, setReportLoading] = useState(false);
   const [reportNotice, setReportNotice] = useState("");
 
+  async function verifyAdmin() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      return false;
+    }
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (profileError || !profile || profile.role !== "admin") {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    return true;
+  }
+
   useEffect(() => {
-    async function loadClasses() {
-      if (!supabase) {
-        setNotice("Supabase is not configured.");
-        return;
-      }
+    let active = true;
+
+    async function initialize() {
+      const isAdmin = await verifyAdmin();
+
+      if (!active || !isAdmin || !supabase) return;
+
+      setAuthorized(true);
 
       const { data, error } = await supabase
         .from("classes")
         .select("id, name, section")
         .order("name");
+
+      if (!active) return;
 
       if (error) {
         setNotice(error.message);
@@ -87,10 +128,16 @@ export default function AttendancePage() {
       setClasses((data || []) as SchoolClass[]);
     }
 
-    loadClasses();
-  }, []);
+    initialize();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   useEffect(() => {
+    if (!authorized) return;
+
     async function loadStudents() {
       if (!supabase || !classId || !date) {
         setStudents([]);
@@ -158,7 +205,7 @@ export default function AttendancePage() {
     }
 
     loadStudents();
-  }, [classId, date]);
+  }, [authorized, classId, date]);
 
   function changeStatus(studentId: string, status: AttendanceStatus) {
     setStatuses((previous) => ({
@@ -172,6 +219,9 @@ export default function AttendancePage() {
       setNotice("Please select a class with students.");
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) return;
 
     const client = supabase;
 
@@ -233,6 +283,9 @@ export default function AttendancePage() {
       setReportNotice("Please select a class first.");
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) return;
 
     if (!reportFrom || !reportTo || reportFrom > reportTo) {
       setReportNotice("Please select a valid date range.");
@@ -361,6 +414,14 @@ export default function AttendancePage() {
     fontWeight: 600,
     cursor: "pointer",
   });
+
+  if (!authorized) {
+    return (
+      <main style={{ padding: "24px" }}>
+        <p>Verifying administrator access...</p>
+      </main>
+    );
+  }
 
   return (
     <main style={{ padding: "24px", maxWidth: "1100px", margin: "auto" }}>
