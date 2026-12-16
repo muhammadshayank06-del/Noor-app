@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 type Student = {
@@ -59,6 +60,8 @@ const classOrder = [
 ];
 
 export default function StudentsPage() {
+  const router = useRouter();
+
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [form, setForm] = useState(emptyForm);
@@ -76,11 +79,41 @@ export default function StudentsPage() {
 
     setLoading(true);
 
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (profileError || !profile || profile.role !== "admin") {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return;
+    }
+
     const [studentResult, classResult] = await Promise.all([
-      supabase.from("students").select("*").order("created_at", {
-        ascending: false,
-      }),
-      supabase.from("classes").select("id, name, section").order("name"),
+      supabase
+        .from("students")
+        .select("*")
+        .order("created_at", {
+          ascending: false,
+        }),
+
+      supabase
+        .from("classes")
+        .select("id, name, section")
+        .order("name"),
     ]);
 
     if (studentResult.error) {
