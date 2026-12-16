@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 type SchoolClass = {
@@ -21,6 +22,8 @@ type Homework = {
 };
 
 export default function HomeworkPage() {
+  const router = useRouter();
+
   const [homework, setHomework] = useState<Homework[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
 
@@ -41,10 +44,59 @@ export default function HomeworkPage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
+  const [authorized, setAuthorized] = useState(false);
+
+  async function verifyAdmin() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      setLoading(false);
+      return false;
+    }
+
+    const { data: authData, error: authError } =
+      await supabase.auth.getUser();
+
+    if (authError || !authData.user) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", authData.user.id)
+      .maybeSingle();
+
+    if (profileError || profile?.role !== "admin") {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    return true;
+  }
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let active = true;
+
+    async function initialize() {
+      const isAdmin = await verifyAdmin();
+
+      if (!active) return;
+
+      if (isAdmin) {
+        setAuthorized(true);
+        await loadData();
+      }
+    }
+
+    void initialize();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   async function loadData() {
     if (!supabase) {
@@ -52,6 +104,10 @@ export default function HomeworkPage() {
       setLoading(false);
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
 
     const client = supabase;
     setLoading(true);
@@ -92,6 +148,9 @@ export default function HomeworkPage() {
       setNotice("Supabase is not configured.");
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) return;
 
     if (!title.trim() || !subject.trim() || !classId) {
       setNotice("Please enter the title, subject and select a class.");
@@ -151,6 +210,9 @@ export default function HomeworkPage() {
       return;
     }
 
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) return;
+
     if (!editingId) return;
 
     if (!editTitle.trim() || !editSubject.trim() || !editClassId) {
@@ -194,6 +256,9 @@ export default function HomeworkPage() {
     );
 
     if (!confirmed) return;
+
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) return;
 
     const { error } = await supabase
       .from("homework")
@@ -255,6 +320,14 @@ export default function HomeworkPage() {
     cursor: "pointer",
   };
 
+  if (!authorized) {
+    return (
+      <div style={{ padding: 30 }}>
+        Verifying administrator access...
+      </div>
+    );
+  }
+
   return (
     <main
       style={{
@@ -273,6 +346,7 @@ export default function HomeworkPage() {
 
       {notice && (
         <div
+          role="status"
           style={{
             background: "#eff6ff",
             color: "#1e40af",
@@ -595,7 +669,7 @@ export default function HomeworkPage() {
 
                       <button
                         type="button"
-                        onClick={() => deleteHomework(item.id)}
+                        onClick={() => void deleteHomework(item.id)}
                         style={{
                           ...buttonStyle,
                           background: "#fee2e2",
