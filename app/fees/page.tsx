@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import ManagementLayout from "../components/ManagementLayout";
 
@@ -22,6 +23,8 @@ type FeeRecord = {
 };
 
 export default function FeesPage() {
+  const router = useRouter();
+
   const [students, setStudents] = useState<Student[]>([]);
   const [records, setRecords] = useState<FeeRecord[]>([]);
   const [studentId, setStudentId] = useState("");
@@ -31,6 +34,40 @@ export default function FeesPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+
+  async function verifyAdmin() {
+    const client = supabase;
+
+    if (!client) {
+      setNotice("Supabase is not configured.");
+      setLoading(false);
+      return false;
+    }
+
+    const { data: authData, error: authError } =
+      await client.auth.getUser();
+
+    if (authError || !authData.user) {
+      await client.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    const { data: profile, error: profileError } = await client
+      .from("profiles")
+      .select("role")
+      .eq("id", authData.user.id)
+      .maybeSingle();
+
+    if (profileError || profile?.role !== "admin") {
+      await client.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    return true;
+  }
 
   const loadData = async () => {
     const client = supabase;
@@ -40,6 +77,10 @@ export default function FeesPage() {
       setLoading(false);
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
 
     const [studentResult, feeResult] = await Promise.all([
       client
@@ -68,8 +109,25 @@ export default function FeesPage() {
   };
 
   useEffect(() => {
-    void loadData();
-  }, []);
+    let active = true;
+
+    async function initialize() {
+      const isAdmin = await verifyAdmin();
+
+      if (!active) return;
+
+      if (isAdmin) {
+        setAuthorized(true);
+        await loadData();
+      }
+    }
+
+    void initialize();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   async function addFee(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,6 +138,10 @@ export default function FeesPage() {
       setNotice("Supabase is not configured.");
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
 
     const feeAmount = Number(amount);
 
@@ -120,6 +182,10 @@ export default function FeesPage() {
       return;
     }
 
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
+
     const { error } = await client
       .from("fee_records")
       .update({
@@ -146,6 +212,14 @@ export default function FeesPage() {
   const totalCollected = records
     .filter((record) => record.status === "paid")
     .reduce((sum, record) => sum + Number(record.amount), 0);
+
+  if (!authorized) {
+    return (
+      <div style={{ padding: 30 }}>
+        Verifying administrator access...
+      </div>
+    );
+  }
 
   return (
     <ManagementLayout
@@ -181,7 +255,10 @@ export default function FeesPage() {
           </div>
         </div>
 
-        <form onSubmit={addFee} style={{ display: "grid", gap: 12, marginTop: 18 }}>
+        <form
+          onSubmit={addFee}
+          style={{ display: "grid", gap: 12, marginTop: 18 }}
+        >
           <label>
             Student
             <select
@@ -313,4 +390,3 @@ const tableStyle: React.CSSProperties = {
   textAlign: "left",
   fontSize: 12,
 };
-
