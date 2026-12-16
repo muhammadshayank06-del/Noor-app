@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import ManagementLayout from "../components/ManagementLayout";
 
@@ -26,6 +27,8 @@ type ExamResult = {
 };
 
 export default function ResultsPage() {
+  const router = useRouter();
+
   const [examinations, setExaminations] = useState<Examination[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [results, setResults] = useState<ExamResult[]>([]);
@@ -39,6 +42,38 @@ export default function ResultsPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+
+  async function verifyAdmin() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      setLoading(false);
+      return false;
+    }
+
+    const { data: authData, error: authError } =
+      await supabase.auth.getUser();
+
+    if (authError || !authData.user) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", authData.user.id)
+      .maybeSingle();
+
+    if (profileError || profile?.role !== "admin") {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    return true;
+  }
 
   async function loadData() {
     if (!supabase) {
@@ -46,6 +81,10 @@ export default function ResultsPage() {
       setLoading(false);
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
 
     const [examResponse, studentResponse, resultResponse] =
       await Promise.all([
@@ -81,8 +120,25 @@ export default function ResultsPage() {
   }
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let active = true;
+
+    async function initialize() {
+      const isAdmin = await verifyAdmin();
+
+      if (!active) return;
+
+      if (isAdmin) {
+        setAuthorized(true);
+        await loadData();
+      }
+    }
+
+    void initialize();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -110,6 +166,10 @@ export default function ResultsPage() {
       setNotice("Enter valid marks. Obtained marks cannot exceed total marks.");
       return;
     }
+
+    const isAdmin = await verifyAdmin();
+
+    if (!isAdmin) return;
 
     setSaving(true);
     setNotice("");
@@ -144,6 +204,14 @@ export default function ResultsPage() {
     return (
       examinations.find((item) => item.id === id)?.name ||
       "Unknown examination"
+    );
+  }
+
+  if (!authorized) {
+    return (
+      <div style={{ padding: 30 }}>
+        Verifying administrator access...
+      </div>
     );
   }
 
