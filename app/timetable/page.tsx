@@ -123,7 +123,11 @@ export default function TimetablePage() {
       .eq("id", authData.user.id)
       .single();
 
-    if (profileError || profile?.role !== "admin") {
+    if (
+      profileError ||
+      !profile ||
+      !["admin", "platform_owner"].includes(profile.role)
+    ) {
       router.replace("/login");
       return;
     }
