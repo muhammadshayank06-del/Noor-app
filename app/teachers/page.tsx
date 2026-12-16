@@ -1,7 +1,13 @@
 
 "use client";
 
-import { useEffect, useState, type FormEvent, type CSSProperties } from "react";
+import {
+  useEffect,
+  useState,
+  type FormEvent,
+  type CSSProperties,
+} from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 type Teacher = {
@@ -34,12 +40,47 @@ const emptyForm = {
 };
 
 export default function TeachersPage() {
+  const router = useRouter();
+
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
+
+  async function verifyAdmin() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      setLoading(false);
+      return false;
+    }
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (profileError || !profile || profile.role !== "admin") {
+      await supabase.auth.signOut();
+      router.replace("/login");
+      return false;
+    }
+
+    return true;
+  }
 
   async function loadTeachers() {
     if (!supabase) {
@@ -65,8 +106,24 @@ export default function TeachersPage() {
   }
 
   useEffect(() => {
-    loadTeachers();
-  }, []);
+    let active = true;
+
+    async function initialize() {
+      const authorized = await verifyAdmin();
+
+      if (!active) return;
+
+      if (authorized) {
+        await loadTeachers();
+      }
+    }
+
+    initialize();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   function updateField(field: keyof typeof emptyForm, value: string) {
     setForm((previous) => ({
@@ -107,6 +164,9 @@ export default function TeachersPage() {
       setNotice("Supabase is not configured.");
       return;
     }
+
+    const authorized = await verifyAdmin();
+    if (!authorized) return;
 
     const teacherData = {
       employee_no: form.employee_no.trim(),
@@ -160,6 +220,9 @@ export default function TeachersPage() {
     );
 
     if (!confirmed) return;
+
+    const authorized = await verifyAdmin();
+    if (!authorized) return;
 
     const { error } = await supabase
       .from("teachers")
