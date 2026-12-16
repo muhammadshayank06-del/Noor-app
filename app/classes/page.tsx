@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -47,7 +48,11 @@ export default function ClassesPage() {
       .eq("id", userData.user.id)
       .maybeSingle();
 
-    if (profileError || profile?.role !== "admin") {
+    if (
+      profileError ||
+      !profile ||
+      !["admin", "platform_owner"].includes(profile.role)
+    ) {
       await supabase.auth.signOut();
       router.replace("/login");
       return false;
