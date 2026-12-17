@@ -1549,3 +1549,284 @@ footer {
     height: 53px;
   }
 }
+
+/* =====================================
+   ZAMORA PREMIUM SIDEBAR REDESIGN
+===================================== */
+
+.sidebar {
+  width: 230px;
+  padding: 25px 13px 15px;
+  position: relative;
+  overflow-x: hidden;
+  background:
+    radial-gradient(ellipse at 50% 0%, #28634c 0%, transparent 42%),
+    radial-gradient(ellipse at 0% 100%, #1a4938 0%, transparent 40%),
+    linear-gradient(165deg, #103c30 0%, #092b23 65%, #08251f 100%);
+  border-right: 1px solid #c6a15c;
+  box-shadow: 7px 0 28px #102c2015;
+}
+
+.sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: .12;
+  background-image:
+    radial-gradient(circle at 20px 20px, #e5c77f 1px, transparent 1.5px),
+    radial-gradient(circle at 40px 40px, #e5c77f 1px, transparent 1.5px);
+  background-size: 42px 42px;
+}
+
+.sidebar > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Centred ZAMORA identity */
+
+.brand {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 5px 21px;
+  margin-bottom: 17px;
+  text-align: center;
+  border-bottom: 1px solid #d4b87555;
+}
+
+.brand-mark {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #174b38, #092b23);
+  border: 2px solid #d9b765;
+  box-shadow:
+    0 0 0 5px #d4b87515,
+    0 0 20px #d5b36b35;
+}
+
+.brand-logo-image {
+  padding: 7px;
+  object-fit: contain;
+}
+
+.brand-copy {
+  width: 100%;
+}
+
+.brand strong,
+.brand-title {
+  font-size: 23px;
+  letter-spacing: 2.5px;
+  line-height: 1.2;
+}
+
+.brand small {
+  font-size: 9px;
+  letter-spacing: 1.1px;
+  color: #e2c77f;
+  margin-top: 6px;
+}
+
+/* Institution selector */
+
+.school-switch {
+  min-height: 68px;
+  padding: 10px 9px;
+  border: 1px solid #d5b46c;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #ffffff12, #ffffff05);
+  box-shadow: inset 0 1px 0 #ffffff12;
+}
+
+.school-avatar {
+  width: 35px;
+  height: 35px;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #f8e5b5, #c49b52);
+}
+
+.school-switch b {
+  color: #fff0c9;
+  font-size: 10px;
+}
+
+.school-switch small {
+  color: #d0c09c;
+  font-size: 9px;
+}
+
+/* Navigation */
+
+.nav-caption {
+  margin: 25px 10px 12px;
+  color: #d5b66f;
+  font-size: 9px;
+  letter-spacing: 1.7px;
+}
+
+.sidebar nav {
+  gap: 6px;
+}
+
+.nav-item {
+  height: 43px;
+  padding: 0 11px;
+  border-radius: 10px;
+  gap: 12px;
+  color: #f1e8d4;
+  font-size: 12px;
+}
+
+.nav-item > svg {
+  width: 19px;
+  height: 19px;
+  color: #e5c77f;
+}
+
+.nav-item .nav-title {
+  color: #f4ead4;
+  background: none;
+  -webkit-text-fill-color: #f4ead4;
+  filter: none;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.nav-item:hover {
+  background: #ffffff12;
+  border-color: #d4b87550;
+  transform: translateX(2px);
+}
+
+.nav-item.selected {
+  background: linear-gradient(105deg, #f6e5b7, #d9ae5e);
+  border: 1px solid #f7dfa1;
+  box-shadow: 0 4px 13px #00000025;
+}
+
+.nav-item.selected > svg {
+  color: #164332;
+}
+
+.nav-item.selected .nav-title {
+  color: #153b2d;
+  background: none;
+  -webkit-text-fill-color: #153b2d;
+  font-weight: 850;
+  filter: none;
+}
+
+.nav-item i {
+  background: linear-gradient(135deg, #f7e4ae, #c69b4d);
+  color: #153b2d;
+}
+
+/* Support panel */
+
+.help-card {
+  position: relative;
+  overflow: hidden;
+  margin: 19px 1px 15px;
+  padding: 15px 12px;
+  text-align: center;
+  border: 1px solid #d5b46c;
+  border-radius: 13px;
+  background:
+    radial-gradient(ellipse at top right, #d6b36b20, transparent 65%),
+    linear-gradient(145deg, #164536, #0b2d25);
+}
+
+.help-icon {
+  width: 39px;
+  height: 39px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #f8e5b6, #c69d55);
+  color: #123b2e;
+}
+
+.help-card b {
+  color: #f5e5bd;
+  font-size: 12px;
+}
+
+.help-card p {
+  color: #d4c7a8;
+  font-size: 10px;
+}
+
+.help-card a {
+  display: inline-block;
+  padding: 7px 13px;
+  border: 1px solid #d8b96f;
+  border-radius: 20px;
+  color: #f5d88f;
+  font-size: 10px;
+}
+
+/* Bottom profile */
+
+.profile {
+  padding: 15px 4px 5px;
+  border-top: 1px solid #d4b67555;
+}
+
+.profile .profile-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid #f4d99c;
+  background: linear-gradient(145deg, #f6e2ae, #bd9148);
+  font-size: 14px;
+}
+
+.profile b {
+  color: #fff0cf;
+  font-size: 10px;
+}
+
+.profile small {
+  color: #d4c29a;
+  font-size: 9px;
+}
+
+/* Desktop sidebar sizing */
+
+@media (min-width: 761px) {
+  .sidebar {
+    min-height: 100vh;
+    align-self: stretch;
+  }
+}
+
+/* Mobile slide-out sidebar */
+
+@media (max-width: 760px) {
+  .sidebar {
+    width: 270px;
+    padding: 22px 13px 15px;
+  }
+
+  .brand-mark {
+    width: 91px;
+    height: 91px;
+  }
+
+  .brand strong,
+  .brand-title {
+    font-size: 22px;
+  }
+
+  .sidebar nav {
+    gap: 5px;
+  }
+
+  .nav-item {
+    height: 42px;
+  }
+}
