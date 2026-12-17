@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -10,6 +11,7 @@ const modules = [
   { name: "Teachers", href: "/teachers" },
   { name: "Attendance", href: "/attendance" },
   { name: "Fees", href: "/fees" },
+  { name: "Fee Reports", href: "/fees/reports" },
   { name: "Examinations", href: "/exams" },
   { name: "Exam Results", href: "/results" },
   { name: "Homework", href: "/homework" },
