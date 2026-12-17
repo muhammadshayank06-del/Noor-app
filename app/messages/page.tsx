@@ -1,36 +1,19 @@
 
-DROP POLICY IF EXISTS "ZAMORA messages send"
-ON public.messages;
+"use client";
 
-CREATE POLICY "ZAMORA messages send"
-ON public.messages
-FOR INSERT
-TO authenticated
-WITH CHECK (
-  sender_id = auth.uid()
-  AND (
-    (
-      public.is_platform_owner()
-      AND EXISTS (
-        SELECT 1
-        FROM public.profiles recipient
-        WHERE recipient.id = receiver_id
-          AND recipient.institution_id = messages.institution_id
-      )
-    )
-    OR
-    (
-      institution_id = (
-        SELECT p.institution_id
-        FROM public.profiles p
-        WHERE p.id = auth.uid()
-      )
-      AND EXISTS (
-        SELECT 1
-        FROM public.profiles recipient
-        WHERE recipient.id = receiver_id
-          AND recipient.institution_id = messages.institution_id
-      )
-    )
-  )
-);
+import ManagementLayout from "../components/ManagementLayout";
+
+export default function MessagesPage() {
+  return (
+    <ManagementLayout>
+      <div className="p-6">
+        <h1 className="text-2xl font-bold text-gray-900">
+          Messages
+        </h1>
+        <p className="mt-2 text-gray-500">
+          ZAMORA Messaging Centre
+        </p>
+      </div>
+    </ManagementLayout>
+  );
+}
