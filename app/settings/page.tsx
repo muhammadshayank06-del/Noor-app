@@ -19,13 +19,72 @@ type Institution = {
   name: string;
 };
 
-type ReceiptAssets = {
-  receipt_stamp_path: string | null;
-  receipt_signature_path: string | null;
-};
+type AssetKind = "logo" | "stamp" | "signature";
+
+type AssetState = Record<AssetKind, string | null>;
+type FileState = Record<AssetKind, File | null>;
+type UrlState = Record<AssetKind, string>;
+type RemoveState = Record<AssetKind, boolean>;
 
 const BUCKET = "institution-receipt-assets";
 const MAX_FILE_SIZE = 2 * 1024 * 1024;
+
+const EMPTY_PATHS: AssetState = {
+  logo: null,
+  stamp: null,
+  signature: null,
+};
+
+const EMPTY_FILES: FileState = {
+  logo: null,
+  stamp: null,
+  signature: null,
+};
+
+const EMPTY_URLS: UrlState = {
+  logo: "",
+  stamp: "",
+  signature: "",
+};
+
+const EMPTY_REMOVE: RemoveState = {
+  logo: false,
+  stamp: false,
+  signature: false,
+};
+
+const ASSET_DETAILS: {
+  kind: AssetKind;
+  title: string;
+  description: string;
+  emptyText: string;
+  alt: string;
+}[] = [
+  {
+    kind: "logo",
+    title: "Institution Logo",
+    description:
+      "Upload your institution's official logo. It will appear in the fee receipt header.",
+    emptyText: "No institution logo uploaded",
+    alt: "Institution logo preview",
+  },
+  {
+    kind: "stamp",
+    title: "Official Institution Stamp",
+    description:
+      "Upload your institution's official stamp or seal for computerized receipts.",
+    emptyText: "No official stamp uploaded",
+    alt: "Institution stamp preview",
+  },
+  {
+    kind: "signature",
+    title: "Authorized Signature (Optional)",
+    description:
+      "Upload an authorized signature image if your institution uses one.",
+    emptyText: "No signature uploaded",
+    alt: "Authorized signature preview",
+  },
+];
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -41,28 +100,102 @@ export default function SettingsPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  // Receipt authorization settings
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [selectedInstitutionId, setSelectedInstitutionId] =
     useState("");
   const [institutionName, setInstitutionName] = useState("");
 
-  const [stampPath, setStampPath] = useState<string | null>(null);
-  const [signaturePath, setSignaturePath] = useState<string | null>(null);
+  const [assetPaths, setAssetPaths] =
+    useState<AssetState>(EMPTY_PATHS);
+  const [assetUrls, setAssetUrls] =
+    useState<UrlState>(EMPTY_URLS);
+  const [assetFiles, setAssetFiles] =
+    useState<FileState>(EMPTY_FILES);
+  const [assetPreviews, setAssetPreviews] =
+    useState<UrlState>(EMPTY_URLS);
+  const [removeAssets, setRemoveAssets] =
+    useState<RemoveState>(EMPTY_REMOVE);
 
-  const [stampUrl, setStampUrl] = useState("");
-  const [signatureUrl, setSignatureUrl] = useState("");
-
-  const [stampFile, setStampFile] = useState<File | null>(null);
-  const [signatureFile, setSignatureFile] = useState<File | null>(null);
-
-  const [stampPreview, setStampPreview] = useState("");
-  const [signaturePreview, setSignaturePreview] = useState("");
-
-  const [removeStamp, setRemoveStamp] = useState(false);
-  const [removeSignature, setRemoveSignature] = useState(false);
   const [assetsLoading, setAssetsLoading] = useState(false);
   const [assetsSaving, setAssetsSaving] = useState(false);
+
+  async function loadReceiptAssets(institutionId: string) {
+    const client = supabase;
+
+    if (!client) return;
+
+    setAssetsLoading(true);
+    setError("");
+
+    setAssetPaths(EMPTY_PATHS);
+    setAssetUrls(EMPTY_URLS);
+    setAssetFiles(EMPTY_FILES);
+    setAssetPreviews(EMPTY_URLS);
+    setRemoveAssets(EMPTY_REMOVE);
+
+    try {
+      const { data, error: assetError } = await client
+        .from("institutions")
+        .select(
+          "receipt_logo_path, receipt_stamp_path, receipt_signature_path"
+        )
+        .eq("id", institutionId)
+        .maybeSingle();
+
+      if (assetError) throw assetError;
+
+      if (!data) {
+        throw new Error("Unable to load institution receipt settings.");
+      }
+
+      const paths: AssetState = {
+        logo: data.receipt_logo_path,
+        stamp: data.receipt_stamp_path,
+        signature: data.receipt_signature_path,
+      };
+
+      setAssetPaths(paths);
+
+      const urls: UrlState = {
+        logo: "",
+        stamp: "",
+        signature: "",
+      };
+
+      const kinds: AssetKind[] = [
+        "logo",
+        "stamp",
+        "signature",
+      ];
+
+      for (const kind of kinds) {
+        const path = paths[kind];
+
+        if (!path) continue;
+
+        const { data: signed, error: signedError } =
+          await client.storage
+            .from(BUCKET)
+            .createSignedUrl(path, 3600);
+
+        if (signedError) {
+          throw signedError;
+        }
+
+        urls[kind] = signed?.signedUrl || "";
+      }
+
+      setAssetUrls(urls);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load receipt images."
+      );
+    } finally {
+      setAssetsLoading(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -111,6 +244,8 @@ export default function SettingsPage() {
       const loadedProfile = data as Profile;
       setProfile(loadedProfile);
 
+      let institutionId = "";
+
       if (loadedProfile.role === "platform_owner") {
         const { data: institutionData, error: institutionError } =
           await client
@@ -127,9 +262,9 @@ export default function SettingsPage() {
           setInstitutions(list);
 
           if (list.length > 0) {
-            setSelectedInstitutionId(list[0].id);
+            institutionId = list[0].id;
+            setSelectedInstitutionId(institutionId);
             setInstitutionName(list[0].name);
-            await loadReceiptAssets(list[0].id, active);
           }
         }
       } else {
@@ -153,75 +288,17 @@ export default function SettingsPage() {
         if (institutionError || !institution) {
           setError("Unable to load your institution.");
         } else {
+          institutionId = institution.id;
           setSelectedInstitutionId(institution.id);
           setInstitutionName(institution.name);
-          await loadReceiptAssets(institution.id, active);
         }
       }
 
+      if (institutionId) {
+        await loadReceiptAssets(institutionId);
+      }
+
       if (active) setLoading(false);
-    }
-
-    async function loadReceiptAssets(
-      institutionId: string,
-      isActive: boolean
-    ) {
-      const client = supabase;
-      if (!client) return;
-
-      setAssetsLoading(true);
-
-      const { data, error: assetError } = await client
-        .from("institutions")
-        .select("receipt_stamp_path, receipt_signature_path")
-        .eq("id", institutionId)
-        .maybeSingle();
-
-      if (!isActive) return;
-
-      if (assetError || !data) {
-        setError(
-          assetError?.message || "Unable to load receipt settings."
-        );
-        setAssetsLoading(false);
-        return;
-      }
-
-      const assets = data as ReceiptAssets;
-
-      setStampPath(assets.receipt_stamp_path);
-      setSignaturePath(assets.receipt_signature_path);
-
-      setStampFile(null);
-      setSignatureFile(null);
-      setStampPreview("");
-      setSignaturePreview("");
-      setRemoveStamp(false);
-      setRemoveSignature(false);
-
-      if (assets.receipt_stamp_path) {
-        const { data: signed } = await client.storage
-          .from(BUCKET)
-          .createSignedUrl(assets.receipt_stamp_path, 3600);
-
-        if (!isActive) return;
-        setStampUrl(signed?.signedUrl || "");
-      } else {
-        setStampUrl("");
-      }
-
-      if (assets.receipt_signature_path) {
-        const { data: signed } = await client.storage
-          .from(BUCKET)
-          .createSignedUrl(assets.receipt_signature_path, 3600);
-
-        if (!isActive) return;
-        setSignatureUrl(signed?.signedUrl || "");
-      } else {
-        setSignatureUrl("");
-      }
-
-      if (isActive) setAssetsLoading(false);
     }
 
     void loadProfile();
@@ -239,60 +316,19 @@ export default function SettingsPage() {
     );
 
     setInstitutionName(institution?.name || "");
-    setError("");
     setMessage("");
+    setError("");
 
-    if (!institutionId || !supabase) return;
-
-    setAssetsLoading(true);
-
-    const { data, error: assetError } = await supabase
-      .from("institutions")
-      .select("receipt_stamp_path, receipt_signature_path")
-      .eq("id", institutionId)
-      .maybeSingle();
-
-    if (assetError || !data) {
-      setError(
-        assetError?.message || "Unable to load receipt settings."
-      );
-      setAssetsLoading(false);
+    if (!institutionId) {
+      setAssetPaths(EMPTY_PATHS);
+      setAssetUrls(EMPTY_URLS);
+      setAssetFiles(EMPTY_FILES);
+      setAssetPreviews(EMPTY_URLS);
+      setRemoveAssets(EMPTY_REMOVE);
       return;
     }
 
-    const assets = data as ReceiptAssets;
-
-    setStampPath(assets.receipt_stamp_path);
-    setSignaturePath(assets.receipt_signature_path);
-
-    setStampFile(null);
-    setSignatureFile(null);
-    setStampPreview("");
-    setSignaturePreview("");
-    setRemoveStamp(false);
-    setRemoveSignature(false);
-
-    if (assets.receipt_stamp_path) {
-      const { data: signed } = await supabase.storage
-        .from(BUCKET)
-        .createSignedUrl(assets.receipt_stamp_path, 3600);
-
-      setStampUrl(signed?.signedUrl || "");
-    } else {
-      setStampUrl("");
-    }
-
-    if (assets.receipt_signature_path) {
-      const { data: signed } = await supabase.storage
-        .from(BUCKET)
-        .createSignedUrl(assets.receipt_signature_path, 3600);
-
-      setSignatureUrl(signed?.signedUrl || "");
-    } else {
-      setSignatureUrl("");
-    }
-
-    setAssetsLoading(false);
+    await loadReceiptAssets(institutionId);
   }
 
   function validateImage(file: File): string | null {
@@ -313,28 +349,12 @@ export default function SettingsPage() {
     return null;
   }
 
-  function handleStampFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const validation = validateImage(file);
-
-    if (validation) {
-      setError(validation);
-      event.target.value = "";
-      return;
-    }
-
-    setError("");
-    setStampFile(file);
-    setStampPreview(URL.createObjectURL(file));
-    setRemoveStamp(false);
-  }
-
-  function handleSignatureFile(
+  function handleAssetFile(
+    kind: AssetKind,
     event: ChangeEvent<HTMLInputElement>
   ) {
     const file = event.target.files?.[0];
+
     if (!file) return;
 
     const validation = validateImage(file);
@@ -346,15 +366,36 @@ export default function SettingsPage() {
     }
 
     setError("");
-    setSignatureFile(file);
-    setSignaturePreview(URL.createObjectURL(file));
-    setRemoveSignature(false);
+    setMessage("");
+
+    const preview = URL.createObjectURL(file);
+
+    setAssetFiles((previous) => ({
+      ...previous,
+      [kind]: file,
+    }));
+
+    setAssetPreviews((previous) => {
+      if (previous[kind]) {
+        URL.revokeObjectURL(previous[kind]);
+      }
+
+      return {
+        ...previous,
+        [kind]: preview,
+      };
+    });
+
+    setRemoveAssets((previous) => ({
+      ...previous,
+      [kind]: false,
+    }));
   }
 
   async function uploadAsset(
     file: File,
     institutionId: string,
-    assetType: "stamp" | "signature"
+    kind: AssetKind
   ): Promise<string> {
     const client = supabase;
 
@@ -369,7 +410,7 @@ export default function SettingsPage() {
         ? "webp"
         : "jpg";
 
-    const path = `${institutionId}/${assetType}-${Date.now()}-${Math.random()
+    const path = `${institutionId}/${kind}-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 8)}.${extension}`;
 
@@ -380,9 +421,7 @@ export default function SettingsPage() {
         upsert: false,
       });
 
-    if (uploadError) {
-      throw uploadError;
-    }
+    if (uploadError) throw uploadError;
 
     return path;
   }
@@ -403,67 +442,68 @@ export default function SettingsPage() {
     setError("");
     setMessage("");
 
-    let newStampPath: string | null = null;
-    let newSignaturePath: string | null = null;
+    const newlyUploaded: string[] = [];
 
     try {
-      const nextStampPath = removeStamp
-        ? null
-        : stampFile
-        ? await uploadAsset(
-            stampFile,
+      const nextPaths: AssetState = {
+        logo: assetPaths.logo,
+        stamp: assetPaths.stamp,
+        signature: assetPaths.signature,
+      };
+
+      const kinds: AssetKind[] = [
+        "logo",
+        "stamp",
+        "signature",
+      ];
+
+      for (const kind of kinds) {
+        if (removeAssets[kind]) {
+          nextPaths[kind] = null;
+          continue;
+        }
+
+        const file = assetFiles[kind];
+
+        if (file) {
+          const uploadedPath = await uploadAsset(
+            file,
             selectedInstitutionId,
-            "stamp"
-          )
-        : stampPath;
+            kind
+          );
 
-      if (stampFile && nextStampPath) {
-        newStampPath = nextStampPath;
-      }
-
-      const nextSignaturePath = removeSignature
-        ? null
-        : signatureFile
-        ? await uploadAsset(
-            signatureFile,
-            selectedInstitutionId,
-            "signature"
-          )
-        : signaturePath;
-
-      if (signatureFile && nextSignaturePath) {
-        newSignaturePath = nextSignaturePath;
+          newlyUploaded.push(uploadedPath);
+          nextPaths[kind] = uploadedPath;
+        }
       }
 
       const { error: updateError } = await client.rpc(
         "update_institution_receipt_assets",
         {
           p_institution_id: selectedInstitutionId,
-          p_stamp_path: nextStampPath,
-          p_signature_path: nextSignaturePath,
+          p_logo_path: nextPaths.logo,
+          p_stamp_path: nextPaths.stamp,
+          p_signature_path: nextPaths.signature,
         }
       );
 
-      if (updateError) {
-        throw updateError;
-      }
+      if (updateError) throw updateError;
 
       const oldPathsToRemove: string[] = [];
 
-      if (
-        stampPath &&
-        (removeStamp || (stampFile && stampPath !== nextStampPath))
-      ) {
-        oldPathsToRemove.push(stampPath);
+      for (const kind of kinds) {
+        const oldPath = assetPaths[kind];
+
+        if (
+          oldPath &&
+          (removeAssets[kind] ||
+            (assetFiles[kind] && oldPath !== nextPaths[kind]))
+        ) {
+          oldPathsToRemove.push(oldPath);
+        }
       }
 
-      if (
-        signaturePath &&
-        (removeSignature ||
-          (signatureFile && signaturePath !== nextSignaturePath))
-      ) {
-        oldPathsToRemove.push(signaturePath);
-      }
+      let cleanupWarning = "";
 
       if (oldPathsToRemove.length > 0) {
         const { error: removeError } = await client.storage
@@ -471,53 +511,62 @@ export default function SettingsPage() {
           .remove(oldPathsToRemove);
 
         if (removeError) {
-          setMessage(
-            "Settings saved, but an old image could not be removed. You can retry later."
-          );
+          cleanupWarning =
+            " Settings were saved, but an old image could not be removed.";
         }
       }
 
-      setStampPath(nextStampPath);
-      setSignaturePath(nextSignaturePath);
+      setAssetPaths(nextPaths);
 
-      if (nextStampPath) {
-        const { data } = await client.storage
-          .from(BUCKET)
-          .createSignedUrl(nextStampPath, 3600);
+      const nextUrls: UrlState = {
+        logo: "",
+        stamp: "",
+        signature: "",
+      };
 
-        setStampUrl(data?.signedUrl || "");
-      } else {
-        setStampUrl("");
+      for (const kind of kinds) {
+        const path = nextPaths[kind];
+
+        if (!path) continue;
+
+        const { data, error: signedError } =
+          await client.storage
+            .from(BUCKET)
+            .createSignedUrl(path, 3600);
+
+        if (signedError) {
+          cleanupWarning +=
+            " An image preview could not be refreshed; reload Settings to view it.";
+        } else {
+          nextUrls[kind] = data?.signedUrl || "";
+        }
       }
 
-      if (nextSignaturePath) {
-        const { data } = await client.storage
-          .from(BUCKET)
-          .createSignedUrl(nextSignaturePath, 3600);
+      setAssetUrls(nextUrls);
 
-        setSignatureUrl(data?.signedUrl || "");
-      } else {
-        setSignatureUrl("");
-      }
+      setAssetFiles(EMPTY_FILES);
 
-      setStampFile(null);
-      setSignatureFile(null);
-      setStampPreview("");
-      setSignaturePreview("");
-      setRemoveStamp(false);
-      setRemoveSignature(false);
+      setAssetPreviews((previous) => {
+        for (const kind of kinds) {
+          if (previous[kind]) {
+            URL.revokeObjectURL(previous[kind]);
+          }
+        }
 
-      if (!message) {
-        setMessage("Receipt authorization settings saved successfully.");
-      }
+        return EMPTY_URLS;
+      });
+
+      setRemoveAssets(EMPTY_REMOVE);
+
+      setMessage(
+        "Receipt authorization settings saved successfully." +
+          cleanupWarning
+      );
     } catch (err) {
-      if (newStampPath || newSignaturePath) {
-        const cleanup = [
-          newStampPath,
-          newSignaturePath,
-        ].filter(Boolean) as string[];
-
-        await client.storage.from(BUCKET).remove(cleanup);
+      if (newlyUploaded.length > 0) {
+        await client.storage
+          .from(BUCKET)
+          .remove(newlyUploaded);
       }
 
       setError(
@@ -585,9 +634,7 @@ export default function SettingsPage() {
           password: newPassword,
         });
 
-      if (updateError) {
-        throw updateError;
-      }
+      if (updateError) throw updateError;
 
       setMessage("Password updated successfully.");
       setCurrentPassword("");
@@ -673,16 +720,16 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* Receipt authorization */}
+        {/* Receipt authorization and institution logo */}
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <h2 className="mb-2 text-lg font-semibold text-gray-800">
-            Receipt Authorization
+            Receipt Authorization & Branding
           </h2>
 
           <p className="mb-5 text-sm text-gray-500">
-            Upload your institution's official stamp and optional
-            authorized signature. These images will be available for
-            computerized fee receipts.
+            Manage your institution's logo, official stamp and
+            optional authorized signature for computerized fee
+            receipts.
           </p>
 
           {profile?.role === "platform_owner" && (
@@ -696,9 +743,11 @@ export default function SettingsPage() {
                 onChange={(event) =>
                   void changeInstitution(event.target.value)
                 }
+                disabled={assetsLoading || assetsSaving}
                 className="w-full rounded-lg border border-gray-300 p-3"
               >
                 <option value="">Select institution</option>
+
                 {institutions.map((institution) => (
                   <option key={institution.id} value={institution.id}>
                     {institution.name}
@@ -721,157 +770,144 @@ export default function SettingsPage() {
 
               {assetsLoading ? (
                 <p className="text-sm text-gray-500">
-                  Loading receipt images...
+                  Loading institution images...
                 </p>
               ) : (
                 <>
                   <div className="grid gap-6 md:grid-cols-2">
-                    <div className="rounded-lg border border-gray-200 p-4">
-                      <h3 className="font-semibold text-gray-800">
-                        Official Institution Stamp
-                      </h3>
+                    {ASSET_DETAILS.map((asset) => {
+                      const kind = asset.kind;
 
-                      <p className="mt-1 text-xs text-gray-500">
-                        PNG, JPG or WebP. Maximum 2 MB.
-                      </p>
+                      const preview =
+                        assetPreviews[kind] ||
+                        (!removeAssets[kind]
+                          ? assetUrls[kind]
+                          : "");
 
-                      {(stampPreview || (stampUrl && !removeStamp)) ? (
-                        <div className="mt-4 flex min-h-36 items-center justify-center rounded-lg bg-gray-50 p-3">
-                          <img
-                            src={stampPreview || stampUrl}
-                            alt="Institution stamp preview"
-                            className="max-h-36 max-w-full object-contain"
+                      return (
+                        <div
+                          key={kind}
+                          className="rounded-lg border border-gray-200 p-4"
+                        >
+                          <h3 className="font-semibold text-gray-800">
+                            {asset.title}
+                          </h3>
+
+                          <p className="mt-1 text-xs text-gray-500">
+                            {asset.description}
+                          </p>
+
+                          <p className="mt-2 text-xs text-gray-400">
+                            PNG, JPG or WebP. Maximum 2 MB.
+                          </p>
+
+                          {preview ? (
+                            <div className="mt-4 flex min-h-36 items-center justify-center rounded-lg bg-gray-50 p-3">
+                              <img
+                                src={preview}
+                                alt={asset.alt}
+                                className="max-h-36 max-w-full object-contain"
+                              />
+                            </div>
+                          ) : (
+                            <div className="mt-4 flex min-h-36 items-center justify-center rounded-lg border border-dashed border-gray-300 px-3 text-center text-sm text-gray-400">
+                              {asset.emptyText}
+                            </div>
+                          )}
+
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(event) =>
+                              handleAssetFile(kind, event)
+                            }
+                            className="mt-4 block w-full text-sm"
                           />
+
+                          {assetFiles[kind] && (
+                            <p className="mt-2 break-all text-xs text-green-700">
+                              Selected: {assetFiles[kind]?.name}
+                            </p>
+                          )}
+
+                          {assetPaths[kind] &&
+                            !removeAssets[kind] && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRemoveAssets((previous) => ({
+                                    ...previous,
+                                    [kind]: true,
+                                  }));
+
+                                  setAssetFiles((previous) => ({
+                                    ...previous,
+                                    [kind]: null,
+                                  }));
+
+                                  setAssetPreviews((previous) => {
+                                    if (previous[kind]) {
+                                      URL.revokeObjectURL(
+                                        previous[kind]
+                                      );
+                                    }
+
+                                    return {
+                                      ...previous,
+                                      [kind]: "",
+                                    };
+                                  });
+                                }}
+                                className="mt-3 text-sm font-medium text-red-600"
+                              >
+                                Remove current {kind}
+                              </button>
+                            )}
+
+                          {removeAssets[kind] && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRemoveAssets((previous) => ({
+                                  ...previous,
+                                  [kind]: false,
+                                }))
+                              }
+                              className="mt-3 text-sm font-medium text-gray-600"
+                            >
+                              Cancel removal
+                            </button>
+                          )}
                         </div>
-                      ) : (
-                        <div className="mt-4 flex min-h-36 items-center justify-center rounded-lg border border-dashed border-gray-300 text-sm text-gray-400">
-                          No stamp uploaded
-                        </div>
-                      )}
-
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={handleStampFile}
-                        className="mt-4 block w-full text-sm"
-                      />
-
-                      {stampFile && (
-                        <p className="mt-2 text-xs text-green-700">
-                          Selected: {stampFile.name}
-                        </p>
-                      )}
-
-                      {stampPath && !removeStamp && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRemoveStamp(true);
-                            setStampFile(null);
-                            setStampPreview("");
-                          }}
-                          className="mt-3 text-sm font-medium text-red-600"
-                        >
-                          Remove current stamp
-                        </button>
-                      )}
-
-                      {removeStamp && (
-                        <button
-                          type="button"
-                          onClick={() => setRemoveStamp(false)}
-                          className="mt-3 text-sm font-medium text-gray-600"
-                        >
-                          Cancel removal
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="rounded-lg border border-gray-200 p-4">
-                      <h3 className="font-semibold text-gray-800">
-                        Authorized Signature (Optional)
-                      </h3>
-
-                      <p className="mt-1 text-xs text-gray-500">
-                        Upload an authorized signature image if
-                        your institution uses one.
-                      </p>
-
-                      {(signaturePreview ||
-                        (signatureUrl && !removeSignature)) ? (
-                        <div className="mt-4 flex min-h-36 items-center justify-center rounded-lg bg-gray-50 p-3">
-                          <img
-                            src={signaturePreview || signatureUrl}
-                            alt="Authorized signature preview"
-                            className="max-h-36 max-w-full object-contain"
-                          />
-                        </div>
-                      ) : (
-                        <div className="mt-4 flex min-h-36 items-center justify-center rounded-lg border border-dashed border-gray-300 text-sm text-gray-400">
-                          No signature uploaded
-                        </div>
-                      )}
-
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={handleSignatureFile}
-                        className="mt-4 block w-full text-sm"
-                      />
-
-                      {signatureFile && (
-                        <p className="mt-2 text-xs text-green-700">
-                          Selected: {signatureFile.name}
-                        </p>
-                      )}
-
-                      {signaturePath && !removeSignature && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRemoveSignature(true);
-                            setSignatureFile(null);
-                            setSignaturePreview("");
-                          }}
-                          className="mt-3 text-sm font-medium text-red-600"
-                        >
-                          Remove current signature
-                        </button>
-                      )}
-
-                      {removeSignature && (
-                        <button
-                          type="button"
-                          onClick={() => setRemoveSignature(false)}
-                          className="mt-3 text-sm font-medium text-gray-600"
-                        >
-                          Cancel removal
-                        </button>
-                      )}
-                    </div>
+                      );
+                    })}
                   </div>
 
                   <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
-                    Your uploaded images are stored privately and
-                    associated with this institution only. The
-                    signature is optional; a digital stamp can be
-                    used on its own.
+                    Each institution has its own logo, stamp and
+                    signature. These images are stored privately.
+                    The authorized signature is optional.
                   </div>
 
                   <button
                     type="submit"
                     disabled={
                       assetsSaving ||
-                      (!stampFile &&
-                        !signatureFile &&
-                        !removeStamp &&
-                        !removeSignature)
+                      assetsLoading ||
+                      !(
+                        assetFiles.logo ||
+                        assetFiles.stamp ||
+                        assetFiles.signature ||
+                        removeAssets.logo ||
+                        removeAssets.stamp ||
+                        removeAssets.signature
+                      )
                     }
                     className="rounded-lg bg-green-800 px-5 py-3 font-medium text-white hover:bg-green-900 disabled:opacity-50"
                   >
                     {assetsSaving
-                      ? "Saving receipt settings..."
-                      : "Save Receipt Authorization"}
+                      ? "Saving institution settings..."
+                      : "Save Receipt Branding & Authorization"}
                   </button>
                 </>
               )}
@@ -881,7 +917,8 @@ export default function SettingsPage() {
           {!selectedInstitutionId &&
             profile?.role === "platform_owner" && (
               <p className="text-sm text-gray-500">
-                Select an institution to manage its receipt images.
+                Select an institution to manage its logo and
+                receipt images.
               </p>
             )}
         </section>
