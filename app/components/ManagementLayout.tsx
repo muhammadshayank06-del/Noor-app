@@ -37,21 +37,60 @@ export default function ManagementLayout({
 
   return (
     <main className="content">
-      <div className="management-nav">
-        {modules.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={
-              pathname === item.href
-                ? "management-link active"
-                : "management-link"
-            }
-          >
-            {item.name}
-          </Link>
-        ))}
-      </div>
+      <nav
+        className="management-nav"
+        aria-label="Management navigation"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "9px",
+          padding: "14px",
+          marginBottom: "24px",
+          background: "#ffffff",
+          border: "1px solid #e5e7eb",
+          borderRadius: "16px",
+          boxShadow: "0 4px 16px rgba(15, 23, 42, 0.05)",
+        }}
+      >
+        {modules.map((item) => {
+          const active =
+            pathname === item.href ||
+            (item.href !== "/" && pathname.startsWith(item.href + "/"));
+
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              className={
+                active
+                  ? "management-link active"
+                  : "management-link"
+              }
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "10px 15px",
+                borderRadius: "10px",
+                background: active ? "#123c35" : "#f3f6f5",
+                color: active ? "#ffffff" : "#344640",
+                border: active
+                  ? "1px solid #123c35"
+                  : "1px solid #e5ebe8",
+                fontSize: "13px",
+                fontWeight: active ? 700 : 600,
+                textDecoration: "none",
+                whiteSpace: "nowrap",
+                transition: "all 0.2s ease",
+              }}
+            >
+              {item.name}
+            </Link>
+          );
+        })}
+      </nav>
 
       <div className="welcome-row">
         <div>
