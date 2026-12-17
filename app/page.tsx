@@ -40,6 +40,7 @@ const nav: NavItem[] = [
   { label: "Classes & Subjects", icon: BookOpen, href: "/classes" },
   { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
   { label: "Fees", icon: Wallet, href: "/fees" },
+  { label: "Fee Reports", icon: FileText, href: "/fees/reports" },
   { label: "Examinations", icon: ClipboardList, href: "/exams" },
   { label: "Exam Results", icon: ClipboardList, href: "/results" },
   { label: "Announcements", icon: Bell, href: "/announcements" },
@@ -90,7 +91,6 @@ export default function Home() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
 
-  // Lock background scrolling while mobile sidebar is open.
   useEffect(() => {
     if (!mobileOpen) return;
 
