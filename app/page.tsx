@@ -27,11 +27,9 @@ import {
   FileText,
   MessageSquare,
   UserCog,
-  Megaphone,
   CalendarDays,
-  Clock,
   Grid2X2,
-  Home
+  Home as HomeIcon
 } from "lucide-react";
 
 type NavItem = {
@@ -947,7 +945,7 @@ export default function Home() {
               router.push("/");
             }}
           >
-            <Home size={21} />
+            <HomeIcon size={21} />
             <span>Home</span>
           </button>
 
