@@ -17,6 +17,7 @@ const modules = [
   { name: "Homework", href: "/homework" },
   { name: "Announcements", href: "/announcements" },
   { name: "Messages", href: "/messages" },
+  { name: "User Management", href: "/users" },
   { name: "Classes", href: "/classes" },
   { name: "Settings", href: "/settings" },
 ];
