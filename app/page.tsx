@@ -6,10 +6,32 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { supabase } from "../lib/supabase";
 import {
-  LayoutDashboard, Users, GraduationCap, BookOpen, CalendarCheck,
-  Wallet, ClipboardList, Bell, Settings, Search, Menu, ChevronDown,
-  ArrowUpRight, MoreHorizontal, Plus, Download, TrendingUp, X,
-  FileText, MessageSquare, UserCog
+  LayoutDashboard,
+  Users,
+  GraduationCap,
+  BookOpen,
+  CalendarCheck,
+  Wallet,
+  ClipboardList,
+  Bell,
+  Settings,
+  Search,
+  Menu,
+  ChevronDown,
+  ArrowUpRight,
+  MoreHorizontal,
+  Plus,
+  Download,
+  TrendingUp,
+  X,
+  FileText,
+  MessageSquare,
+  UserCog,
+  Megaphone,
+  CalendarDays,
+  Clock,
+  Grid2X2,
+  Home
 } from "lucide-react";
 
 type NavItem = {
@@ -60,7 +82,6 @@ function getDateKey(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
-
   return `${year}-${month}-${day}`;
 }
 
@@ -81,9 +102,7 @@ function getWeekDays(date: Date) {
 function formatActivityTime(value: string) {
   const date = new Date(value);
 
-  if (Number.isNaN(date.getTime())) {
-    return "Recently";
-  }
+  if (Number.isNaN(date.getTime())) return "Recently";
 
   return date.toLocaleString("en-PK", {
     dateStyle: "medium",
@@ -98,6 +117,15 @@ export default function Home() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [userName, setUserName] = useState("ZAMORA Admin");
+
+  const [totalStudents, setTotalStudents] = useState<number | null>(null);
+  const [totalTeachers, setTotalTeachers] = useState<number | null>(null);
+  const [attendanceToday, setAttendanceToday] = useState("Loading...");
+  const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
+  const [feesCollected, setFeesCollected] = useState("Loading...");
+  const [recentActivities, setRecentActivities] = useState<RecentActivity[]>([]);
+  const [activityLoading, setActivityLoading] = useState(true);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -133,22 +161,12 @@ export default function Home() {
       body.style.width = previousBodyStyles.width;
       body.style.overflow = previousBodyStyles.overflow;
       html.style.overflow = previousHtmlOverflow;
-
       window.scrollTo(0, scrollY);
     };
   }, [mobileOpen]);
 
-  const [totalStudents, setTotalStudents] = useState<number | null>(null);
-  const [totalTeachers, setTotalTeachers] = useState<number | null>(null);
-
-  const [attendanceToday, setAttendanceToday] = useState("Loading...");
-  const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
-  const [feesCollected, setFeesCollected] = useState<string>("Loading...");
-  const [recentActivities, setRecentActivities] = useState<RecentActivity[]>([]);
-  const [activityLoading, setActivityLoading] = useState(true);
-
   useEffect(() => {
-    let active = true;
+    let activeRequest = true;
 
     async function loadDashboardData() {
       if (!supabase) {
@@ -167,12 +185,11 @@ export default function Home() {
         return;
       }
 
-      const { data: profile, error: profileError } =
-        await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", user.id)
-          .maybeSingle();
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role, full_name")
+        .eq("id", user.id)
+        .maybeSingle();
 
       if (
         profileError ||
@@ -184,9 +201,10 @@ export default function Home() {
         return;
       }
 
-      if (!active) return;
+      if (!activeRequest) return;
 
       setUserRole(profile.role);
+      setUserName(profile.full_name || "ZAMORA Admin");
 
       const today = new Date();
       const todayKey = getDateKey(today);
@@ -263,7 +281,7 @@ export default function Home() {
           .limit(5)
       ]);
 
-      if (!active) return;
+      if (!activeRequest) return;
 
       if (studentsResult.error) {
         console.error("Student count error:", studentsResult.error.message);
@@ -423,7 +441,7 @@ export default function Home() {
     loadDashboardData();
 
     return () => {
-      active = false;
+      activeRequest = false;
     };
   }, [router]);
 
@@ -443,7 +461,7 @@ export default function Home() {
     window.location.href = "/login";
   }
 
-  const select = (label: string) => {
+  function select(label: string) {
     setActive(label);
     setMobileOpen(false);
 
@@ -453,28 +471,36 @@ export default function Home() {
 
     if (destination) {
       router.push(destination);
-      return;
-    }
-
-    if (label !== "Overview") {
+    } else if (label !== "Overview") {
       setNotice(`${label} module is not connected yet.`);
     } else {
       setNotice("");
     }
-  };
+  }
 
   const visibleNav = nav.filter(
     (item) => !item.ownerOnly || userRole === "platform_owner"
   );
 
+  const todayLabel = new Date().toLocaleDateString("en-PK", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+
+  const firstName = userName.trim().split(/\s+/)[0] || "Admin";
+  const roleLabel =
+    userRole === "platform_owner" ? "Platform Owner" : "Administrator";
+
   return (
-    <main className="shell">
+    <main className="shell zamora-shell">
       <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">
             <Image
               src="/file_0000000055748211b174e1d2b9053a9d.png"
-              alt="ZAMORA original logo"
+              alt="ZAMORA logo"
               width={48}
               height={48}
               priority
@@ -492,20 +518,20 @@ export default function Home() {
             onClick={() => setMobileOpen(false)}
             aria-label="Close menu"
           >
-            <X/>
+            <X size={22} />
           </button>
         </div>
 
         <div className="school-switch">
-          <div className="school-avatar">QA</div>
-          <div>
-            <b>Quaid-e-Azam Model</b>
-            <small>College · Tazagra</small>
+          <div className="school-avatar">Z</div>
+          <div className="school-copy">
+            <b>ZAMORA Workspace</b>
+            <small>School Management</small>
           </div>
-          <ChevronDown size={16}/>
+          <ChevronDown size={16} />
         </div>
 
-        <p className="nav-caption">WORKSPACE</p>
+        <p className="nav-caption">MAIN WORKSPACE</p>
 
         <nav>
           {visibleNav.map((item) => {
@@ -519,7 +545,7 @@ export default function Home() {
                 }`}
                 onClick={() => select(item.label)}
               >
-                <Icon size={18}/>
+                <Icon size={18} />
                 <span className="nav-title">{item.label}</span>
                 {item.label === "Messages" && <i>3</i>}
               </button>
@@ -529,33 +555,36 @@ export default function Home() {
 
         <div className="sidebar-bottom">
           <button
-            className="nav-item"
-            onClick={() => router.push("/settings")}
+            className={`nav-item ${active === "Settings" ? "selected" : ""}`}
+            onClick={() => {
+              setMobileOpen(false);
+              router.push("/settings");
+            }}
           >
-            <Settings size={18}/>
+            <Settings size={18} />
             <span className="nav-title">Settings</span>
           </button>
 
           <div className="help-card">
             <div className="help-icon">
-              <Bell size={17}/>
+              <Bell size={17} />
             </div>
             <b>Need help?</b>
-            <p>
-              Contact your ZAMORA administrator for support.
-            </p>
+            <p>Contact your ZAMORA administrator for support.</p>
             <a href="mailto:muhammadshayank06@gmail.com">
               Get support ↗
             </a>
           </div>
 
           <div className="profile">
-            <div className="profile-avatar">MS</div>
-            <div>
-              <b>College Admin</b>
-              <small>Administrator</small>
+            <div className="profile-avatar">
+              {firstName.slice(0, 1).toUpperCase()}
             </div>
-            <MoreHorizontal size={19}/>
+            <div className="profile-copy">
+              <b>{userName}</b>
+              <small>{roleLabel}</small>
+            </div>
+            <MoreHorizontal size={19} />
           </div>
         </div>
       </aside>
@@ -576,7 +605,7 @@ export default function Home() {
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
             >
-              <Menu/>
+              <Menu size={23} />
             </button>
 
             <div className="crumb">
@@ -585,96 +614,105 @@ export default function Home() {
           </div>
 
           <div className="top-actions">
-            <div className="searchbox">
-              <Search size={17}/>
+            <label className="searchbox">
+              <Search size={17} />
               <input placeholder="Search anything..." />
-            </div>
+            </label>
 
             <button
               className="icon-button notification"
               aria-label="Notifications"
             >
-              <Bell size={19}/>
-              <i/>
+              <Bell size={19} />
+              <i />
             </button>
 
-            <button
-              className="outline-btn"
-              onClick={handleLogout}
-            >
+            <button className="outline-btn logout-btn" onClick={handleLogout}>
               Logout
             </button>
 
             <div className="top-user">
-              <div className="profile-avatar">MS</div>
-              <div>
-                <b>Admin</b>
-                <small>College</small>
+              <div className="profile-avatar">
+                {firstName.slice(0, 1).toUpperCase()}
               </div>
-              <ChevronDown size={15}/>
+              <div>
+                <b>{firstName}</b>
+                <small>{roleLabel}</small>
+              </div>
+              <ChevronDown size={15} />
             </div>
           </div>
         </header>
 
         <div className="content">
-          <div className="welcome-row">
-            <div>
-              <p className="eyebrow">
-                TUESDAY, DECEMBER 15, 2026
-              </p>
-
-              <h1>
-                {active === "Overview"
-                  ? "Good morning, Admin"
-                  : active}
-              </h1>
-
-              <p className="subheading">
-                {active === "Overview"
-                  ? "Here’s what’s happening at your college today."
-                  : `Manage ${active.toLowerCase()} for your institution.`}
-              </p>
-            </div>
-
-            <div className="welcome-buttons">
-              <button
-                className="outline-btn"
-                onClick={() =>
-                  setNotice(
-                    "Report export will be enabled after database setup."
-                  )
-                }
-              >
-                <Download size={16}/> Export report
-              </button>
-
-              <button
-                className="primary-btn"
-                onClick={() =>
-                  setNotice(
-                    "Add new record form will be connected to the live database next."
-                  )
-                }
-              >
-                <Plus size={17}/> Add new
-              </button>
-            </div>
-          </div>
-
-          {notice && (
-            <div className="notice">
-              <span>{notice}</span>
-              <button
-                onClick={() => setNotice("")}
-                aria-label="Dismiss"
-              >
-                <X size={16}/>
-              </button>
-            </div>
-          )}
-
           {active === "Overview" ? (
             <>
+              <section className="hero-banner">
+                <div className="hero-decoration hero-decoration-one" />
+                <div className="hero-decoration hero-decoration-two" />
+
+                <div className="hero-content">
+                  <p className="hero-script">Welcome Back!</p>
+                  <p className="hero-name">{userName}</p>
+                  <span className="hero-role">
+                    <UserCog size={14} /> {roleLabel}
+                  </span>
+                  <p className="hero-tagline">
+                    Together for a brighter future...
+                  </p>
+                  <p className="hero-date">{todayLabel}</p>
+                </div>
+
+                <div className="hero-emblem">
+                  <div className="hero-emblem-inner">
+                    <GraduationCap size={47} />
+                    <span>Z</span>
+                  </div>
+                </div>
+              </section>
+
+              <div className="welcome-row">
+                <div>
+                  <p className="eyebrow">YOUR SCHOOL AT A GLANCE</p>
+                  <h1>Dashboard Overview</h1>
+                  <p className="subheading">
+                    Here's what's happening in your workspace today.
+                  </p>
+                </div>
+
+                <div className="welcome-buttons">
+                  <button
+                    className="outline-btn"
+                    onClick={() =>
+                      setNotice(
+                        "Report export will be enabled in a future update."
+                      )
+                    }
+                  >
+                    <Download size={16} /> Export report
+                  </button>
+
+                  <button
+                    className="primary-btn"
+                    onClick={() => router.push("/students")}
+                  >
+                    <Plus size={17} /> Add student
+                  </button>
+                </div>
+              </div>
+
+              {notice && (
+                <div className="notice">
+                  <span>{notice}</span>
+                  <button
+                    onClick={() => setNotice("")}
+                    aria-label="Dismiss"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+
               <div className="stats-grid">
                 <Stat
                   title="Total students"
@@ -683,9 +721,8 @@ export default function Home() {
                       ? "Loading..."
                       : totalStudents.toLocaleString()
                   }
-                  change=""
                   note="Registered students"
-                  icon={<GraduationCap/>}
+                  icon={<Users />}
                   tone="green"
                 />
 
@@ -696,28 +733,25 @@ export default function Home() {
                       ? "Loading..."
                       : totalTeachers.toLocaleString()
                   }
-                  change=""
                   note="Registered teachers"
-                  icon={<Users/>}
-                  tone="blue"
+                  icon={<GraduationCap />}
+                  tone="gold"
                 />
 
                 <Stat
                   title="Attendance today"
                   value={attendanceToday}
-                  change=""
                   note="Today's recorded attendance"
-                  icon={<CalendarCheck/>}
-                  tone="purple"
+                  icon={<CalendarCheck />}
+                  tone="blue"
                 />
 
                 <Stat
                   title="Fees collected"
                   value={feesCollected}
-                  change=""
                   note="Paid fees this month"
-                  icon={<Wallet/>}
-                  tone="orange"
+                  icon={<Wallet />}
+                  tone="rose"
                 />
               </div>
 
@@ -729,17 +763,17 @@ export default function Home() {
                       <p>Student attendance · This week</p>
                     </div>
 
-                    <button className="select-btn">
-                      This week <ChevronDown size={14}/>
-                    </button>
+                    <span className="panel-pill">
+                      <CalendarDays size={13} /> This week
+                    </span>
                   </div>
 
                   <div className="chart-legend">
                     <span>
-                      <i className="dot present"/> Present
+                      <i className="dot present" /> Present
                     </span>
                     <span>
-                      <i className="dot absent"/> Other
+                      <i className="dot absent" /> Other
                     </span>
                   </div>
 
@@ -754,18 +788,15 @@ export default function Home() {
 
                     <div className="chart-main">
                       <div className="grid-lines">
-                        <i/><i/><i/><i/><i/>
+                        <i /><i /><i /><i /><i />
                       </div>
 
                       <div className="bars">
                         {weeklyAttendance.map((item) => (
-                          <div
-                            className="bar-group"
-                            key={item.day}
-                          >
+                          <div className="bar-group" key={item.day}>
                             <div className="bar-stack">
-                              <i style={{ height: `${item.present}%` }}/>
-                              <i style={{ height: `${item.other}%` }}/>
+                              <i style={{ height: `${item.present}%` }} />
+                              <i style={{ height: `${item.other}%` }} />
                             </div>
                             <small>{item.day}</small>
                           </div>
@@ -779,33 +810,37 @@ export default function Home() {
                   <div className="panel-head">
                     <div>
                       <h2>Quick actions</h2>
-                      <p>Common tasks, all in one place</p>
+                      <p>Your frequently used modules</p>
                     </div>
                   </div>
 
                   <div className="quick-grid">
                     <Quick
-                      icon={<UserPlusIcon/>}
+                      icon={<Users />}
                       label="Add student"
                       onClick={() => router.push("/students")}
+                      tone="mint"
                     />
 
                     <Quick
-                      icon={<CalendarCheck/>}
-                      label="Mark attendance"
-                      onClick={() => select("Attendance")}
+                      icon={<CalendarCheck />}
+                      label="Attendance"
+                      onClick={() => router.push("/attendance")}
+                      tone="blue"
                     />
 
                     <Quick
-                      icon={<Wallet/>}
+                      icon={<Wallet />}
                       label="Record fee"
-                      onClick={() => select("Fees")}
+                      onClick={() => router.push("/fees")}
+                      tone="gold"
                     />
 
                     <Quick
-                      icon={<ClipboardList/>}
-                      label="Add exam marks"
-                      onClick={() => select("Exam Results")}
+                      icon={<ClipboardList />}
+                      label="Exam results"
+                      onClick={() => router.push("/results")}
+                      tone="rose"
                     />
                   </div>
                 </section>
@@ -815,14 +850,14 @@ export default function Home() {
                 <div className="panel-head">
                   <div>
                     <h2>Recent activity</h2>
-                    <p>Latest updates from your college</p>
+                    <p>Latest updates from your institution</p>
                   </div>
 
                   <button
                     className="text-btn"
                     onClick={() => router.refresh()}
                   >
-                    Refresh <ArrowUpRight size={15}/>
+                    Refresh <ArrowUpRight size={15} />
                   </button>
                 </div>
 
@@ -836,71 +871,113 @@ export default function Home() {
                       No recent activities found.
                     </p>
                   ) : (
-                    recentActivities.map((a, i) => (
-                      <div className="activity-row" key={`${a.tag}-${a.createdAt}-${i}`}>
-                        <div className={`activity-icon ${a.color}`}>
-                          {a.tag === "Admission" ? (
-                            <GraduationCap size={18}/>
-                          ) : a.tag === "Teacher" ? (
-                            <Users size={18}/>
-                          ) : a.tag === "Attendance" ? (
-                            <CalendarCheck size={18}/>
+                    recentActivities.map((activity, index) => (
+                      <div
+                        className="activity-row"
+                        key={`${activity.tag}-${activity.createdAt}-${index}`}
+                      >
+                        <div className={`activity-icon ${activity.color}`}>
+                          {activity.tag === "Admission" ? (
+                            <GraduationCap size={18} />
+                          ) : activity.tag === "Teacher" ? (
+                            <Users size={18} />
+                          ) : activity.tag === "Attendance" ? (
+                            <CalendarCheck size={18} />
                           ) : (
-                            <Wallet size={18}/>
+                            <Wallet size={18} />
                           )}
                         </div>
 
                         <div className="activity-copy">
-                          <b>{a.title}</b>
-                          <small>{a.detail}</small>
+                          <b>{activity.title}</b>
+                          <small>{activity.detail}</small>
                         </div>
 
-                        <span className={`tag ${a.color}`}>
-                          {a.tag}
+                        <span className={`tag ${activity.color}`}>
+                          {activity.tag}
                         </span>
 
-                        <time>{a.time}</time>
-                        <MoreHorizontal size={18} className="muted"/>
+                        <time>{activity.time}</time>
+                        <MoreHorizontal size={18} className="muted" />
                       </div>
                     ))
                   )}
                 </div>
               </section>
 
-              <footer>
-                © 2026 ZAMORA · School & College Management
-                <span>Built for better learning experiences.</span>
-              </footer>
+              <section className="dashboard-footer-card">
+                <div className="footer-mark">
+                  <GraduationCap size={25} />
+                </div>
+                <b>LEARN • GROW • SUCCEED</b>
+                <p>© 2026 ZAMORA · School & College Management</p>
+              </section>
             </>
           ) : (
             <section className="panel module-panel">
               <div className="empty-state">
                 <div className="empty-icon">
-                  <BookOpen size={28}/>
+                  <BookOpen size={28} />
                 </div>
 
                 <h2>{active} management</h2>
 
                 <p>
-                  This module is not connected yet. Use the available
-                  management pages from the sidebar to work with your
-                  college records.
+                  Open this module using the navigation menu to manage your
+                  institution's records.
                 </p>
 
                 <button
                   className="primary-btn"
-                  onClick={() =>
-                    setNotice(
-                      `${active} module is not connected yet.`
-                    )
-                  }
+                  onClick={() => setActive("Overview")}
                 >
-                  <Plus size={16}/> Create first record
+                  <LayoutDashboard size={16} /> Back to overview
                 </button>
               </div>
             </section>
           )}
         </div>
+
+        <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+          <button
+            className="bottom-nav-item active"
+            onClick={() => {
+              setActive("Overview");
+              setMobileOpen(false);
+              router.push("/");
+            }}
+          >
+            <Home size={21} />
+            <span>Home</span>
+          </button>
+
+          <button
+            className="bottom-nav-item"
+            onClick={() => setMobileOpen(true)}
+          >
+            <Grid2X2 size={21} />
+            <span>Modules</span>
+          </button>
+
+          <button
+            className="bottom-nav-item"
+            onClick={() => router.push("/messages")}
+          >
+            <span className="bottom-message-icon">
+              <MessageSquare size={21} />
+              <i>3</i>
+            </span>
+            <span>Messages</span>
+          </button>
+
+          <button
+            className="bottom-nav-item"
+            onClick={() => router.push("/settings")}
+          >
+            <Settings size={21} />
+            <span>Settings</span>
+          </button>
+        </nav>
       </section>
     </main>
   );
@@ -909,20 +986,18 @@ export default function Home() {
 function Stat({
   title,
   value,
-  change,
   note,
   icon,
   tone
 }: {
   title: string;
   value: string;
-  change: string;
   note: string;
   icon: React.ReactNode;
   tone: string;
 }) {
   return (
-    <div className="stat-card">
+    <div className={`stat-card ${tone}`}>
       <div className="stat-top">
         <span>{title}</span>
         <div className={`stat-icon ${tone}`}>{icon}</div>
@@ -931,9 +1006,6 @@ function Stat({
       <div className="stat-value">{value}</div>
 
       <div className="stat-foot">
-        <b>
-          {change && <><TrendingUp size={13}/>{change}</>}
-        </b>
         <span>{note}</span>
       </div>
     </div>
@@ -943,21 +1015,19 @@ function Stat({
 function Quick({
   icon,
   label,
-  onClick
+  onClick,
+  tone
 }: {
   icon: React.ReactNode;
   label: string;
   onClick: () => void;
+  tone: string;
 }) {
   return (
-    <button className="quick-action" onClick={onClick}>
+    <button className={`quick-action ${tone}`} onClick={onClick}>
       <span>{icon}</span>
       <b>{label}</b>
-      <ArrowUpRight size={15}/>
+      <ArrowUpRight size={15} />
     </button>
   );
-}
-
-function UserPlusIcon() {
-  return <Users size={19}/>;
 }
