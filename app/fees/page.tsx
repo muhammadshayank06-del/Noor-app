@@ -134,6 +134,8 @@ export default function FeesPage() {
     }
 
     setLoading(true);
+    setNotice("");
+    setBalances({});
 
     const [studentResult, feeResult, paymentResult] = await Promise.all([
       client
@@ -178,6 +180,8 @@ export default function FeesPage() {
     setRecords(loadedRecords);
     setPayments(loadedPayments);
 
+    let balanceError = "";
+
     const balanceEntries = await Promise.all(
       loadedRecords.map(async (record) => {
         const { data, error } = await client.rpc("get_fee_balance", {
@@ -185,25 +189,28 @@ export default function FeesPage() {
         });
 
         if (error) {
+          balanceError = error.message;
           return [record.id, null] as const;
         }
 
-        // Accept either an array response or a single object response.
         const rawResult = Array.isArray(data) ? data[0] : data;
         const result = rawResult as Balance | null;
 
+        if (!result) {
+          balanceError = "Balance function returned no data.";
+          return [record.id, null] as const;
+        }
+
         return [
           record.id,
-          result
-            ? {
-                original_fee: Number(result.original_fee),
-                total_fines: Number(result.total_fines),
-                total_discounts: Number(result.total_discounts),
-                total_payments: Number(result.total_payments),
-                total_due: Number(result.total_due),
-                balance: Number(result.balance),
-              }
-            : null,
+          {
+            original_fee: Number(result.original_fee),
+            total_fines: Number(result.total_fines),
+            total_discounts: Number(result.total_discounts),
+            total_payments: Number(result.total_payments),
+            total_due: Number(result.total_due),
+            balance: Number(result.balance),
+          },
         ] as const;
       })
     );
@@ -211,10 +218,17 @@ export default function FeesPage() {
     const balanceMap: Record<string, Balance> = {};
 
     balanceEntries.forEach(([id, balance]) => {
-      if (balance) balanceMap[id] = balance;
+      if (balance) {
+        balanceMap[id] = balance;
+      }
     });
 
     setBalances(balanceMap);
+
+    if (balanceError) {
+      setNotice(`Balance loading error: ${balanceError}`);
+    }
+
     setLoading(false);
   }
 
@@ -286,7 +300,9 @@ export default function FeesPage() {
         }
       } else {
         if (!profile.institution_id) {
-          setNotice("Your administrator account has no institution assigned.");
+          setNotice(
+            "Your administrator account has no institution assigned."
+          );
           setLoading(false);
           return;
         }
@@ -310,7 +326,9 @@ export default function FeesPage() {
     setNotice("");
 
     const client = supabase;
-    if (client) await loadData(institutionId, client);
+    if (client) {
+      await loadData(institutionId, client);
+    }
   }
 
   async function addFee(event: FormEvent<HTMLFormElement>) {
@@ -412,7 +430,9 @@ export default function FeesPage() {
         student_id: selectedRecord.student_id,
         amount: amountToPay,
         payment_method: paymentMethod,
-        payment_date: new Date(`${paymentDate}T12:00:00`).toISOString(),
+        payment_date: new Date(
+          `${paymentDate}T12:00:00`
+        ).toISOString(),
         received_by: userId,
         notes: paymentNotes.trim() || null,
       })
@@ -427,7 +447,9 @@ export default function FeesPage() {
       setSelectedFeeId("");
 
       setNotice(
-        `Payment recorded successfully. Receipt: ${data?.receipt_no || "Generated"}`
+        `Payment recorded successfully. Receipt: ${
+          data?.receipt_no || "Generated"
+        }`
       );
 
       await loadData(selectedInstitutionId, client);
@@ -437,12 +459,14 @@ export default function FeesPage() {
   }
 
   const totalCollected = records.reduce(
-    (sum, record) => sum + getBalance(record.id).total_payments,
+    (sum, record) =>
+      sum + getBalance(record.id).total_payments,
     0
   );
 
   const totalOutstanding = records.reduce(
-    (sum, record) => sum + getBalance(record.id).balance,
+    (sum, record) =>
+      sum + getBalance(record.id).balance,
     0
   );
 
@@ -497,17 +521,23 @@ export default function FeesPage() {
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-top">Total fee records</div>
-          <div className="stat-value">{records.length}</div>
+          <div className="stat-value">
+            {records.length}
+          </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-top">Total collected</div>
-          <div className="stat-value">{money(totalCollected)}</div>
+          <div className="stat-value">
+            {money(totalCollected)}
+          </div>
         </div>
 
         <div className="stat-card">
           <div className="stat-top">Outstanding balance</div>
-          <div className="stat-value">{money(totalOutstanding)}</div>
+          <div className="stat-value">
+            {money(totalOutstanding)}
+          </div>
         </div>
       </div>
 
@@ -521,20 +551,27 @@ export default function FeesPage() {
 
         <form
           onSubmit={addFee}
-          style={{ display: "grid", gap: 12, marginTop: 18 }}
+          style={{
+            display: "grid",
+            gap: 12,
+            marginTop: 18,
+          }}
         >
           <label>
             Student
             <select
               required
               value={studentId}
-              onChange={(event) => setStudentId(event.target.value)}
+              onChange={(event) =>
+                setStudentId(event.target.value)
+              }
               style={fieldStyle}
             >
               <option value="">Select student</option>
               {students.map((student) => (
                 <option key={student.id} value={student.id}>
-                  {student.full_name || "Unnamed"} — {student.admission_no || "No admission number"}
+                  {student.full_name || "Unnamed"} —{" "}
+                  {student.admission_no || "No admission number"}
                 </option>
               ))}
             </select>
@@ -548,7 +585,9 @@ export default function FeesPage() {
               min="0.01"
               step="0.01"
               value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              onChange={(event) =>
+                setAmount(event.target.value)
+              }
               placeholder="Enter amount"
               style={fieldStyle}
             />
@@ -559,7 +598,9 @@ export default function FeesPage() {
             <input
               type="date"
               value={dueDate}
-              onChange={(event) => setDueDate(event.target.value)}
+              onChange={(event) =>
+                setDueDate(event.target.value)
+              }
               style={fieldStyle}
             />
           </label>
@@ -578,13 +619,20 @@ export default function FeesPage() {
         <div className="panel-head">
           <div>
             <h2>Receive payment</h2>
-            <p>Accept full or partial payments. Each payment gets a separate receipt.</p>
+            <p>
+              Accept full or partial payments. Each payment gets a
+              separate receipt.
+            </p>
           </div>
         </div>
 
         <form
           onSubmit={recordPayment}
-          style={{ display: "grid", gap: 12, marginTop: 18 }}
+          style={{
+            display: "grid",
+            gap: 12,
+            marginTop: 18,
+          }}
         >
           <label>
             Fee record
@@ -599,20 +647,32 @@ export default function FeesPage() {
             >
               <option value="">Select fee record</option>
               {records
-                .filter((record) => getBalance(record.id).balance > 0)
+                .filter(
+                  (record) => getBalance(record.id).balance > 0
+                )
                 .map((record) => (
                   <option key={record.id} value={record.id}>
-                    {studentName(record.student_id)} — {money(getBalance(record.id).balance)} due
+                    {studentName(record.student_id)} —{" "}
+                    {money(getBalance(record.id).balance)} due
                   </option>
                 ))}
             </select>
           </label>
 
           {selectedFee && (
-            <div style={{ padding: 12, background: "#f5f7f6", borderRadius: 8 }}>
-              <strong>{studentName(selectedFee.student_id)}</strong>
+            <div
+              style={{
+                padding: 12,
+                background: "#f5f7f6",
+                borderRadius: 8,
+              }}
+            >
+              <strong>
+                {studentName(selectedFee.student_id)}
+              </strong>
               <p style={{ margin: "8px 0 0" }}>
-                Outstanding: <strong>{money(selectedBalance)}</strong>
+                Outstanding:{" "}
+                <strong>{money(selectedBalance)}</strong>
               </p>
             </div>
           )}
@@ -626,7 +686,9 @@ export default function FeesPage() {
               max={selectedBalance || undefined}
               step="0.01"
               value={paymentAmount}
-              onChange={(event) => setPaymentAmount(event.target.value)}
+              onChange={(event) =>
+                setPaymentAmount(event.target.value)
+              }
               placeholder="Enter amount received"
               style={fieldStyle}
             />
@@ -636,7 +698,9 @@ export default function FeesPage() {
             Payment method
             <select
               value={paymentMethod}
-              onChange={(event) => setPaymentMethod(event.target.value)}
+              onChange={(event) =>
+                setPaymentMethod(event.target.value)
+              }
               style={fieldStyle}
             >
               <option value="cash">Cash</option>
@@ -654,7 +718,9 @@ export default function FeesPage() {
               required
               type="date"
               value={paymentDate}
-              onChange={(event) => setPaymentDate(event.target.value)}
+              onChange={(event) =>
+                setPaymentDate(event.target.value)
+              }
               style={fieldStyle}
             />
           </label>
@@ -663,7 +729,9 @@ export default function FeesPage() {
             Notes (optional)
             <input
               value={paymentNotes}
-              onChange={(event) => setPaymentNotes(event.target.value)}
+              onChange={(event) =>
+                setPaymentNotes(event.target.value)
+              }
               placeholder="Payment notes"
               style={fieldStyle}
             />
@@ -716,6 +784,7 @@ export default function FeesPage() {
                   <th>Status</th>
                 </tr>
               </thead>
+
               <tbody>
                 {records.map((record) => {
                   const balance = getBalance(record.id);
@@ -742,7 +811,9 @@ export default function FeesPage() {
         <div className="panel-head">
           <div>
             <h2>Payment history</h2>
-            <p>Separate receipts for every payment and installment.</p>
+            <p>
+              Separate receipts for every payment and installment.
+            </p>
           </div>
         </div>
 
@@ -762,6 +833,7 @@ export default function FeesPage() {
                   <th>Payment date</th>
                 </tr>
               </thead>
+
               <tbody>
                 {payments.map((payment) => (
                   <tr key={payment.id}>
@@ -770,7 +842,9 @@ export default function FeesPage() {
                     <td>{payment.payment_method.toUpperCase()}</td>
                     <td>{payment.receipt_no}</td>
                     <td>
-                      {new Date(payment.payment_date).toLocaleDateString()}
+                      {new Date(
+                        payment.payment_date
+                      ).toLocaleDateString()}
                     </td>
                   </tr>
                 ))}
