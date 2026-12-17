@@ -9,13 +9,14 @@ import {
   LayoutDashboard, Users, GraduationCap, BookOpen, CalendarCheck,
   Wallet, ClipboardList, Bell, Settings, Search, Menu, ChevronDown,
   ArrowUpRight, MoreHorizontal, Plus, Download, TrendingUp, X,
-  FileText, MessageSquare
+  FileText, MessageSquare, UserCog
 } from "lucide-react";
 
 type NavItem = {
   label: string;
   icon: typeof LayoutDashboard;
   href?: string;
+  ownerOnly?: boolean;
 };
 
 type AttendanceDay = {
@@ -46,7 +47,13 @@ const nav: NavItem[] = [
   { label: "Announcements", icon: Bell, href: "/announcements" },
   { label: "Homework", icon: FileText, href: "/homework" },
   { label: "Timetable", icon: CalendarCheck, href: "/timetable" },
-  { label: "Messages", icon: MessageSquare, href: "/messages" }
+  { label: "Messages", icon: MessageSquare, href: "/messages" },
+  {
+    label: "User Management",
+    icon: UserCog,
+    href: "/users",
+    ownerOnly: true
+  }
 ];
 
 function getDateKey(date: Date) {
@@ -90,6 +97,7 @@ export default function Home() {
   const [active, setActive] = useState("Overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [userRole, setUserRole] = useState<string | null>(null);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -177,6 +185,8 @@ export default function Home() {
       }
 
       if (!active) return;
+
+      setUserRole(profile.role);
 
       const today = new Date();
       const todayKey = getDateKey(today);
@@ -453,6 +463,10 @@ export default function Home() {
     }
   };
 
+  const visibleNav = nav.filter(
+    (item) => !item.ownerOnly || userRole === "platform_owner"
+  );
+
   return (
     <main className="shell">
       <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
@@ -494,7 +508,7 @@ export default function Home() {
         <p className="nav-caption">WORKSPACE</p>
 
         <nav>
-          {nav.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
 
             return (
