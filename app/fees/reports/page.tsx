@@ -79,6 +79,13 @@ const emptyBalance: Balance = {
   balance: 0,
 };
 
+const reportOptions: { type: ReportType; name: string }[] = [
+  { type: "daily", name: "Daily Collection" },
+  { type: "monthly", name: "Monthly Collection" },
+  { type: "outstanding", name: "Outstanding Balances" },
+  { type: "overdue", name: "Unpaid & Overdue Students" },
+];
+
 export default function FeeReportsPage() {
   const router = useRouter();
 
@@ -98,9 +105,7 @@ export default function FeeReportsPage() {
 
   const [reportType, setReportType] = useState<ReportType>("daily");
   const [selectedDate, setSelectedDate] = useState(today());
-  const [selectedMonth, setSelectedMonth] = useState(
-    today().slice(0, 7)
-  );
+  const [selectedMonth, setSelectedMonth] = useState(today().slice(0, 7));
 
   const studentName = (id: string) => {
     const student = students.find((item) => item.id === id);
@@ -138,9 +143,7 @@ export default function FeeReportsPage() {
 
         client
           .from("fee_records")
-          .select(
-            "id, student_id, amount, due_date, status, receipt_no"
-          )
+          .select("id, student_id, amount, due_date, status, receipt_no")
           .eq("institution_id", id)
           .order("due_date"),
 
@@ -303,7 +306,9 @@ export default function FeeReportsPage() {
         }
       } else {
         if (!profile.institution_id) {
-          setNotice("Your administrator account has no institution assigned.");
+          setNotice(
+            "Your administrator account has no institution assigned."
+          );
           setLoading(false);
           return;
         }
@@ -336,6 +341,7 @@ export default function FeeReportsPage() {
     setInstitutionName(institution?.name || "");
 
     const client = supabase;
+
     if (client) {
       await loadData(id, client);
     }
@@ -472,9 +478,11 @@ export default function FeeReportsPage() {
 
     link.href = url;
     link.download = `ZAMORA-${reportType}-fee-report.csv`;
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
 
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   if (!authorized) {
@@ -542,6 +550,11 @@ export default function FeeReportsPage() {
         .report-button:disabled {
           opacity: 0.5;
           cursor: not-allowed;
+        }
+
+        .report-button.selected {
+          background: #c7a45e;
+          color: #172b27;
         }
 
         .report-stat {
@@ -618,6 +631,7 @@ export default function FeeReportsPage() {
       {userRole === "platform_owner" && (
         <section className="report-panel no-print">
           <h3 style={{ marginTop: 0 }}>Select institution</h3>
+
           <select
             className="report-field"
             value={institutionId}
@@ -626,6 +640,7 @@ export default function FeeReportsPage() {
             }
           >
             <option value="">Select institution</option>
+
             {institutions.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
@@ -665,28 +680,63 @@ export default function FeeReportsPage() {
         </div>
       </div>
 
-      <section className="report-panel no-print">
-        <h2 style={{ marginTop: 0 }}>Choose report</h2>
+      {/* Separate report rows */}
 
-        <label>
-          Report type
-          <select
-            className="report-field"
-            value={reportType}
-            onChange={(event) =>
-              setReportType(event.target.value as ReportType)
-            }
-          >
-            <option value="daily">Daily collection</option>
-            <option value="monthly">Monthly collection</option>
-            <option value="outstanding">Outstanding balances</option>
-            <option value="overdue">Unpaid and overdue students</option>
-          </select>
-        </label>
+      <section className="report-panel no-print">
+        <h2 style={{ marginTop: 0 }}>Fee Reports</h2>
+
+        <div style={{ overflowX: "auto" }}>
+          <table className="report-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Report Name</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {reportOptions.map((option, index) => (
+                <tr key={option.type}>
+                  <td>{index + 1}</td>
+
+                  <td>
+                    <strong>{option.name}</strong>
+
+                    {reportType === option.type && (
+                      <span
+                        style={{
+                          color: "#16734b",
+                          marginLeft: 8,
+                          fontWeight: 600,
+                        }}
+                      >
+                        Selected
+                      </span>
+                    )}
+                  </td>
+
+                  <td>
+                    <button
+                      className={`report-button ${
+                        reportType === option.type ? "selected" : ""
+                      }`}
+                      disabled={loading || !institutionId}
+                      onClick={() => setReportType(option.type)}
+                    >
+                      View Report
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         {reportType === "daily" && (
-          <label style={{ display: "block", marginTop: 14 }}>
-            Collection date
+          <label style={{ display: "block", marginTop: 18 }}>
+            Collection Date
+
             <input
               className="report-field"
               type="date"
@@ -697,8 +747,9 @@ export default function FeeReportsPage() {
         )}
 
         {reportType === "monthly" && (
-          <label style={{ display: "block", marginTop: 14 }}>
-            Collection month
+          <label style={{ display: "block", marginTop: 18 }}>
+            Collection Month
+
             <input
               className="report-field"
               type="month"
@@ -729,7 +780,7 @@ export default function FeeReportsPage() {
             disabled={loading || !institutionId}
             onClick={() => window.print()}
           >
-            Print report
+            Print Report
           </button>
 
           <button
@@ -746,15 +797,20 @@ export default function FeeReportsPage() {
         </div>
       </section>
 
+      {/* Selected report display */}
+
       <section className="report-panel print-report">
         <div style={{ textAlign: "center", marginBottom: 20 }}>
           <h2 style={{ margin: 0, color: "#123c35" }}>ZAMORA</h2>
+
           <p style={{ margin: "5px 0", fontSize: 11 }}>
             LEARN • GROW • SUCCEED
           </p>
+
           <h3 style={{ margin: "12px 0 4px" }}>
             {institutionName || "Institution"}
           </h3>
+
           <h2 style={{ margin: "8px 0" }}>
             {reportType === "daily" && "Daily Collection Report"}
             {reportType === "monthly" && "Monthly Collection Report"}
@@ -788,12 +844,16 @@ export default function FeeReportsPage() {
             >
               <div>
                 <small>Collected</small>
-                <div><strong>{money(displayedCollected)}</strong></div>
+                <div>
+                  <strong>{money(displayedCollected)}</strong>
+                </div>
               </div>
 
               <div>
                 <small>Outstanding</small>
-                <div><strong>{money(displayedOutstanding)}</strong></div>
+                <div>
+                  <strong>{money(displayedOutstanding)}</strong>
+                </div>
               </div>
 
               <div>
@@ -820,6 +880,7 @@ export default function FeeReportsPage() {
                       <th>Receipt number</th>
                     </tr>
                   </thead>
+
                   <tbody>
                     {filteredPayments.map((payment) => (
                       <tr key={payment.id}>
@@ -854,6 +915,7 @@ export default function FeeReportsPage() {
                       <th>Status</th>
                     </tr>
                   </thead>
+
                   <tbody>
                     {displayedRecords.map((record) => {
                       const balance = getBalance(record.id);
@@ -864,7 +926,9 @@ export default function FeeReportsPage() {
                           <td>{record.receipt_no || "—"}</td>
                           <td>{money(balance.total_due)}</td>
                           <td>{money(balance.total_payments)}</td>
-                          <td><strong>{money(balance.balance)}</strong></td>
+                          <td>
+                            <strong>{money(balance.balance)}</strong>
+                          </td>
                           <td>{dateLabel(record.due_date)}</td>
                           <td>{record.status.toUpperCase()}</td>
                         </tr>
