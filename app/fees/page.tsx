@@ -80,6 +80,16 @@ const money = (value: number) =>
     maximumFractionDigits: 2,
   })}`;
 
+const formatDate = (value: string | null) => {
+  if (!value) return "—";
+
+  return new Date(value).toLocaleDateString("en-PK", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
 export default function FeesPage() {
   const router = useRouter();
 
@@ -90,8 +100,10 @@ export default function FeesPage() {
 
   const [userId, setUserId] = useState("");
   const [userRole, setUserRole] = useState("");
+
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [selectedInstitutionId, setSelectedInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("");
 
   const [students, setStudents] = useState<Student[]>([]);
   const [records, setRecords] = useState<FeeRecord[]>([]);
@@ -109,6 +121,10 @@ export default function FeesPage() {
     new Date().toISOString().slice(0, 10)
   );
   const [paymentNotes, setPaymentNotes] = useState("");
+
+  // Printable receipt settings
+  const [receiptPayment, setReceiptPayment] = useState<Payment | null>(null);
+  const [receiptFormat, setReceiptFormat] = useState("a5");
 
   const studentName = (id: string) => {
     const student = students.find((item) => item.id === id);
@@ -294,6 +310,7 @@ export default function FeesPage() {
 
         if (institutionList.length > 0) {
           setSelectedInstitutionId(institutionList[0].id);
+          setInstitutionName(institutionList[0].name);
           await loadData(institutionList[0].id, client);
         } else {
           setLoading(false);
@@ -307,7 +324,16 @@ export default function FeesPage() {
           return;
         }
 
+        const { data: institution } = await client
+          .from("institutions")
+          .select("id, name")
+          .eq("id", profile.institution_id)
+          .maybeSingle();
+
+        if (!active) return;
+
         setSelectedInstitutionId(profile.institution_id);
+        setInstitutionName(institution?.name || "Institution");
         await loadData(profile.institution_id, client);
       }
     }
@@ -323,7 +349,14 @@ export default function FeesPage() {
     setSelectedInstitutionId(institutionId);
     setStudentId("");
     setSelectedFeeId("");
+    setReceiptPayment(null);
     setNotice("");
+
+    const selectedInstitution = institutions.find(
+      (item) => item.id === institutionId
+    );
+
+    setInstitutionName(selectedInstitution?.name || "");
 
     const client = supabase;
     if (client) {
@@ -458,6 +491,15 @@ export default function FeesPage() {
     setSaving(false);
   }
 
+  function printReceipt() {
+    if (!receiptPayment) {
+      setNotice("Please select a payment receipt first.");
+      return;
+    }
+
+    window.print();
+  }
+
   const totalCollected = records.reduce(
     (sum, record) =>
       sum + getBalance(record.id).total_payments,
@@ -478,6 +520,22 @@ export default function FeesPage() {
     ? getBalance(selectedFee.id).balance
     : 0;
 
+  const receiptFee = receiptPayment
+    ? records.find(
+        (record) => record.id === receiptPayment.fee_record_id
+      )
+    : undefined;
+
+  const receiptStudent = receiptPayment
+    ? students.find(
+        (student) => student.id === receiptPayment.student_id
+      )
+    : undefined;
+
+  const receiptBalance = receiptFee
+    ? getBalance(receiptFee.id)
+    : emptyBalance;
+
   if (!authorized) {
     return (
       <div style={{ padding: 30 }}>
@@ -491,6 +549,114 @@ export default function FeesPage() {
       title="Fee Management"
       description="Manage fee records, outstanding balances and student payments."
     >
+      <style jsx global>{`
+        .receipt-print-root {
+          display: none;
+        }
+
+        @page receiptA5 {
+          size: A5 portrait;
+          margin: 8mm;
+        }
+
+        @page receiptA6 {
+          size: A6 portrait;
+          margin: 5mm;
+        }
+
+        @page receipt80 {
+          size: 80mm auto;
+          margin: 3mm;
+        }
+
+        @page receipt58 {
+          size: 58mm auto;
+          margin: 2mm;
+        }
+
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+
+          .receipt-print-root,
+          .receipt-print-root * {
+            visibility: visible !important;
+          }
+
+          .receipt-print-root {
+            display: block !important;
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            border: none !important;
+            color: #111 !important;
+            background: #fff !important;
+          }
+
+          .receipt-print-root.receipt-a5 {
+            page: receiptA5;
+            width: 148mm !important;
+            padding: 4mm !important;
+          }
+
+          .receipt-print-root.receipt-a6 {
+            page: receiptA6;
+            width: 105mm !important;
+            padding: 2mm !important;
+          }
+
+          .receipt-print-root.receipt-80mm {
+            page: receipt80;
+            width: 74mm !important;
+            padding: 1mm !important;
+            font-size: 11px !important;
+          }
+
+          .receipt-print-root.receipt-58mm {
+            page: receipt58;
+            width: 54mm !important;
+            padding: 1mm !important;
+            font-size: 10px !important;
+          }
+
+          .receipt-print-root h2 {
+            font-size: 19px !important;
+          }
+
+          .receipt-print-root.receipt-80mm h2,
+          .receipt-print-root.receipt-58mm h2 {
+            font-size: 15px !important;
+          }
+
+          .receipt-print-root table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+          }
+
+          .receipt-print-root td,
+          .receipt-print-root th {
+            padding: 5px 2px !important;
+            border-bottom: 1px solid #bbb !important;
+            text-align: left !important;
+          }
+
+          .receipt-print-root.receipt-80mm td,
+          .receipt-print-root.receipt-80mm th,
+          .receipt-print-root.receipt-58mm td,
+          .receipt-print-root.receipt-58mm th {
+            padding: 3px 1px !important;
+            font-size: 9px !important;
+          }
+
+          .no-print {
+            display: none !important;
+          }
+        }
+      `}</style>
+
       {notice && (
         <div className="notice">
           <span>{notice}</span>
@@ -521,23 +687,17 @@ export default function FeesPage() {
       <div className="stats-grid">
         <div className="stat-card">
           <div className="stat-top">Total fee records</div>
-          <div className="stat-value">
-            {records.length}
-          </div>
+          <div className="stat-value">{records.length}</div>
         </div>
 
         <div className="stat-card">
           <div className="stat-top">Total collected</div>
-          <div className="stat-value">
-            {money(totalCollected)}
-          </div>
+          <div className="stat-value">{money(totalCollected)}</div>
         </div>
 
         <div className="stat-card">
           <div className="stat-top">Outstanding balance</div>
-          <div className="stat-value">
-            {money(totalOutstanding)}
-          </div>
+          <div className="stat-value">{money(totalOutstanding)}</div>
         </div>
       </div>
 
@@ -831,6 +991,7 @@ export default function FeesPage() {
                   <th>Method</th>
                   <th>Receipt</th>
                   <th>Payment date</th>
+                  <th>Action</th>
                 </tr>
               </thead>
 
@@ -841,10 +1002,18 @@ export default function FeesPage() {
                     <td>{money(payment.amount)}</td>
                     <td>{payment.payment_method.toUpperCase()}</td>
                     <td>{payment.receipt_no}</td>
+                    <td>{formatDate(payment.payment_date)}</td>
                     <td>
-                      {new Date(
-                        payment.payment_date
-                      ).toLocaleDateString()}
+                      <button
+                        type="button"
+                        className="outline-btn"
+                        onClick={() => {
+                          setReceiptPayment(payment);
+                          setReceiptFormat("a5");
+                        }}
+                      >
+                        View receipt
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -853,6 +1022,265 @@ export default function FeesPage() {
           </div>
         )}
       </section>
+
+      {receiptPayment && (
+        <section
+          className="panel no-print"
+          style={{ marginTop: 18 }}
+        >
+          <div className="panel-head">
+            <div>
+              <h2>Print payment receipt</h2>
+              <p>
+                Receipt number: {receiptPayment.receipt_no}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="outline-btn"
+              onClick={() => setReceiptPayment(null)}
+            >
+              Close
+            </button>
+          </div>
+
+          <label style={{ display: "block", marginTop: 15 }}>
+            Receipt paper size
+            <select
+              value={receiptFormat}
+              onChange={(event) =>
+                setReceiptFormat(event.target.value)
+              }
+              style={fieldStyle}
+            >
+              <option value="a5">A5 paper</option>
+              <option value="a6">A6 paper</option>
+              <option value="80mm">80mm thermal printer</option>
+              <option value="58mm">58mm thermal printer</option>
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className="primary-btn"
+            style={{ marginTop: 14, width: "100%" }}
+            onClick={printReceipt}
+          >
+            Print receipt
+          </button>
+        </section>
+      )}
+
+      {receiptPayment && receiptFee && (
+        <div
+          className={`receipt-print-root receipt-${receiptFormat}`}
+          style={{
+            boxSizing: "border-box",
+            maxWidth: "100%",
+            margin: "20px auto",
+            padding: 24,
+            background: "#fff",
+            color: "#111",
+            border: "1px solid #ddd",
+            fontFamily: "Arial, sans-serif",
+            fontSize: 13,
+          }}
+        >
+          <div style={{ textAlign: "center", marginBottom: 18 }}>
+            <h2
+              style={{
+                margin: "0 0 6px",
+                fontSize: 24,
+                letterSpacing: 1,
+              }}
+            >
+              ZAMORA
+            </h2>
+
+            <div style={{ fontSize: 11, letterSpacing: 2 }}>
+              LEARN • GROW • SUCCEED
+            </div>
+
+            <h3 style={{ margin: "14px 0 4px" }}>
+              {institutionName}
+            </h3>
+
+            <strong
+              style={{
+                display: "block",
+                marginTop: 12,
+                fontSize: 16,
+                letterSpacing: 1,
+              }}
+            >
+              PAYMENT RECEIPT
+            </strong>
+          </div>
+
+          <div
+            style={{
+              borderTop: "1px solid #777",
+              borderBottom: "1px solid #777",
+              padding: "10px 0",
+              marginBottom: 12,
+            }}
+          >
+            <p style={{ margin: "4px 0" }}>
+              <strong>Receipt No:</strong>{" "}
+              {receiptPayment.receipt_no}
+            </p>
+
+            <p style={{ margin: "4px 0" }}>
+              <strong>Payment Date:</strong>{" "}
+              {formatDate(receiptPayment.payment_date)}
+            </p>
+
+            <p style={{ margin: "4px 0" }}>
+              <strong>Student:</strong>{" "}
+              {receiptStudent?.full_name || "Unknown student"}
+            </p>
+
+            <p style={{ margin: "4px 0" }}>
+              <strong>Admission No:</strong>{" "}
+              {receiptStudent?.admission_no || "—"}
+            </p>
+
+            <p style={{ margin: "4px 0" }}>
+              <strong>Fee Bill No:</strong>{" "}
+              {receiptFee.receipt_no || "—"}
+            </p>
+          </div>
+
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              marginBottom: 12,
+            }}
+          >
+            <tbody>
+              <tr>
+                <td>Original fee</td>
+                <td style={{ textAlign: "right" }}>
+                  {money(receiptBalance.original_fee)}
+                </td>
+              </tr>
+
+              <tr>
+                <td>Fine</td>
+                <td style={{ textAlign: "right" }}>
+                  {money(receiptBalance.total_fines)}
+                </td>
+              </tr>
+
+              <tr>
+                <td>Discount</td>
+                <td style={{ textAlign: "right" }}>
+                  {money(receiptBalance.total_discounts)}
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <strong>Total fee after adjustments</strong>
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  <strong>{money(receiptBalance.total_due)}</strong>
+                </td>
+              </tr>
+
+              <tr>
+                <td>Previous and current payments total</td>
+                <td style={{ textAlign: "right" }}>
+                  {money(receiptBalance.total_payments)}
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <strong>This payment received</strong>
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  <strong>{money(receiptPayment.amount)}</strong>
+                </td>
+              </tr>
+
+              <tr>
+                <td>
+                  <strong>Current outstanding balance</strong>
+                </td>
+                <td style={{ textAlign: "right" }}>
+                  <strong>{money(receiptBalance.balance)}</strong>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div
+            style={{
+              borderTop: "1px solid #777",
+              paddingTop: 10,
+              marginTop: 12,
+            }}
+          >
+            <p style={{ margin: "5px 0" }}>
+              <strong>Payment method:</strong>{" "}
+              {receiptPayment.payment_method.toUpperCase()}
+            </p>
+
+            <p style={{ margin: "5px 0" }}>
+              <strong>Amount received:</strong>{" "}
+              {money(receiptPayment.amount)}
+            </p>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              gap: 15,
+              marginTop: 45,
+            }}
+          >
+            <div
+              style={{
+                borderTop: "1px solid #555",
+                width: "45%",
+                paddingTop: 6,
+                textAlign: "center",
+                fontSize: 10,
+              }}
+            >
+              Student / Parent
+            </div>
+
+            <div
+              style={{
+                borderTop: "1px solid #555",
+                width: "45%",
+                paddingTop: 6,
+                textAlign: "center",
+                fontSize: 10,
+              }}
+            >
+              Authorized Signature
+            </div>
+          </div>
+
+          <p
+            style={{
+              textAlign: "center",
+              marginTop: 24,
+              fontSize: 10,
+            }}
+          >
+            Thank you.
+            <br />
+            Computer-generated receipt.
+          </p>
+        </div>
+      )}
     </ManagementLayout>
   );
 }
