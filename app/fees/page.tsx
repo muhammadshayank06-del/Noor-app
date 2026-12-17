@@ -188,7 +188,9 @@ export default function FeesPage() {
           return [record.id, null] as const;
         }
 
-        const result = (data as Balance[] | null)?.[0];
+        // Accept either an array response or a single object response.
+        const rawResult = Array.isArray(data) ? data[0] : data;
+        const result = rawResult as Balance | null;
 
         return [
           record.id,
