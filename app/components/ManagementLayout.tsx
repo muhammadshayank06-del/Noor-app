@@ -1,9 +1,11 @@
 
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { supabase } from "../../lib/supabase";
 
 const modules = [
   { name: "Dashboard", href: "/" },
@@ -17,7 +19,7 @@ const modules = [
   { name: "Homework", href: "/homework" },
   { name: "Announcements", href: "/announcements" },
   { name: "Messages", href: "/messages" },
-  { name: "User Management", href: "/users" },
+  { name: "User Management", href: "/users", ownerOnly: true },
   { name: "Classes", href: "/classes" },
   { name: "Settings", href: "/settings" },
 ];
@@ -34,6 +36,42 @@ export default function ManagementLayout({
   children,
 }: Props) {
   const pathname = usePathname();
+  const [isPlatformOwner, setIsPlatformOwner] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadUserRole() {
+      if (!supabase) return;
+
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) return;
+
+      const { data: profile, error } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (!active || error || !profile) return;
+
+      setIsPlatformOwner(profile.role === "platform_owner");
+    }
+
+    loadUserRole();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const visibleModules = modules.filter(
+    (item) => !item.ownerOnly || isPlatformOwner
+  );
 
   return (
     <main className="content">
@@ -53,10 +91,11 @@ export default function ManagementLayout({
           boxShadow: "0 4px 16px rgba(15, 23, 42, 0.05)",
         }}
       >
-        {modules.map((item) => {
+        {visibleModules.map((item) => {
           const active =
             pathname === item.href ||
-            (item.href !== "/" && pathname.startsWith(item.href + "/"));
+            (item.href !== "/" &&
+              pathname.startsWith(item.href + "/"));
 
           return (
             <Link
