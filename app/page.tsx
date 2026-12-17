@@ -46,7 +46,7 @@ const nav: NavItem[] = [
   { label: "Announcements", icon: Bell, href: "/announcements" },
   { label: "Homework", icon: FileText, href: "/homework" },
   { label: "Timetable", icon: CalendarCheck, href: "/timetable" },
-  { label: "Messages", icon: MessageSquare }
+  { label: "Messages", icon: MessageSquare, href: "/messages" }
 ];
 
 function getDateKey(date: Date) {
