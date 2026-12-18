@@ -15,20 +15,6 @@ const WINDOW_SECONDS = 15 * 60;
 const IP_LIMIT = 300;
 const USER_IP_LIMIT = 5;
 
-const RATE_LIMIT_SCRIPT = `
-local ipCount = redis.call("INCR", KEYS[1])
-if ipCount == 1 then
-  redis.call("EXPIRE", KEYS[1], ARGV[1])
-end
-
-local userCount = redis.call("INCR", KEYS[2])
-if userCount == 1 then
-  redis.call("EXPIRE", KEYS[2], ARGV[1])
-end
-
-return {ipCount, userCount}
-`;
-
 async function createHmacTag(
   key: CryptoKey,
   value: string
@@ -75,10 +61,8 @@ Deno.serve(async (req: Request) => {
     const url = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-    const redisUrl = Deno.env.get("UPSTASH_REDIS_REST_URL");
-    const redisToken = Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
 
-    if (!url || !serviceKey || !anonKey || !redisUrl || !redisToken) {
+    if (!url || !serviceKey || !anonKey) {
       return respond({
         error: "Server configuration is incomplete.",
       }, 500);
@@ -127,6 +111,20 @@ Deno.serve(async (req: Request) => {
       }, 503);
     }
 
+    const adminClient = createClient(url, serviceKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
+    const authClient = createClient(url, anonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
     const hmacKey = await crypto.subtle.importKey(
       "raw",
       new TextEncoder().encode(serviceKey),
@@ -145,67 +143,46 @@ Deno.serve(async (req: Request) => {
       `${username}:${clientIp}`
     );
 
-    const ipKey = `zamora:login:ip:${ipTag}`;
-    const userIpKey = `zamora:login:user-ip:${userIpTag}`;
+    const ipBucket = `zamora:login:ip:${ipTag}`;
+    const userIpBucket = `zamora:login:user-ip:${userIpTag}`;
 
-    const rateResponse = await fetch(
-      `${redisUrl.replace(/\/+$/, "")}/`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${redisToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify([
-          "EVAL",
-          RATE_LIMIT_SCRIPT,
-          "2",
-          ipKey,
-          userIpKey,
-          String(WINDOW_SECONDS),
-        ]),
-      }
-    );
+    // First: limit total attempts from this IP.
+    const { data: ipLimitData, error: ipLimitError } =
+      await adminClient.rpc("check_login_rate_limit", {
+        p_bucket_key: ipBucket,
+        p_max_attempts: IP_LIMIT,
+        p_window_seconds: WINDOW_SECONDS,
+      });
 
-    if (!rateResponse.ok) {
-      throw new Error("Rate-limit service unavailable.");
+    if (ipLimitError || !ipLimitData?.[0]) {
+      throw new Error("IP rate-limit check failed.");
     }
 
-    const rateData = await rateResponse.json();
-
-    if (
-      rateData.error ||
-      !Array.isArray(rateData.result) ||
-      rateData.result.length !== 2
-    ) {
-      throw new Error("Invalid rate-limit response.");
-    }
-
-    const [ipCount, userCount] = rateData.result;
-
-    if (
-      Number(ipCount) > IP_LIMIT ||
-      Number(userCount) > USER_IP_LIMIT
-    ) {
+    if (ipLimitData[0].allowed !== true) {
       return respond({
         error: "Too many login attempts. Please try again later.",
       }, 429);
     }
 
-    const adminClient = createClient(url, serviceKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
+    // Second: limit attempts for this username from this IP.
+    const { data: userLimitData, error: userLimitError } =
+      await adminClient.rpc("check_login_rate_limit", {
+        p_bucket_key: userIpBucket,
+        p_max_attempts: USER_IP_LIMIT,
+        p_window_seconds: WINDOW_SECONDS,
+      });
 
-    const authClient = createClient(url, anonKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
+    if (userLimitError || !userLimitData?.[0]) {
+      throw new Error("Account rate-limit check failed.");
+    }
 
+    if (userLimitData[0].allowed !== true) {
+      return respond({
+        error: "Too many login attempts. Please try again later.",
+      }, 429);
+    }
+
+    // Find the login credential.
     const { data: credential, error: credentialError } =
       await adminClient
         .from("login_credentials")
@@ -229,6 +206,7 @@ Deno.serve(async (req: Request) => {
       }, 401);
     }
 
+    // Verify the personal login code.
     const { data: validCode, error: verifyError } =
       await adminClient.rpc("verify_login_code", {
         p_code: code,
@@ -245,6 +223,7 @@ Deno.serve(async (req: Request) => {
       }, 401);
     }
 
+    // Confirm the profile and role.
     const { data: profile, error: profileError } =
       await adminClient
         .from("profiles")
@@ -262,6 +241,7 @@ Deno.serve(async (req: Request) => {
       }, 403);
     }
 
+    // Create a real Supabase Auth session.
     const { data: linkData, error: linkError } =
       await adminClient.auth.admin.generateLink({
         type: "magiclink",
@@ -284,6 +264,18 @@ Deno.serve(async (req: Request) => {
       throw new Error("Unable to complete login.");
     }
 
+    // Clear this account/IP counter after successful login.
+    const { error: clearError } = await adminClient.rpc(
+      "clear_login_rate_limit",
+      {
+        p_bucket_key: userIpBucket,
+      }
+    );
+
+    if (clearError) {
+      throw new Error("Unable to reset login protection.");
+    }
+
     return respond({
       success: true,
       message: "Login successful.",
@@ -293,6 +285,7 @@ Deno.serve(async (req: Request) => {
         role: profile.role,
       },
     });
+
   } catch (error) {
     console.error("Student/teacher login error:", error);
 
