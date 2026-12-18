@@ -1,0 +1,3 @@
+
+[functions.login-student-teacher]
+verify_jwt = false
