@@ -11,6 +11,7 @@ const modules = [
   { name: "Dashboard", href: "/" },
   { name: "Students", href: "/students" },
   { name: "Teachers", href: "/teachers" },
+  { name: "Login Accounts", href: "/login-accounts" },
   { name: "Attendance", href: "/attendance" },
   { name: "Fees", href: "/fees" },
   { name: "Fee Reports", href: "/fees/reports" },
