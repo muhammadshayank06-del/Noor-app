@@ -78,13 +78,7 @@ Deno.serve(async (req: Request) => {
     const redisUrl = Deno.env.get("UPSTASH_REDIS_REST_URL");
     const redisToken = Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
 
-    if (
-      !url ||
-      !serviceKey ||
-      !anonKey ||
-      !redisUrl ||
-      !redisToken
-    ) {
+    if (!url || !serviceKey || !anonKey || !redisUrl || !redisToken) {
       return respond({
         error: "Server configuration is incomplete.",
       }, 500);
@@ -119,8 +113,6 @@ Deno.serve(async (req: Request) => {
       }, 400);
     }
 
-    // Use Cloudflare's visitor-IP header, not the
-    // client-supplied first value of x-forwarded-for.
     const clientIp = req.headers
       .get("cf-connecting-ip")
       ?.trim();
@@ -135,8 +127,6 @@ Deno.serve(async (req: Request) => {
       }, 503);
     }
 
-    // HMAC tags avoid storing raw IP addresses or usernames
-    // in Redis key names.
     const hmacKey = await crypto.subtle.importKey(
       "raw",
       new TextEncoder().encode(serviceKey),
@@ -158,7 +148,6 @@ Deno.serve(async (req: Request) => {
     const ipKey = `zamora:login:ip:${ipTag}`;
     const userIpKey = `zamora:login:user-ip:${userIpTag}`;
 
-    // Atomic rate-limit operation in Redis.
     const rateResponse = await fetch(
       `${redisUrl.replace(/\/+$/, "")}/`,
       {
@@ -288,15 +277,12 @@ Deno.serve(async (req: Request) => {
     const { data: sessionData, error: sessionError } =
       await authClient.auth.verifyOtp({
         token_hash: tokenHash,
-        type: "email",
+        type: "magiclink",
       });
 
     if (sessionError || !sessionData.session) {
       throw new Error("Unable to complete login.");
     }
-
-    // Keep rate-limit counters until their natural expiry.
-    // Successful logins do not reset the counters.
 
     return respond({
       success: true,
@@ -307,7 +293,6 @@ Deno.serve(async (req: Request) => {
         role: profile.role,
       },
     });
-
   } catch (error) {
     console.error("Student/teacher login error:", error);
 
