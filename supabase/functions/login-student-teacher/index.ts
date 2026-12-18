@@ -1,12 +1,36 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
+const ALLOWED_ORIGIN = "https://noor-app-rho.vercel.app";
+
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
 };
+
+const WINDOW_SECONDS = 15 * 60;
+const IP_LIMIT = 30;
+const USER_IP_LIMIT = 5;
+
+const RATE_LIMIT_SCRIPT = `
+local ipCount = redis.call("INCR", KEYS[1])
+if ipCount == 1 then
+  redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+
+local userCount = redis.call("INCR", KEYS[2])
+if userCount == 1 then
+  redis.call("EXPIRE", KEYS[2], ARGV[1])
+end
+
+local ipTtl = redis.call("TTL", KEYS[1])
+local userTtl = redis.call("TTL", KEYS[2])
+
+return {ipCount, userCount, ipTtl, userTtl}
+`;
 
 Deno.serve(async (req: Request) => {
   const respond = (data: unknown, status = 200) =>
@@ -17,6 +41,10 @@ Deno.serve(async (req: Request) => {
         "Content-Type": "application/json",
       },
     });
+
+  if (req.headers.get("origin") !== ALLOWED_ORIGIN) {
+    return respond({ error: "Origin not allowed." }, 403);
+  }
 
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -30,24 +58,18 @@ Deno.serve(async (req: Request) => {
     const url = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    const redisUrl = Deno.env.get("UPSTASH_REDIS_REST_URL");
+    const redisToken = Deno.env.get("UPSTASH_REDIS_REST_TOKEN");
 
-    if (!url || !serviceKey || !anonKey) {
+    if (
+      !url ||
+      !serviceKey ||
+      !anonKey ||
+      !redisUrl ||
+      !redisToken
+    ) {
       return respond({ error: "Server configuration is incomplete." }, 500);
     }
-
-    const adminClient = createClient(url, serviceKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
-
-    const authClient = createClient(url, anonKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
 
     const body = await req.json();
 
@@ -69,33 +91,74 @@ Deno.serve(async (req: Request) => {
       return respond({ error: "Invalid username or login code." }, 400);
     }
 
-    const recordFailure = async () => {
-      const { data, error } = await adminClient.rpc(
-        "record_login_failure",
-        { p_username: username }
-      );
+    // Supabase's gateway supplies the forwarded client address.
+    const forwardedFor = req.headers.get("x-forwarded-for");
+    const clientIp = forwardedFor?.split(",")[0]?.trim();
 
-      if (error) {
-        throw new Error("Unable to record login attempt.");
-      }
-
-      return data;
-    };
-
-    const { data: lockUntil, error: lockError } =
-      await adminClient.rpc("get_login_lock_status", {
-        p_username: username,
-      });
-
-    if (lockError) {
-      throw new Error("Unable to check login protection.");
+    if (!clientIp) {
+      return respond({
+        error: "Unable to verify the network address. Please try again.",
+      }, 503);
     }
 
-    if (lockUntil && new Date(lockUntil).getTime() > Date.now()) {
+    const safeUsername = encodeURIComponent(username);
+    const ipKey = `zamora:login:ip:${clientIp}`;
+    const userIpKey = `zamora:login:user-ip:${safeUsername}:${clientIp}`;
+
+    // Atomic Redis rate-limit operation.
+    const rateResponse = await fetch(
+      `${redisUrl.replace(/\/+$/, "")}/`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${redisToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify([
+          "EVAL",
+          RATE_LIMIT_SCRIPT,
+          "2",
+          ipKey,
+          userIpKey,
+          String(WINDOW_SECONDS),
+        ]),
+      }
+    );
+
+    if (!rateResponse.ok) {
+      throw new Error("Rate-limit service unavailable.");
+    }
+
+    const rateData = await rateResponse.json();
+
+    if (rateData.error || !Array.isArray(rateData.result)) {
+      throw new Error("Invalid rate-limit response.");
+    }
+
+    const [ipCount, userCount] = rateData.result;
+
+    if (
+      Number(ipCount) > IP_LIMIT ||
+      Number(userCount) > USER_IP_LIMIT
+    ) {
       return respond({
-        error: "Too many failed attempts. Try again after 15 minutes.",
+        error: "Too many login attempts. Please try again later.",
       }, 429);
     }
+
+    const adminClient = createClient(url, serviceKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
+    const authClient = createClient(url, anonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
 
     const { data: credential, error: credentialError } =
       await adminClient
@@ -115,15 +178,9 @@ Deno.serve(async (req: Request) => {
       credential.account_type !== accountType ||
       !credential.auth_email
     ) {
-      const newLock = await recordFailure();
-
-      if (newLock && new Date(newLock).getTime() > Date.now()) {
-        return respond({
-          error: "Too many failed attempts. Try again after 15 minutes.",
-        }, 429);
-      }
-
-      return respond({ error: "Invalid username or login code." }, 401);
+      return respond({
+        error: "Invalid username or login code.",
+      }, 401);
     }
 
     const { data: validCode, error: verifyError } =
@@ -137,15 +194,9 @@ Deno.serve(async (req: Request) => {
     }
 
     if (validCode !== true) {
-      const newLock = await recordFailure();
-
-      if (newLock && new Date(newLock).getTime() > Date.now()) {
-        return respond({
-          error: "Too many failed attempts. Try again after 15 minutes.",
-        }, 429);
-      }
-
-      return respond({ error: "Invalid username or login code." }, 401);
+      return respond({
+        error: "Invalid username or login code.",
+      }, 401);
     }
 
     const { data: profile, error: profileError } =
@@ -187,12 +238,24 @@ Deno.serve(async (req: Request) => {
       throw new Error("Unable to complete login.");
     }
 
-    const { error: resetError } = await adminClient.rpc(
-      "reset_login_attempts",
-      { p_username: username }
+    // Clear this client's counters after successful authentication.
+    const clearResponse = await fetch(
+      `${redisUrl.replace(/\/+$/, "")}/`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${redisToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify([
+          "DEL",
+          ipKey,
+          userIpKey,
+        ]),
+      }
     );
 
-    if (resetError) {
+    if (!clearResponse.ok) {
       await authClient.auth.signOut();
       throw new Error("Unable to complete login securely.");
     }
