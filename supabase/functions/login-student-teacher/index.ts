@@ -12,7 +12,7 @@ const corsHeaders = {
 };
 
 const WINDOW_SECONDS = 15 * 60;
-const IP_LIMIT = 30;
+const IP_LIMIT = 300;
 const USER_IP_LIMIT = 5;
 
 const RATE_LIMIT_SCRIPT = `
@@ -26,11 +26,23 @@ if userCount == 1 then
   redis.call("EXPIRE", KEYS[2], ARGV[1])
 end
 
-local ipTtl = redis.call("TTL", KEYS[1])
-local userTtl = redis.call("TTL", KEYS[2])
-
-return {ipCount, userCount, ipTtl, userTtl}
+return {ipCount, userCount}
 `;
+
+async function createHmacTag(
+  key: CryptoKey,
+  value: string
+): Promise<string> {
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(value)
+  );
+
+  return Array.from(new Uint8Array(signature))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 Deno.serve(async (req: Request) => {
   const respond = (data: unknown, status = 200) =>
@@ -42,12 +54,17 @@ Deno.serve(async (req: Request) => {
       },
     });
 
-  if (req.headers.get("origin") !== ALLOWED_ORIGIN) {
+  const requestOrigin = req.headers.get("origin");
+
+  if (requestOrigin && requestOrigin !== ALLOWED_ORIGIN) {
     return respond({ error: "Origin not allowed." }, 403);
   }
 
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response(null, {
+      status: 204,
+      headers: corsHeaders,
+    });
   }
 
   if (req.method !== "POST") {
@@ -68,16 +85,25 @@ Deno.serve(async (req: Request) => {
       !redisUrl ||
       !redisToken
     ) {
-      return respond({ error: "Server configuration is incomplete." }, 500);
+      return respond({
+        error: "Server configuration is incomplete.",
+      }, 500);
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+
+    if (!body || typeof body !== "object") {
+      return respond({
+        error: "Invalid username or login code.",
+      }, 400);
+    }
 
     const username = String(body.username || "")
       .trim()
       .toLowerCase();
 
     const code = String(body.code || "");
+
     const accountType = String(body.account_type || "")
       .trim()
       .toLowerCase();
@@ -88,24 +114,51 @@ Deno.serve(async (req: Request) => {
       code.length < 6 ||
       code.length > 100
     ) {
-      return respond({ error: "Invalid username or login code." }, 400);
+      return respond({
+        error: "Invalid username or login code.",
+      }, 400);
     }
 
-    // Supabase's gateway supplies the forwarded client address.
-    const forwardedFor = req.headers.get("x-forwarded-for");
-    const clientIp = forwardedFor?.split(",")[0]?.trim();
+    // Use Cloudflare's visitor-IP header, not the
+    // client-supplied first value of x-forwarded-for.
+    const clientIp = req.headers
+      .get("cf-connecting-ip")
+      ?.trim();
 
-    if (!clientIp) {
+    if (
+      !clientIp ||
+      clientIp.length > 64 ||
+      !/^[0-9a-fA-F:.]+$/.test(clientIp)
+    ) {
       return respond({
         error: "Unable to verify the network address. Please try again.",
       }, 503);
     }
 
-    const safeUsername = encodeURIComponent(username);
-    const ipKey = `zamora:login:ip:${clientIp}`;
-    const userIpKey = `zamora:login:user-ip:${safeUsername}:${clientIp}`;
+    // HMAC tags avoid storing raw IP addresses or usernames
+    // in Redis key names.
+    const hmacKey = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(serviceKey),
+      {
+        name: "HMAC",
+        hash: "SHA-256",
+      },
+      false,
+      ["sign"]
+    );
 
-    // Atomic Redis rate-limit operation.
+    const ipTag = await createHmacTag(hmacKey, clientIp);
+
+    const userIpTag = await createHmacTag(
+      hmacKey,
+      `${username}:${clientIp}`
+    );
+
+    const ipKey = `zamora:login:ip:${ipTag}`;
+    const userIpKey = `zamora:login:user-ip:${userIpTag}`;
+
+    // Atomic rate-limit operation in Redis.
     const rateResponse = await fetch(
       `${redisUrl.replace(/\/+$/, "")}/`,
       {
@@ -131,7 +184,11 @@ Deno.serve(async (req: Request) => {
 
     const rateData = await rateResponse.json();
 
-    if (rateData.error || !Array.isArray(rateData.result)) {
+    if (
+      rateData.error ||
+      !Array.isArray(rateData.result) ||
+      rateData.result.length !== 2
+    ) {
       throw new Error("Invalid rate-limit response.");
     }
 
@@ -238,27 +295,8 @@ Deno.serve(async (req: Request) => {
       throw new Error("Unable to complete login.");
     }
 
-    // Clear this client's counters after successful authentication.
-    const clearResponse = await fetch(
-      `${redisUrl.replace(/\/+$/, "")}/`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${redisToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify([
-          "DEL",
-          ipKey,
-          userIpKey,
-        ]),
-      }
-    );
-
-    if (!clearResponse.ok) {
-      await authClient.auth.signOut();
-      throw new Error("Unable to complete login securely.");
-    }
+    // Keep rate-limit counters until their natural expiry.
+    // Successful logins do not reset the counters.
 
     return respond({
       success: true,
