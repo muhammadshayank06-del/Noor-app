@@ -180,7 +180,7 @@ Deno.serve(async (req: Request) => {
     const { data: sessionData, error: sessionError } =
       await authClient.auth.verifyOtp({
         token_hash: tokenHash,
-        type: "magiclink",
+        type: "email",
       });
 
     if (sessionError || !sessionData.session) {
