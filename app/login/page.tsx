@@ -8,8 +8,13 @@ type LoginRole = "admin" | "student" | "teacher";
 
 export default function LoginPage() {
   const [selectedRole, setSelectedRole] = useState<LoginRole | null>(null);
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
+  const [username, setUsername] = useState("");
+  const [personalCode, setPersonalCode] = useState("");
+
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -26,36 +31,94 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const { data: loginData, error: loginError } =
-        await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
+      // ADMIN LOGIN: Keep the existing email/password method.
+      if (selectedRole === "admin") {
+        const { data: loginData, error: loginError } =
+          await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          });
 
-      if (loginError) {
-        setError(loginError.message);
-        return;
+        if (loginError) {
+          setError(loginError.message);
+          return;
+        }
+
+        if (!loginData.user) {
+          await supabase.auth.signOut();
+          setError("Unable to verify your account.");
+          return;
+        }
+      } else {
+        // STUDENT / TEACHER LOGIN: Username + personal code.
+        const { data: loginData, error: loginError } =
+          await supabase.functions.invoke("login-student-teacher", {
+            body: {
+              username: username.trim().toLowerCase(),
+              code: personalCode,
+              account_type: selectedRole,
+            },
+          });
+
+        if (loginError) {
+          console.error("Student/teacher login error:", loginError);
+          setError(
+            "Login could not be completed. Check your details and try again."
+          );
+          return;
+        }
+
+        const session = loginData?.session;
+
+        if (
+          loginData?.success !== true ||
+          !session?.access_token ||
+          !session?.refresh_token
+        ) {
+          setError(
+            loginData?.error || "Invalid username or personal code."
+          );
+          return;
+        }
+
+        // Establish the Supabase session in this browser.
+        const { error: sessionError } =
+          await supabase.auth.setSession({
+            access_token: session.access_token,
+            refresh_token: session.refresh_token,
+          });
+
+        if (sessionError) {
+          console.error("Session setup error:", sessionError);
+          await supabase.auth.signOut();
+          setError("Unable to establish your login session. Please try again.");
+          return;
+        }
       }
 
-      const user = loginData.user;
+      // Verify the authenticated user with Supabase.
+      const { data: userData, error: userError } =
+        await supabase.auth.getUser();
 
-      if (!user) {
+      if (userError || !userData.user) {
+        console.error("User verification error:", userError);
         await supabase.auth.signOut();
         setError("Unable to verify your account.");
         return;
       }
 
+      // Check the actual database profile role.
       const { data: profile, error: profileError } =
         await supabase
           .from("profiles")
           .select("role")
-          .eq("id", user.id)
+          .eq("id", userData.user.id)
           .maybeSingle();
 
       if (profileError) {
         console.error("Profile verification error:", profileError);
         await supabase.auth.signOut();
-        setError(`Profile check failed: ${profileError.message}`);
+        setError("Unable to verify your account permissions.");
         return;
       }
 
@@ -84,10 +147,25 @@ export default function LoginPage() {
       window.location.href = "/";
     } catch (err) {
       console.error("Login error:", err);
+
+      if (supabase) {
+        await supabase.auth.signOut().catch(() => {});
+      }
+
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
+  }
+
+  function chooseRole(role: LoginRole) {
+    setSelectedRole(role);
+    setEmail("");
+    setPassword("");
+    setUsername("");
+    setPersonalCode("");
+    setError("");
+    setShowPassword(false);
   }
 
   return (
@@ -129,10 +207,7 @@ export default function LoginPage() {
             <button
               type="button"
               className="role-button"
-              onClick={() => {
-                setSelectedRole("admin");
-                setError("");
-              }}
+              onClick={() => chooseRole("admin")}
             >
               <span className="role-icon">♛</span>
               <span className="role-details">
@@ -145,10 +220,7 @@ export default function LoginPage() {
             <button
               type="button"
               className="role-button"
-              onClick={() => {
-                setSelectedRole("student");
-                setError("");
-              }}
+              onClick={() => chooseRole("student")}
             >
               <span className="role-icon">🎓</span>
               <span className="role-details">
@@ -161,10 +233,7 @@ export default function LoginPage() {
             <button
               type="button"
               className="role-button"
-              onClick={() => {
-                setSelectedRole("teacher");
-                setError("");
-              }}
+              onClick={() => chooseRole("teacher")}
             >
               <span className="role-icon">📚</span>
               <span className="role-details">
@@ -177,42 +246,87 @@ export default function LoginPage() {
         ) : (
           <>
             <form onSubmit={handleLogin}>
-              <div className="form-group">
-                <label htmlFor="email">Email Address</label>
-                <input
-                  id="email"
-                  type="email"
-                  placeholder="Enter your email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  autoComplete="username"
-                  required
-                />
-              </div>
+              {selectedRole === "admin" ? (
+                <>
+                  <div className="form-group">
+                    <label htmlFor="email">Email Address</label>
+                    <input
+                      id="email"
+                      type="email"
+                      placeholder="Enter your email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      autoComplete="username"
+                      required
+                    />
+                  </div>
 
-              <div className="form-group">
-                <label htmlFor="password">Password</label>
+                  <div className="form-group">
+                    <label htmlFor="password">Password</label>
 
-                <div className="password-wrapper">
-                  <input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete="current-password"
-                    required
-                  />
+                    <div className="password-wrapper">
+                      <input
+                        id="password"
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Enter your password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        autoComplete="current-password"
+                        required
+                      />
 
-                  <button
-                    type="button"
-                    className="show-button"
-                    onClick={() => setShowPassword(!showPassword)}
-                  >
-                    {showPassword ? "HIDE" : "SHOW"}
-                  </button>
-                </div>
-              </div>
+                      <button
+                        type="button"
+                        className="show-button"
+                        onClick={() => setShowPassword(!showPassword)}
+                      >
+                        {showPassword ? "HIDE" : "SHOW"}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="form-group">
+                    <label htmlFor="username">Username</label>
+                    <input
+                      id="username"
+                      type="text"
+                      placeholder="Enter your username"
+                      value={username}
+                      onChange={(event) => setUsername(event.target.value)}
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="personalCode">Personal Login Code</label>
+
+                    <div className="password-wrapper">
+                      <input
+                        id="personalCode"
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Enter your personal code"
+                        value={personalCode}
+                        onChange={(event) => setPersonalCode(event.target.value)}
+                        autoComplete="off"
+                        required
+                      />
+
+                      <button
+                        type="button"
+                        className="show-button"
+                        onClick={() => setShowPassword(!showPassword)}
+                      >
+                        {showPassword ? "HIDE" : "SHOW"}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
 
               {error && (
                 <div className="error-message" role="alert">
@@ -235,7 +349,11 @@ export default function LoginPage() {
               disabled={loading}
               onClick={() => {
                 setSelectedRole(null);
+                setEmail("");
                 setPassword("");
+                setUsername("");
+                setPersonalCode("");
+                setShowPassword(false);
                 setError("");
               }}
             >
