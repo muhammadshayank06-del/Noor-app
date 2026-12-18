@@ -4,7 +4,10 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "../../lib/supabase";
 
+type LoginRole = "admin" | "student" | "teacher";
+
 export default function LoginPage() {
+  const [selectedRole, setSelectedRole] = useState<LoginRole | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -15,8 +18,8 @@ export default function LoginPage() {
     event.preventDefault();
     setError("");
 
-    if (!supabase) {
-      setError("Supabase is not configured.");
+    if (!supabase || !selectedRole) {
+      setError("Please select a login type.");
       return;
     }
 
@@ -51,12 +54,8 @@ export default function LoginPage() {
 
       if (profileError) {
         console.error("Profile verification error:", profileError);
-
         await supabase.auth.signOut();
-
-        setError(
-          `Profile check failed: ${profileError.message} (Code: ${profileError.code})`
-        );
+        setError(`Profile check failed: ${profileError.message}`);
         return;
       }
 
@@ -66,10 +65,18 @@ export default function LoginPage() {
         return;
       }
 
-      if (!["admin", "platform_owner"].includes(profile.role)) {
+      const actualRole = profile.role;
+
+      const allowed =
+        selectedRole === "admin"
+          ? ["admin", "platform_owner"].includes(actualRole)
+          : actualRole === selectedRole;
+
+      if (!allowed) {
         await supabase.auth.signOut();
+
         setError(
-          "Access denied. This dashboard is for authorized administrators only."
+          `Access denied. This account is not registered as ${selectedRole}. Please select the correct login option.`
         );
         return;
       }
@@ -104,67 +111,141 @@ export default function LoginPage() {
 
           <div className="gold-line" />
 
-          <h2>Welcome Back</h2>
+          <h2>
+            {selectedRole
+              ? `Login as ${selectedRole.charAt(0).toUpperCase() + selectedRole.slice(1)}`
+              : "Welcome Back"}
+          </h2>
+
           <p className="welcome-text">
-            Sign in to access your administration dashboard.
+            {selectedRole
+              ? "Enter your account details to continue."
+              : "Choose your account type to continue."}
           </p>
         </div>
 
-        <form onSubmit={handleLogin}>
-          <div className="form-group">
-            <label htmlFor="email">Email Address</label>
-            <input
-              id="email"
-              type="email"
-              placeholder="Enter your email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="username"
-              required
-            />
+        {!selectedRole ? (
+          <div className="role-options">
+            <button
+              type="button"
+              className="role-button"
+              onClick={() => {
+                setSelectedRole("admin");
+                setError("");
+              }}
+            >
+              <span className="role-icon">♛</span>
+              <span className="role-details">
+                <strong>Login as Admin</strong>
+                <small>Administration dashboard</small>
+              </span>
+              <span className="role-arrow">→</span>
+            </button>
+
+            <button
+              type="button"
+              className="role-button"
+              onClick={() => {
+                setSelectedRole("student");
+                setError("");
+              }}
+            >
+              <span className="role-icon">🎓</span>
+              <span className="role-details">
+                <strong>Login as Student</strong>
+                <small>Student portal</small>
+              </span>
+              <span className="role-arrow">→</span>
+            </button>
+
+            <button
+              type="button"
+              className="role-button"
+              onClick={() => {
+                setSelectedRole("teacher");
+                setError("");
+              }}
+            >
+              <span className="role-icon">📚</span>
+              <span className="role-details">
+                <strong>Login as Teacher</strong>
+                <small>Teacher portal</small>
+              </span>
+              <span className="role-arrow">→</span>
+            </button>
           </div>
+        ) : (
+          <>
+            <form onSubmit={handleLogin}>
+              <div className="form-group">
+                <label htmlFor="email">Email Address</label>
+                <input
+                  id="email"
+                  type="email"
+                  placeholder="Enter your email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </div>
 
-          <div className="form-group">
-            <label htmlFor="password">Password</label>
+              <div className="form-group">
+                <label htmlFor="password">Password</label>
 
-            <div className="password-wrapper">
-              <input
-                id="password"
-                type={showPassword ? "text" : "password"}
-                placeholder="Enter your password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="current-password"
-                required
-              />
+                <div className="password-wrapper">
+                  <input
+                    id="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    autoComplete="current-password"
+                    required
+                  />
+
+                  <button
+                    type="button"
+                    className="show-button"
+                    onClick={() => setShowPassword(!showPassword)}
+                  >
+                    {showPassword ? "HIDE" : "SHOW"}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div className="error-message" role="alert">
+                  {error}
+                </div>
+              )}
 
               <button
-                type="button"
-                className="show-button"
-                onClick={() => setShowPassword(!showPassword)}
+                type="submit"
+                className="login-button"
+                disabled={loading}
               >
-                {showPassword ? "HIDE" : "SHOW"}
+                {loading ? "Signing in..." : "SIGN IN  →"}
               </button>
-            </div>
-          </div>
+            </form>
 
-          {error && (
-            <div className="error-message" role="alert">
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            className="login-button"
-            disabled={loading}
-          >
-            {loading ? "Signing in..." : "SIGN IN  →"}
-          </button>
-        </form>
+            <button
+              type="button"
+              className="back-button"
+              disabled={loading}
+              onClick={() => {
+                setSelectedRole(null);
+                setPassword("");
+                setError("");
+              }}
+            >
+              ← Choose another login type
+            </button>
+          </>
+        )}
 
         <p className="secure-text">
-          Secure access for authorized administrators
+          Secure access for authorized ZAMORA users
         </p>
       </section>
 
@@ -190,6 +271,7 @@ export default function LoginPage() {
             #32145b 100%
           );
           font-family: Arial, Helvetica, sans-serif;
+          box-sizing: border-box;
         }
 
         .glow {
@@ -227,6 +309,7 @@ export default function LoginPage() {
           box-shadow: 0 25px 70px rgba(0,0,0,0.35);
           backdrop-filter: blur(18px);
           -webkit-backdrop-filter: blur(18px);
+          box-sizing: border-box;
         }
 
         .brand-area {
@@ -291,6 +374,69 @@ export default function LoginPage() {
           font-size: 13px;
           line-height: 1.6;
           margin: 0;
+        }
+
+        .role-options {
+          display: flex;
+          flex-direction: column;
+          gap: 13px;
+        }
+
+        .role-button {
+          width: 100%;
+          min-height: 76px;
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          padding: 13px 15px;
+          border: 1px solid rgba(255,255,255,0.19);
+          border-radius: 14px;
+          background: rgba(255,255,255,0.09);
+          color: #fff;
+          text-align: left;
+          cursor: pointer;
+          transition: 0.2s ease;
+          box-sizing: border-box;
+        }
+
+        .role-button:hover {
+          background: rgba(255,255,255,0.17);
+          border-color: #e5bd6b;
+          transform: translateY(-2px);
+        }
+
+        .role-icon {
+          width: 43px;
+          height: 43px;
+          flex-shrink: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          border-radius: 12px;
+          background: rgba(241,209,138,0.15);
+          color: #f1d18a;
+          font-size: 22px;
+        }
+
+        .role-details {
+          display: flex;
+          flex: 1;
+          flex-direction: column;
+          gap: 5px;
+        }
+
+        .role-details strong {
+          font-size: 14px;
+        }
+
+        .role-details small {
+          color: #c4c8e5;
+          font-size: 11px;
+        }
+
+        .role-arrow {
+          color: #f1d18a;
+          font-size: 21px;
         }
 
         .form-group {
@@ -384,6 +530,21 @@ export default function LoginPage() {
           opacity: 0.65;
           cursor: not-allowed;
           transform: none;
+        }
+
+        .back-button {
+          display: block;
+          margin: 19px auto 0;
+          border: none;
+          background: transparent;
+          color: #f1d18a;
+          font-size: 12px;
+          cursor: pointer;
+        }
+
+        .back-button:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
         }
 
         .secure-text {
