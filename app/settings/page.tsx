@@ -20,7 +20,6 @@ type Institution = {
 };
 
 type AssetKind = "logo" | "stamp" | "signature";
-
 type AssetState = Record<AssetKind, string | null>;
 type FileState = Record<AssetKind, File | null>;
 type UrlState = Record<AssetKind, string>;
@@ -91,6 +90,11 @@ export default function SettingsPage() {
 
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
+
+  const [profileName, setProfileName] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [nameSaving, setNameSaving] = useState(false);
+  const [emailSaving, setEmailSaving] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -178,9 +182,7 @@ export default function SettingsPage() {
             .from(BUCKET)
             .createSignedUrl(path, 3600);
 
-        if (signedError) {
-          throw signedError;
-        }
+        if (signedError) throw signedError;
 
         urls[kind] = signed?.signedUrl || "";
       }
@@ -242,7 +244,10 @@ export default function SettingsPage() {
       }
 
       const loadedProfile = data as Profile;
+
       setProfile(loadedProfile);
+      setProfileName(loadedProfile.full_name || "");
+      setProfileEmail(user.email || loadedProfile.email || "");
 
       let institutionId = "";
 
@@ -307,6 +312,101 @@ export default function SettingsPage() {
       active = false;
     };
   }, [router]);
+
+  async function handleNameChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const client = supabase;
+
+    if (!client) {
+      setError("Supabase is not configured.");
+      return;
+    }
+
+    const trimmedName = profileName.trim();
+
+    if (trimmedName.length < 2 || trimmedName.length > 100) {
+      setError("Your name must be between 2 and 100 characters.");
+      return;
+    }
+
+    setNameSaving(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const { error: updateError } = await client.rpc(
+        "update_my_profile_name",
+        { p_full_name: trimmedName }
+      );
+
+      if (updateError) throw updateError;
+
+      setProfile((previous) =>
+        previous
+          ? { ...previous, full_name: trimmedName }
+          : previous
+      );
+
+      setProfileName(trimmedName);
+      setMessage("Your full name was updated successfully.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to update your name."
+      );
+    } finally {
+      setNameSaving(false);
+    }
+  }
+
+  async function handleEmailChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const client = supabase;
+
+    if (!client) {
+      setError("Supabase is not configured.");
+      return;
+    }
+
+    const nextEmail = profileEmail.trim().toLowerCase();
+
+    if (!nextEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
+    if (nextEmail === (profile?.email || "").toLowerCase()) {
+      setError("This is already your current email address.");
+      return;
+    }
+
+    setEmailSaving(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const { error: updateError } = await client.auth.updateUser({
+        email: nextEmail,
+      });
+
+      if (updateError) throw updateError;
+
+      setMessage(
+        "Email change requested. Please check your new email address and follow the confirmation link. Your account email will change after confirmation."
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to request an email change."
+      );
+    } finally {
+      setEmailSaving(false);
+    }
+  }
 
   async function changeInstitution(institutionId: string) {
     setSelectedInstitutionId(institutionId);
@@ -543,7 +643,6 @@ export default function SettingsPage() {
       }
 
       setAssetUrls(nextUrls);
-
       setAssetFiles(EMPTY_FILES);
 
       setAssetPreviews((previous) => {
@@ -682,26 +781,17 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {/* Account information */}
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h2 className="mb-4 text-lg font-semibold text-gray-800">
+          <h2 className="mb-2 text-lg font-semibold text-gray-800">
             Account Information
           </h2>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <p className="text-sm text-gray-500">Full Name</p>
-              <p className="font-medium text-gray-800">
-                {profile?.full_name || "Not provided"}
-              </p>
-            </div>
+          <p className="mb-5 text-sm text-gray-500">
+            Update your personal account details.
+          </p>
 
-            <div>
-              <p className="text-sm text-gray-500">Email Address</p>
-              <p className="font-medium text-gray-800">
-                {profile?.email || "Not provided"}
-              </p>
-            </div>
-
+          <div className="mb-5 grid gap-4 sm:grid-cols-2">
             <div>
               <p className="text-sm text-gray-500">Account Role</p>
               <p className="font-medium capitalize text-gray-800">
@@ -717,6 +807,74 @@ export default function SettingsPage() {
                   : "Platform account"}
               </p>
             </div>
+          </div>
+
+          <div className="space-y-5">
+            <form onSubmit={handleNameChange} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Full Name
+                </label>
+
+                <input
+                  type="text"
+                  value={profileName}
+                  onChange={(event) =>
+                    setProfileName(event.target.value)
+                  }
+                  minLength={2}
+                  maxLength={100}
+                  required
+                  autoComplete="name"
+                  className="w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-amber-500"
+                  placeholder="Enter your full name"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={nameSaving}
+                className="rounded-lg bg-slate-800 px-5 py-3 font-medium text-white hover:bg-slate-900 disabled:opacity-60"
+              >
+                {nameSaving ? "Saving..." : "Save Full Name"}
+              </button>
+            </form>
+
+            <div className="border-t border-gray-100" />
+
+            <form onSubmit={handleEmailChange} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">
+                  Email Address
+                </label>
+
+                <input
+                  type="email"
+                  value={profileEmail}
+                  onChange={(event) =>
+                    setProfileEmail(event.target.value)
+                  }
+                  required
+                  autoComplete="email"
+                  className="w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-amber-500"
+                  placeholder="Enter your email address"
+                />
+              </div>
+
+              <p className="text-xs leading-5 text-gray-500">
+                Changing your email requires confirmation. Check
+                your new email inbox and follow the confirmation
+                instructions before the account email changes.
+              </p>
+
+              <button
+                type="submit"
+                disabled={emailSaving}
+                className="rounded-lg bg-slate-800 px-5 py-3 font-medium text-white hover:bg-slate-900 disabled:opacity-60"
+              >
+                {emailSaving ? "Requesting change..." : "Change Email Address"}
+              </button>
+            </form>
           </div>
         </section>
 
@@ -903,7 +1061,7 @@ export default function SettingsPage() {
                         removeAssets.signature
                       )
                     }
-                    className="rounded-lg bg-green-800 px-5 py-3 font-medium text-white hover:bg-green-900 disabled:opacity-50"
+                    className="rounded-lg bg-slate-800 px-5 py-3 font-medium text-white hover:bg-slate-900 disabled:opacity-50"
                   >
                     {assetsSaving
                       ? "Saving institution settings..."
@@ -923,10 +1081,15 @@ export default function SettingsPage() {
             )}
         </section>
 
+        {/* Password */}
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h2 className="mb-4 text-lg font-semibold text-gray-800">
+          <h2 className="mb-2 text-lg font-semibold text-gray-800">
             Change Password
           </h2>
+
+          <p className="mb-5 text-sm text-gray-500">
+            Verify your current password before choosing a new one.
+          </p>
 
           <form
             onSubmit={handlePasswordChange}
@@ -939,11 +1102,12 @@ export default function SettingsPage() {
               <input
                 type="password"
                 value={currentPassword}
-                onChange={(e) =>
-                  setCurrentPassword(e.target.value)
+                onChange={(event) =>
+                  setCurrentPassword(event.target.value)
                 }
-                className="w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-green-700"
+                required
                 autoComplete="current-password"
+                className="w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-amber-500"
               />
             </div>
 
@@ -954,11 +1118,13 @@ export default function SettingsPage() {
               <input
                 type="password"
                 value={newPassword}
-                onChange={(e) =>
-                  setNewPassword(e.target.value)
+                onChange={(event) =>
+                  setNewPassword(event.target.value)
                 }
-                className="w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-green-700"
+                required
+                minLength={6}
                 autoComplete="new-password"
+                className="w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-amber-500"
               />
             </div>
 
@@ -969,24 +1135,27 @@ export default function SettingsPage() {
               <input
                 type="password"
                 value={confirmPassword}
-                onChange={(e) =>
-                  setConfirmPassword(e.target.value)
+                onChange={(event) =>
+                  setConfirmPassword(event.target.value)
                 }
-                className="w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-green-700"
+                required
+                minLength={6}
                 autoComplete="new-password"
+                className="w-full rounded-lg border border-gray-300 p-3 outline-none focus:border-amber-500"
               />
             </div>
 
             <button
               type="submit"
               disabled={saving}
-              className="rounded-lg bg-green-800 px-5 py-3 font-medium text-white hover:bg-green-900 disabled:opacity-60"
+              className="rounded-lg bg-slate-800 px-5 py-3 font-medium text-white hover:bg-slate-900 disabled:opacity-60"
             >
               {saving ? "Updating..." : "Update Password"}
             </button>
           </form>
         </section>
 
+        {/* Platform configuration */}
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <h2 className="mb-4 text-lg font-semibold text-gray-800">
             Platform Configuration
