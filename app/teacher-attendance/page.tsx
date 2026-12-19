@@ -55,11 +55,14 @@ export default function TeacherAttendancePage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
 
+  // Verify teacher and load assigned classes.
   useEffect(() => {
     let active = true;
 
     async function initialize() {
-      if (!supabase) {
+      const client = supabase;
+
+      if (!client) {
         setNotice("Supabase is not configured.");
         return;
       }
@@ -67,16 +70,16 @@ export default function TeacherAttendancePage() {
       const {
         data: { user },
         error: authError,
-      } = await supabase.auth.getUser();
+      } = await client.auth.getUser();
 
       if (authError || !user) {
-        await supabase.auth.signOut();
+        await client.auth.signOut();
 
         if (active) router.replace("/login");
         return;
       }
 
-      const { data: profile, error: profileError } = await supabase
+      const { data: profile, error: profileError } = await client
         .from("profiles")
         .select("role")
         .eq("id", user.id)
@@ -91,7 +94,7 @@ export default function TeacherAttendancePage() {
         return;
       }
 
-      const { data: teacher, error: teacherError } = await supabase
+      const { data: teacher, error: teacherError } = await client
         .from("teachers")
         .select("id, full_name")
         .eq("profile_id", user.id)
@@ -111,7 +114,7 @@ export default function TeacherAttendancePage() {
       setTeacherId(teacher.id);
       setTeacherName(teacher.full_name || "Teacher");
 
-      const { data: timetable, error: timetableError } = await supabase
+      const { data: timetable, error: timetableError } = await client
         .from("timetable")
         .select("class_id")
         .eq("teacher_id", teacher.id);
@@ -136,7 +139,7 @@ export default function TeacherAttendancePage() {
         return;
       }
 
-      const { data: classData, error: classError } = await supabase
+      const { data: classData, error: classError } = await client
         .from("classes")
         .select("id, name, section")
         .in("id", classIds)
@@ -161,11 +164,14 @@ export default function TeacherAttendancePage() {
     };
   }, [router]);
 
+  // Load students and existing attendance.
   useEffect(() => {
     let active = true;
 
     async function loadAttendance() {
-      if (!supabase || !authorized || !classId || !date) {
+      const client = supabase;
+
+      if (!client || !authorized || !classId || !date) {
         setStudents([]);
         setStatuses({});
         setRecords({});
@@ -175,7 +181,7 @@ export default function TeacherAttendancePage() {
       setLoading(true);
       setNotice("");
 
-      const { data: studentData, error: studentError } = await supabase
+      const { data: studentData, error: studentError } = await client
         .from("students")
         .select("id, full_name, admission_no")
         .eq("class_id", classId)
@@ -201,7 +207,7 @@ export default function TeacherAttendancePage() {
 
       if (studentList.length > 0) {
         const { data: attendanceData, error: attendanceError } =
-          await supabase
+          await client
             .from("attendance")
             .select("id, student_id, status")
             .eq("attendance_date", date)
@@ -226,6 +232,8 @@ export default function TeacherAttendancePage() {
         });
       }
 
+      if (!active) return;
+
       setStatuses(initialStatuses);
       setRecords(initialRecords);
       setLoading(false);
@@ -248,8 +256,11 @@ export default function TeacherAttendancePage() {
     }));
   }
 
+  // Save attendance with a fresh teacher authorization check.
   async function saveAttendance() {
-    if (!supabase || !teacherId || !classId) {
+    const client = supabase;
+
+    if (!client || !teacherId || !classId) {
       setNotice("Please select a class first.");
       return;
     }
@@ -262,88 +273,131 @@ export default function TeacherAttendancePage() {
     setSaving(true);
     setNotice("");
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    try {
+      const {
+        data: { user },
+        error: authError,
+      } = await client.auth.getUser();
 
-    if (authError || !user) {
-      setSaving(false);
-      router.replace("/login");
-      return;
-    }
+      if (authError || !user) {
+        setSaving(false);
+        router.replace("/login");
+        return;
+      }
 
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .maybeSingle();
+      const { data: profile, error: profileError } = await client
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
 
-    if (
-      user.id === "" ||
-      user.id === null ||
-      profile?.role !== "teacher"
-    ) {
-      setSaving(false);
-      setNotice("You are not authorized to save attendance.");
-      return;
-    }
+      if (
+        profileError ||
+        !profile ||
+        profile.role !== "teacher"
+      ) {
+        setNotice("You are not authorized to save attendance.");
+        setSaving(false);
+        return;
+      }
 
-    const results = await Promise.all(
-      students.map((student) => {
-        const attendanceData = {
-          student_id: student.id,
-          attendance_date: date,
-          status: statuses[student.id] || "present",
-        };
+      const { data: currentTeacher, error: currentTeacherError } =
+        await client
+          .from("teachers")
+          .select("id")
+          .eq("profile_id", user.id)
+          .maybeSingle();
 
-        const recordId = records[student.id];
+      if (
+        currentTeacherError ||
+        !currentTeacher ||
+        currentTeacher.id !== teacherId
+      ) {
+        setNotice("Your teacher authorization could not be verified.");
+        setSaving(false);
+        return;
+      }
 
-        return recordId
-          ? supabase
-              .from("attendance")
-              .update(attendanceData)
-              .eq("id", recordId)
-          : supabase
-              .from("attendance")
-              .insert(attendanceData);
-      })
-    );
+      // Confirm that the selected class is still assigned to this teacher.
+      const { data: assignment, error: assignmentError } = await client
+        .from("timetable")
+        .select("id")
+        .eq("teacher_id", currentTeacher.id)
+        .eq("class_id", classId)
+        .limit(1);
 
-    const failed = results.find((result) => result.error);
+      if (
+        assignmentError ||
+        !assignment ||
+        assignment.length === 0
+      ) {
+        setNotice("This class is not assigned to your timetable.");
+        setSaving(false);
+        return;
+      }
 
-    if (failed?.error) {
-      setNotice(failed.error.message);
-      setSaving(false);
-      return;
-    }
+      const results = await Promise.all(
+        students.map((student) => {
+          const attendanceData = {
+            student_id: student.id,
+            attendance_date: date,
+            status: statuses[student.id] || "present",
+          };
 
-    const { data, error } = await supabase
-      .from("attendance")
-      .select("id, student_id")
-      .eq("attendance_date", date)
-      .in(
-        "student_id",
-        students.map((student) => student.id)
+          const recordId = records[student.id];
+
+          return recordId
+            ? client
+                .from("attendance")
+                .update(attendanceData)
+                .eq("id", recordId)
+            : client
+                .from("attendance")
+                .insert(attendanceData);
+        })
       );
 
-    if (error) {
+      const failed = results.find((result) => result.error);
+
+      if (failed?.error) {
+        setNotice(failed.error.message);
+        setSaving(false);
+        return;
+      }
+
+      const { data, error } = await client
+        .from("attendance")
+        .select("id, student_id")
+        .eq("attendance_date", date)
+        .in(
+          "student_id",
+          students.map((student) => student.id)
+        );
+
+      if (error) {
+        setNotice(
+          "Attendance saved, but records could not be refreshed: " +
+            error.message
+        );
+      } else {
+        const updatedRecords: Record<string, string> = {};
+
+        (data || []).forEach((record) => {
+          updatedRecords[record.student_id] = record.id;
+        });
+
+        setRecords(updatedRecords);
+        setNotice("Attendance saved successfully!");
+      }
+    } catch (error) {
       setNotice(
-        "Attendance saved, but records could not be refreshed: " +
-          error.message
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while saving attendance."
       );
-    } else {
-      const updatedRecords: Record<string, string> = {};
-
-      (data || []).forEach((record) => {
-        updatedRecords[record.student_id] = record.id;
-      });
-
-      setRecords(updatedRecords);
-      setNotice("Attendance saved successfully!");
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
   }
 
   const presentCount = students.filter(
@@ -399,9 +453,7 @@ export default function TeacherAttendancePage() {
         }}
       >
         <h2>Teacher Attendance</h2>
-        <p>
-          {notice || "Verifying teacher access..."}
-        </p>
+        <p>{notice || "Verifying teacher access..."}</p>
       </main>
     );
   }
@@ -640,8 +692,7 @@ export default function TeacherAttendancePage() {
 
                     <tbody>
                       {students.map((student) => {
-                        const status =
-                          statuses[student.id] || "present";
+                        const status = statuses[student.id] || "present";
 
                         return (
                           <tr
