@@ -13,6 +13,7 @@ import {
   User,
   Loader2,
   Clock,
+  ArrowRight,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
@@ -243,9 +244,30 @@ export default function StudentDashboard() {
         <div style={styles.grid}>
           {modules.map((module) => {
             const Icon = module.icon;
+            const isAvailable = module.label === "My Attendance";
 
             return (
-              <div key={module.label} style={styles.moduleCard}>
+              <button
+                key={module.label}
+                type="button"
+                disabled={!isAvailable}
+                onClick={() => {
+                  if (isAvailable) {
+                    router.push("/student-dashboard/attendance");
+                  }
+                }}
+                style={{
+                  ...styles.moduleCard,
+                  cursor: isAvailable ? "pointer" : "default",
+                  textAlign: "left",
+                  fontFamily: "Arial, sans-serif",
+                  width: "100%",
+                  opacity: 1,
+                  border: isAvailable
+                    ? "1px solid #a9d9c4"
+                    : "1px solid #e7eee9",
+                }}
+              >
                 <div
                   style={{
                     ...styles.moduleIcon,
@@ -256,8 +278,15 @@ export default function StudentDashboard() {
                 </div>
 
                 <h3>{module.label}</h3>
-                <span style={styles.comingSoon}>Coming soon</span>
-              </div>
+
+                {isAvailable ? (
+                  <span style={styles.openModule}>
+                    Open Module <ArrowRight size={14} />
+                  </span>
+                ) : (
+                  <span style={styles.comingSoon}>Coming soon</span>
+                )}
+              </button>
             );
           })}
         </div>
@@ -427,10 +456,10 @@ const styles: Record<string, React.CSSProperties> = {
 
   moduleCard: {
     background: "#fff",
-    border: "1px solid #e7eee9",
     borderRadius: "17px",
     padding: "22px",
     minHeight: "145px",
+    boxShadow: "0 3px 12px rgba(15, 23, 42, 0.03)",
   },
 
   moduleIcon: {
@@ -444,6 +473,15 @@ const styles: Record<string, React.CSSProperties> = {
   comingSoon: {
     color: "#82958d",
     fontSize: "12px",
+  },
+
+  openModule: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "6px",
+    color: "#168052",
+    fontSize: "12px",
+    fontWeight: 700,
   },
 
   button: {
