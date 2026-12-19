@@ -1,36 +1,52 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-
-const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-  auth: {
-    persistSession: false,
-    autoRefreshToken: false,
-  },
-});
-
-const authClient = createClient(supabaseUrl, anonKey, {
-  auth: {
-    persistSession: false,
-    autoRefreshToken: false,
-  },
-});
-
 export async function POST(request: NextRequest) {
   try {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
     if (!supabaseUrl || !anonKey || !serviceRoleKey) {
       return NextResponse.json(
-        { error: "Login service is not configured." },
+        { error: "Login service is not configured. Check the Vercel environment variables." },
         { status: 500 }
       );
     }
 
-    const body = await request.json();
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
+    const authClient = createClient(supabaseUrl, anonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
+    const bodyText = await request.text();
+
+    let body: {
+      username?: string;
+      password?: string;
+      role?: string;
+    };
+
+    try {
+      body = JSON.parse(bodyText);
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid login request. Please try again." },
+        { status: 400 }
+      );
+    }
 
     const username =
       typeof body.username === "string"
@@ -63,7 +79,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Find the account linked to this username.
     const { data: account, error: accountError } = await adminClient
       .from("user_login_accounts")
       .select("user_id, username, role")
@@ -78,10 +93,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Teacher and student accounts use an internal login email.
-    const internalEmail = `${account.username.toLowerCase()}@zamora-login.example.com`;
+    const internalEmail =
+      `${account.username.toLowerCase()}@zamora-login.example.com`;
 
-    // Authenticate using Supabase Auth.
     const { data, error } = await authClient.auth.signInWithPassword({
       email: internalEmail,
       password,
@@ -94,7 +108,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Ensure the authenticated account matches the linked account.
     if (data.user.id !== account.user_id) {
       await authClient.auth.signOut();
 
@@ -111,7 +124,9 @@ export async function POST(request: NextRequest) {
         refresh_token: data.session.refresh_token,
       },
     });
-  } catch {
+  } catch (error) {
+    console.error("Username login error:", error);
+
     return NextResponse.json(
       { error: "Unable to process login. Please try again." },
       { status: 500 }
