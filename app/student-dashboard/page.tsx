@@ -25,6 +25,7 @@ import {
 import { supabase } from "../../lib/supabase";
 
 type StudentData = {
+  id: string;
   full_name: string;
   admission_no: string;
   class_id: string | null;
@@ -266,7 +267,7 @@ export default function StudentDashboard() {
 
       const { data: studentData, error: studentError } = await supabase
         .from("students")
-        .select("full_name, admission_no, class_id")
+        .select("id, full_name, admission_no, class_id")
         .eq("profile_id", user.id)
         .maybeSingle();
 
@@ -305,14 +306,12 @@ export default function StudentDashboard() {
       const today = new Date().toISOString().slice(0, 10);
       const currentDay = todayName().toLowerCase();
 
-      // Load student attendance.
       const attendanceQuery = supabase
         .from("attendance")
         .select("status, attendance_date")
-        .eq("student_id", studentData.id)
+        .eq("student_id", currentStudent.id)
         .order("attendance_date", { ascending: false });
 
-      // Load class homework.
       const homeworkQuery = currentStudent.class_id
         ? supabase
             .from("homework")
@@ -321,13 +320,11 @@ export default function StudentDashboard() {
             .order("due_date", { ascending: true })
         : Promise.resolve({ data: [], error: null });
 
-      // Load the student's own submissions.
       const submissionsQuery = supabase
         .from("homework_submissions")
         .select("homework_id, status")
-        .eq("student_id", studentData.id);
+        .eq("student_id", currentStudent.id);
 
-      // Load upcoming examinations.
       const examsQuery = currentStudent.class_id
         ? supabase
             .from("examinations")
@@ -342,15 +339,13 @@ export default function StudentDashboard() {
             .gte("exam_date", today)
             .order("exam_date", { ascending: true });
 
-      // Load examination results.
       const resultsQuery = supabase
         .from("exam_results")
         .select("id, subject, total_marks, obtained_marks, created_at")
-        .eq("student_id", studentData.id)
+        .eq("student_id", currentStudent.id)
         .order("created_at", { ascending: false })
         .limit(5);
 
-      // Load published announcements.
       const announcementsQuery = supabase
         .from("announcements")
         .select("id, title, body, created_at")
@@ -359,7 +354,6 @@ export default function StudentDashboard() {
         .order("created_at", { ascending: false })
         .limit(5);
 
-      // Load the class timetable.
       const timetableQuery = currentStudent.class_id
         ? supabase
             .from("timetable")
@@ -368,11 +362,10 @@ export default function StudentDashboard() {
             .order("start_time", { ascending: true })
         : Promise.resolve({ data: [], error: null });
 
-      // Load fee records if student fee access is enabled.
       const feesQuery = supabase
         .from("fee_records")
         .select("id, amount, status, due_date, fee_month, receipt_no")
-        .eq("student_id", studentData.id)
+        .eq("student_id", currentStudent.id)
         .order("due_date", { ascending: false })
         .limit(20);
 
@@ -424,7 +417,6 @@ export default function StudentDashboard() {
         console.error("Timetable loading error:", timetableResult.error);
       }
 
-      // Attendance summary.
       const attendanceRows = attendanceResult.data || [];
 
       const attendanceStats = {
@@ -444,7 +436,6 @@ export default function StudentDashboard() {
         else if (status === "leave") attendanceStats.leave++;
       });
 
-      // Homework summary.
       const homeworkRows = (homeworkResult.data || []) as HomeworkItem[];
       const submissionRows = submissionsResult.data || [];
 
@@ -469,19 +460,12 @@ export default function StudentDashboard() {
       });
 
       setHomework(pendingHomework.slice(0, 5));
-
-      // Upcoming examinations.
       setUpcomingExams((examsResult.data || []) as ExamItem[]);
-
-      // Latest results.
       setLatestResults((resultsResult.data || []) as ResultItem[]);
-
-      // Announcements.
       setAnnouncements(
         (announcementsResult.data || []) as AnnouncementItem[]
       );
 
-      // Today's timetable.
       const timetableRows = timetableResult.data || [];
 
       const todayLessons = timetableRows
@@ -490,10 +474,7 @@ export default function StudentDashboard() {
             .toLowerCase()
             .trim();
 
-          return (
-            day === currentDay ||
-            day === currentDay.slice(0, 3)
-          );
+          return day === currentDay || day === currentDay.slice(0, 3);
         })
         .sort((a, b) =>
           String(a.start_time).localeCompare(String(b.start_time))
@@ -501,8 +482,6 @@ export default function StudentDashboard() {
 
       setTodayTimetable(todayLessons as TimetableItem[]);
 
-      // Fee records. This section is optional if student fee access
-      // has not yet been enabled in Supabase.
       if (feesResult.error) {
         console.warn(
           "Student fee records are not available:",
@@ -1885,10 +1864,6 @@ export default function StudentDashboard() {
         footer span {
           color: #99a49e;
           font-size: 11px;
-        }
-
-        .error-screen {
-          font-family: Arial, sans-serif;
         }
 
         @keyframes spin {
