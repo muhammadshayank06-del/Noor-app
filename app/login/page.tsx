@@ -1,3 +1,4 @@
+```tsx
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -12,7 +13,6 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
 
   const [username, setUsername] = useState("");
-  const [personalCode, setPersonalCode] = useState("");
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -49,34 +49,32 @@ export default function LoginPage() {
           return;
         }
       } else {
-        // STUDENT / TEACHER LOGIN: Username + personal code.
-        const { data: loginData, error: loginError } =
-          await supabase.functions.invoke("zamora-login-diagnostic", {
-            body: {
-              username: username.trim().toLowerCase(),
-              code: personalCode,
-              account_type: selectedRole,
-            },
-          });
+        // TEACHER / STUDENT LOGIN: Username + password.
+        const response = await fetch("/api/auth/username-login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            username: username.trim().toLowerCase(),
+            password,
+            role: selectedRole,
+          }),
+        });
 
-        if (loginError) {
-          console.error("Student/teacher login error:", loginError);
+        const loginData = await response.json();
+
+        if (!response.ok || loginData?.success !== true) {
           setError(
-            "Login could not be completed. Check your details and try again."
+            loginData?.error || "Invalid username or password."
           );
           return;
         }
 
-        const session = loginData?.session;
+        const session = loginData.session;
 
-        if (
-          loginData?.success !== true ||
-          !session?.access_token ||
-          !session?.refresh_token
-        ) {
-          setError(
-            loginData?.error || "Invalid username or personal code."
-          );
+        if (!session?.access_token || !session?.refresh_token) {
+          setError("Unable to establish your login session.");
           return;
         }
 
@@ -90,6 +88,7 @@ export default function LoginPage() {
         if (sessionError) {
           console.error("Session setup error:", sessionError);
           await supabase.auth.signOut();
+
           setError(
             "Unable to establish your login session. Please try again."
           );
@@ -166,7 +165,6 @@ export default function LoginPage() {
     setEmail("");
     setPassword("");
     setUsername("");
-    setPersonalCode("");
     setError("");
     setShowPassword(false);
   }
@@ -315,20 +313,16 @@ export default function LoginPage() {
                   </div>
 
                   <div className="form-group">
-                    <label htmlFor="personalCode">
-                      Personal Login Code
-                    </label>
+                    <label htmlFor="password">Password</label>
 
                     <div className="password-wrapper">
                       <input
-                        id="personalCode"
+                        id="password"
                         type={showPassword ? "text" : "password"}
-                        placeholder="Enter your personal code"
-                        value={personalCode}
-                        onChange={(event) =>
-                          setPersonalCode(event.target.value)
-                        }
-                        autoComplete="off"
+                        placeholder="Enter your password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        autoComplete="current-password"
                         required
                       />
 
@@ -368,7 +362,6 @@ export default function LoginPage() {
                 setEmail("");
                 setPassword("");
                 setUsername("");
-                setPersonalCode("");
                 setShowPassword(false);
                 setError("");
               }}
@@ -460,254 +453,4 @@ export default function LoginPage() {
           justify-content: center;
           border-radius: 22px;
           border: 1px solid #f1d18a;
-          background: rgba(255,255,255,0.95);
-          box-shadow: 0 8px 28px rgba(0,0,0,0.25);
-          overflow: hidden;
-          padding: 5px;
-          box-sizing: border-box;
-        }
-
-        .logo-mark img {
-          width: 100%;
-          height: 100%;
-          object-fit: contain;
-          border-radius: inherit;
-        }
-
-        .brand-area h1 {
-          margin: 0;
-          color: #fff;
-          font-size: 34px;
-          font-weight: 800;
-          letter-spacing: 7px;
-        }
-
-        .brand-subtitle {
-          color: #f1d18a;
-          font-size: 10px;
-          letter-spacing: 3px;
-          margin-top: 9px;
-        }
-
-        .gold-line {
-          width: 65px;
-          height: 3px;
-          border-radius: 5px;
-          background: #e5bd6b;
-          margin: 23px auto;
-        }
-
-        .brand-area h2 {
-          color: #fff;
-          font-size: 23px;
-          margin: 0 0 9px;
-        }
-
-        .welcome-text {
-          color: #c4c8e5;
-          font-size: 13px;
-          line-height: 1.6;
-          margin: 0;
-        }
-
-        .role-options {
-          display: flex;
-          flex-direction: column;
-          gap: 13px;
-        }
-
-        .role-button {
-          width: 100%;
-          min-height: 76px;
-          display: flex;
-          align-items: center;
-          gap: 14px;
-          padding: 13px 15px;
-          border: 1px solid rgba(255,255,255,0.19);
-          border-radius: 14px;
-          background: rgba(255,255,255,0.09);
-          color: #fff;
-          text-align: left;
-          cursor: pointer;
-          transition: 0.2s ease;
-          box-sizing: border-box;
-        }
-
-        .role-button:hover {
-          background: rgba(255,255,255,0.17);
-          border-color: #e5bd6b;
-          transform: translateY(-2px);
-        }
-
-        .role-icon {
-          width: 43px;
-          height: 43px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 12px;
-          background: rgba(241,209,138,0.15);
-          color: #f1d18a;
-          font-size: 22px;
-        }
-
-        .role-details {
-          display: flex;
-          flex: 1;
-          flex-direction: column;
-          gap: 5px;
-        }
-
-        .role-details strong {
-          font-size: 14px;
-        }
-
-        .role-details small {
-          color: #c4c8e5;
-          font-size: 11px;
-        }
-
-        .role-arrow {
-          color: #f1d18a;
-          font-size: 21px;
-        }
-
-        .form-group {
-          margin-bottom: 21px;
-        }
-
-        .form-group label {
-          display: block;
-          color: #e4e4f5;
-          font-size: 13px;
-          font-weight: 600;
-          margin-bottom: 9px;
-        }
-
-        .form-group input {
-          width: 100%;
-          height: 51px;
-          padding: 0 15px;
-          border: 1px solid rgba(255,255,255,0.2);
-          border-radius: 11px;
-          background: rgba(255,255,255,0.09);
-          color: #fff;
-          font-size: 14px;
-          outline: none;
-          box-sizing: border-box;
-        }
-
-        .form-group input::placeholder {
-          color: #b6b8d0;
-        }
-
-        .form-group input:focus {
-          border-color: #e9c77e;
-          box-shadow: 0 0 0 3px rgba(233,199,126,0.12);
-        }
-
-        .password-wrapper {
-          position: relative;
-        }
-
-        .password-wrapper input {
-          padding-right: 70px;
-        }
-
-        .show-button {
-          position: absolute;
-          right: 13px;
-          top: 50%;
-          transform: translateY(-50%);
-          border: 0;
-          background: transparent;
-          color: #f1d18a;
-          font-size: 11px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-
-        .error-message {
-          padding: 12px;
-          margin-bottom: 17px;
-          border: 1px solid rgba(255,100,100,0.4);
-          border-radius: 9px;
-          background: rgba(220,40,40,0.15);
-          color: #ffd1d1;
-          font-size: 13px;
-          overflow-wrap: anywhere;
-        }
-
-        .login-button {
-          width: 100%;
-          height: 52px;
-          margin-top: 7px;
-          border: none;
-          border-radius: 11px;
-          background: linear-gradient(100deg, #f1d18a, #c69a42);
-          color: #151438;
-          font-size: 14px;
-          font-weight: 800;
-          letter-spacing: 1px;
-          cursor: pointer;
-          box-shadow: 0 8px 22px rgba(0,0,0,0.2);
-          transition: transform 0.2s, filter 0.2s;
-        }
-
-        .login-button:hover {
-          filter: brightness(1.08);
-          transform: translateY(-2px);
-        }
-
-        .login-button:disabled {
-          opacity: 0.65;
-          cursor: not-allowed;
-          transform: none;
-        }
-
-        .back-button {
-          display: block;
-          margin: 19px auto 0;
-          border: none;
-          background: transparent;
-          color: #f1d18a;
-          font-size: 12px;
-          cursor: pointer;
-        }
-
-        .back-button:disabled {
-          opacity: 0.5;
-          cursor: not-allowed;
-        }
-
-        .secure-text {
-          margin: 25px 0 0;
-          color: #b8bbd4;
-          font-size: 11px;
-          text-align: center;
-        }
-
-        .login-footer {
-          position: relative;
-          z-index: 1;
-          color: rgba(255,255,255,0.55);
-          font-size: 11px;
-          margin-top: 25px;
-          text-align: center;
-        }
-
-        @media (max-width: 480px) {
-          .login-card {
-            padding: 30px 22px;
-          }
-
-          .brand-area h1 {
-            font-size: 29px;
-            letter-spacing: 5px;
-          }
-        }
-      `}</style>
-    </main>
-  );
-}
+          background: rgba(255
