@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import { supabase } from "../../lib/supabase";
 
 type Teacher = {
@@ -24,6 +30,7 @@ type TeacherForm = {
   employee_no: string;
   full_name: string;
   email: string;
+  password: string;
   phone: string;
   gender: string;
   designation: string;
@@ -38,6 +45,7 @@ const EMPTY_FORM: TeacherForm = {
   employee_no: "",
   full_name: "",
   email: "",
+  password: "",
   phone: "",
   gender: "",
   designation: "",
@@ -58,8 +66,11 @@ const nullableText = (value: string): string | null => {
 
 const nullableNumber = (value: string): number | null => {
   const trimmed = value.trim();
+
   if (!trimmed) return null;
+
   const parsed = Number(trimmed);
+
   return Number.isFinite(parsed) ? parsed : null;
 };
 
@@ -67,13 +78,17 @@ export default function TeachersPage() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+  const [editingTeacher, setEditingTeacher] =
+    useState<Teacher | null>(null);
+
   const [form, setForm] = useState<TeacherForm>(EMPTY_FORM);
 
   const fetchTeachers = useCallback(async () => {
@@ -81,6 +96,7 @@ export default function TeachersPage() {
     setError(null);
 
     const client = supabase;
+
     if (!client) {
       setError(SUPABASE_UNAVAILABLE_ERROR);
       setTeachers([]);
@@ -109,12 +125,14 @@ export default function TeachersPage() {
 
   const filteredTeachers = useMemo(() => {
     const query = search.trim().toLowerCase();
+
     return teachers.filter((teacher) => {
       const matchesStatus =
         statusFilter === "all" ||
         (teacher.status ?? "").toLowerCase() === statusFilter;
 
       if (!matchesStatus) return false;
+
       if (!query) return true;
 
       return (
@@ -130,15 +148,18 @@ export default function TeachersPage() {
     setEditingTeacher(null);
     setForm(EMPTY_FORM);
     setError(null);
+    setSuccess(null);
     setModalOpen(true);
   };
 
   const openEditModal = (teacher: Teacher) => {
     setEditingTeacher(teacher);
+
     setForm({
       employee_no: teacher.employee_no ?? "",
       full_name: teacher.full_name ?? "",
       email: teacher.email ?? "",
+      password: "",
       phone: teacher.phone ?? "",
       gender: teacher.gender ?? "",
       designation: teacher.designation ?? "",
@@ -151,7 +172,9 @@ export default function TeachersPage() {
           : "",
       status: teacher.status ?? "active",
     });
+
     setError(null);
+    setSuccess(null);
     setModalOpen(true);
   };
 
@@ -159,23 +182,50 @@ export default function TeachersPage() {
     setModalOpen(false);
     setEditingTeacher(null);
     setForm(EMPTY_FORM);
+    setError(null);
   };
 
   const updateField = <K extends keyof TeacherForm>(
     key: K,
     value: TeacherForm[K]
   ) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    setForm((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (
+    event: FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
+
     setSaving(true);
     setError(null);
+    setSuccess(null);
 
     const client = supabase;
+
     if (!client) {
       setError(SUPABASE_UNAVAILABLE_ERROR);
+      setSaving(false);
+      return;
+    }
+
+    const email = form.email.trim().toLowerCase();
+
+    if (!editingTeacher && !email) {
+      setError(
+        "A teacher email address is required to create a login account."
+      );
+      setSaving(false);
+      return;
+    }
+
+    if (!editingTeacher && form.password.length < 8) {
+      setError(
+        "The teacher password must contain at least 8 characters."
+      );
       setSaving(false);
       return;
     }
@@ -183,7 +233,7 @@ export default function TeachersPage() {
     const payload = {
       employee_no: form.employee_no.trim(),
       full_name: form.full_name.trim(),
-      email: nullableText(form.email),
+      email: nullableText(email),
       phone: nullableText(form.phone),
       gender: nullableText(form.gender),
       designation: nullableText(form.designation),
@@ -194,6 +244,13 @@ export default function TeachersPage() {
       status: nullableText(form.status) ?? "active",
     };
 
+    if (!payload.employee_no || !payload.full_name) {
+      setError("Employee number and full name are required.");
+      setSaving(false);
+      return;
+    }
+
+    // UPDATE EXISTING TEACHER
     if (editingTeacher) {
       const { error: updateError } = await client
         .from("teachers")
@@ -205,30 +262,70 @@ export default function TeachersPage() {
         setSaving(false);
         return;
       }
-    } else {
-      const { error: insertError } = await client
-        .from("teachers")
-        .insert([payload]);
 
-      if (insertError) {
-        setError(insertError.message);
+      setSuccess("Teacher updated successfully.");
+    } else {
+      // CREATE TEACHER AND LOGIN ACCOUNT AUTOMATICALLY
+      try {
+        const response = await fetch("/api/teachers", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            ...payload,
+            password: form.password,
+          }),
+        });
+
+        const result = (await response.json()) as {
+          error?: string;
+          message?: string;
+        };
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              result.message ||
+              "Failed to create teacher."
+          );
+        }
+
+        setSuccess(
+          "Teacher created successfully. Their login account and teacher profile have been created."
+        );
+      } catch (requestError) {
+        setError(
+          requestError instanceof Error
+            ? requestError.message
+            : "An unexpected error occurred while creating the teacher."
+        );
+
         setSaving(false);
         return;
       }
     }
 
     setSaving(false);
-    closeModal();
+    setModalOpen(false);
+    setEditingTeacher(null);
+    setForm(EMPTY_FORM);
+
     await fetchTeachers();
   };
 
   const handleDelete = async (teacher: Teacher) => {
-    const confirmed = window.confirm(`Delete teacher "${teacher.full_name}"?`);
+    const confirmed = window.confirm(
+      `Delete teacher "${teacher.full_name}"?`
+    );
+
     if (!confirmed) return;
 
     setError(null);
+    setSuccess(null);
 
     const client = supabase;
+
     if (!client) {
       setError(SUPABASE_UNAVAILABLE_ERROR);
       return;
@@ -244,18 +341,27 @@ export default function TeachersPage() {
       return;
     }
 
+    setSuccess("Teacher record deleted.");
+
     await fetchTeachers();
   };
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-6">
+    <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+
+      {/* PAGE HEADER */}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Teachers</h1>
+          <h1 className="text-2xl font-semibold">
+            Teachers
+          </h1>
+
           <p className="text-sm text-gray-500">
             Manage teacher records, designations, and status.
           </p>
         </div>
+
         <button
           type="button"
           onClick={openCreateModal}
@@ -265,11 +371,29 @@ export default function TeachersPage() {
         </button>
       </div>
 
+      {/* ERROR MESSAGE */}
+
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div
+          role="alert"
+          className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
           {error}
         </div>
       )}
+
+      {/* SUCCESS MESSAGE */}
+
+      {success && (
+        <div
+          role="status"
+          className="rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700"
+        >
+          {success}
+        </div>
+      )}
+
+      {/* SEARCH AND FILTER */}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <input
@@ -279,6 +403,7 @@ export default function TeachersPage() {
           placeholder="Search by name, employee no, email, or designation"
           className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none sm:max-w-md"
         />
+
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -289,6 +414,8 @@ export default function TeachersPage() {
           <option value="inactive">Inactive</option>
         </select>
       </div>
+
+      {/* TEACHERS TABLE */}
 
       <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
         <table className="min-w-full divide-y divide-gray-200 text-sm">
@@ -304,33 +431,63 @@ export default function TeachersPage() {
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
+
           <tbody className="divide-y divide-gray-100">
             {loading ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
+                <td
+                  colSpan={8}
+                  className="px-4 py-8 text-center text-gray-500"
+                >
                   Loading teachers...
                 </td>
               </tr>
             ) : filteredTeachers.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
+                <td
+                  colSpan={8}
+                  className="px-4 py-8 text-center text-gray-500"
+                >
                   No teachers found.
                 </td>
               </tr>
             ) : (
               filteredTeachers.map((teacher) => (
-                <tr key={teacher.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-3 font-medium">{teacher.employee_no}</td>
-                  <td className="px-4 py-3">{teacher.full_name}</td>
-                  <td className="px-4 py-3">{teacher.designation ?? "—"}</td>
-                  <td className="px-4 py-3">{teacher.phone ?? "—"}</td>
-                  <td className="px-4 py-3">{teacher.email ?? "—"}</td>
+                <tr
+                  key={teacher.id}
+                  className="hover:bg-gray-50"
+                >
+                  <td className="px-4 py-3 font-medium">
+                    {teacher.employee_no}
+                  </td>
+
                   <td className="px-4 py-3">
-                    {teacher.salary !== null && teacher.salary !== undefined
+                    {teacher.full_name}
+                  </td>
+
+                  <td className="px-4 py-3">
+                    {teacher.designation ?? "—"}
+                  </td>
+
+                  <td className="px-4 py-3">
+                    {teacher.phone ?? "—"}
+                  </td>
+
+                  <td className="px-4 py-3">
+                    {teacher.email ?? "—"}
+                  </td>
+
+                  <td className="px-4 py-3">
+                    {teacher.salary !== null &&
+                    teacher.salary !== undefined
                       ? teacher.salary.toLocaleString()
                       : "—"}
                   </td>
-                  <td className="px-4 py-3 capitalize">{teacher.status ?? "—"}</td>
+
+                  <td className="px-4 py-3 capitalize">
+                    {teacher.status ?? "—"}
+                  </td>
+
                   <td className="px-4 py-3 space-x-2 whitespace-nowrap text-right">
                     <button
                       type="button"
@@ -339,6 +496,7 @@ export default function TeachersPage() {
                     >
                       Edit
                     </button>
+
                     <button
                       type="button"
                       onClick={() => void handleDelete(teacher)}
@@ -354,13 +512,19 @@ export default function TeachersPage() {
         </table>
       </div>
 
+      {/* ADD / EDIT TEACHER MODAL */}
+
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-2xl rounded-lg bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+          <div className="my-4 w-full max-w-2xl rounded-lg bg-white p-5 shadow-xl sm:p-6">
+
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-lg font-semibold">
-                {editingTeacher ? "Edit Teacher" : "Add Teacher"}
+                {editingTeacher
+                  ? "Edit Teacher"
+                  : "Add Teacher"}
               </h2>
+
               <button
                 type="button"
                 onClick={closeModal}
@@ -370,57 +534,130 @@ export default function TeachersPage() {
               </button>
             </div>
 
+            {!editingTeacher && (
+              <p className="mb-4 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800">
+                A login account will be created automatically
+                for this teacher. Provide an email address and
+                a password of at least 8 characters.
+              </p>
+            )}
+
             <form
               onSubmit={handleSubmit}
               className="grid grid-cols-1 gap-4 sm:grid-cols-2"
             >
+
+              {/* EMPLOYEE NUMBER */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Employee No *</span>
+                <span className="mb-1 block font-medium">
+                  Employee No *
+                </span>
+
                 <input
                   required
                   type="text"
                   value={form.employee_no}
-                  onChange={(e) => updateField("employee_no", e.target.value)}
+                  onChange={(e) =>
+                    updateField("employee_no", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
+              {/* FULL NAME */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Full Name *</span>
+                <span className="mb-1 block font-medium">
+                  Full Name *
+                </span>
+
                 <input
                   required
                   type="text"
                   value={form.full_name}
-                  onChange={(e) => updateField("full_name", e.target.value)}
+                  onChange={(e) =>
+                    updateField("full_name", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
+              {/* EMAIL */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Email</span>
+                <span className="mb-1 block font-medium">
+                  Email *
+                </span>
+
                 <input
+                  required={!editingTeacher}
                   type="email"
                   value={form.email}
-                  onChange={(e) => updateField("email", e.target.value)}
+                  onChange={(e) =>
+                    updateField("email", e.target.value)
+                  }
+                  autoComplete="email"
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
+              {/* PASSWORD - ONLY WHEN CREATING */}
+
+              {!editingTeacher && (
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">
+                    Login Password *
+                  </span>
+
+                  <input
+                    required
+                    type="password"
+                    minLength={8}
+                    value={form.password}
+                    onChange={(e) =>
+                      updateField("password", e.target.value)
+                    }
+                    autoComplete="new-password"
+                    className="w-full rounded-md border border-gray-300 px-3 py-2"
+                  />
+
+                  <span className="mt-1 block text-xs text-gray-500">
+                    At least 8 characters. Share it securely
+                    with the teacher.
+                  </span>
+                </label>
+              )}
+
+              {/* PHONE */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Phone</span>
+                <span className="mb-1 block font-medium">
+                  Phone
+                </span>
+
                 <input
                   type="text"
                   value={form.phone}
-                  onChange={(e) => updateField("phone", e.target.value)}
+                  onChange={(e) =>
+                    updateField("phone", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
+              {/* GENDER */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Gender</span>
+                <span className="mb-1 block font-medium">
+                  Gender
+                </span>
+
                 <select
                   value={form.gender}
-                  onChange={(e) => updateField("gender", e.target.value)}
+                  onChange={(e) =>
+                    updateField("gender", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 >
                   <option value="">Select gender</option>
@@ -430,52 +667,87 @@ export default function TeachersPage() {
                 </select>
               </label>
 
+              {/* DESIGNATION */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Designation</span>
+                <span className="mb-1 block font-medium">
+                  Designation
+                </span>
+
                 <input
                   type="text"
                   value={form.designation}
-                  onChange={(e) => updateField("designation", e.target.value)}
+                  onChange={(e) =>
+                    updateField("designation", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
+              {/* QUALIFICATION */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Qualification</span>
+                <span className="mb-1 block font-medium">
+                  Qualification
+                </span>
+
                 <input
                   type="text"
                   value={form.qualification}
-                  onChange={(e) => updateField("qualification", e.target.value)}
+                  onChange={(e) =>
+                    updateField("qualification", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
+              {/* JOINING DATE */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Joining Date</span>
+                <span className="mb-1 block font-medium">
+                  Joining Date
+                </span>
+
                 <input
                   type="date"
                   value={form.joining_date}
-                  onChange={(e) => updateField("joining_date", e.target.value)}
+                  onChange={(e) =>
+                    updateField("joining_date", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
+              {/* SALARY */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Salary</span>
+                <span className="mb-1 block font-medium">
+                  Salary
+                </span>
+
                 <input
                   type="number"
                   step="any"
                   value={form.salary}
-                  onChange={(e) => updateField("salary", e.target.value)}
+                  onChange={(e) =>
+                    updateField("salary", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
+              {/* STATUS */}
+
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Status</span>
+                <span className="mb-1 block font-medium">
+                  Status
+                </span>
+
                 <select
                   value={form.status}
-                  onChange={(e) => updateField("status", e.target.value)}
+                  onChange={(e) =>
+                    updateField("status", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 >
                   <option value="active">Active</option>
@@ -483,15 +755,24 @@ export default function TeachersPage() {
                 </select>
               </label>
 
+              {/* ADDRESS */}
+
               <label className="block text-sm sm:col-span-2">
-                <span className="mb-1 block font-medium">Address</span>
+                <span className="mb-1 block font-medium">
+                  Address
+                </span>
+
                 <textarea
                   rows={2}
                   value={form.address}
-                  onChange={(e) => updateField("address", e.target.value)}
+                  onChange={(e) =>
+                    updateField("address", e.target.value)
+                  }
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
+
+              {/* FORM BUTTONS */}
 
               <div className="flex justify-end gap-2 pt-2 sm:col-span-2">
                 <button
@@ -501,6 +782,7 @@ export default function TeachersPage() {
                 >
                   Cancel
                 </button>
+
                 <button
                   type="submit"
                   disabled={saving}
@@ -510,9 +792,10 @@ export default function TeachersPage() {
                     ? "Saving..."
                     : editingTeacher
                       ? "Update Teacher"
-                      : "Create Teacher"}
+                      : "Create Teacher & Login"}
                 </button>
               </div>
+
             </form>
           </div>
         </div>
