@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -44,9 +43,11 @@ export default function TeachersPage() {
 
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [form, setForm] = useState(emptyForm);
+  const [loginPassword, setLoginPassword] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
 
   async function verifyAdmin() {
@@ -138,11 +139,13 @@ export default function TeachersPage() {
 
   function resetForm() {
     setForm(emptyForm);
+    setLoginPassword("");
     setEditingId(null);
   }
 
   function editTeacher(teacher: Teacher) {
     setEditingId(teacher.id);
+    setLoginPassword("");
 
     setForm({
       employee_no: teacher.employee_no || "",
@@ -169,6 +172,8 @@ export default function TeachersPage() {
       return;
     }
 
+    if (saving) return;
+
     const authorized = await verifyAdmin();
     if (!authorized) return;
 
@@ -178,7 +183,7 @@ export default function TeachersPage() {
       designation: form.designation || null,
       gender: form.gender || null,
       phone: form.phone || null,
-      email: form.email || null,
+      email: form.email.trim() || null,
       address: form.address || null,
       qualification: form.qualification || null,
       joining_date: form.joining_date || null,
@@ -194,26 +199,78 @@ export default function TeachersPage() {
       return;
     }
 
-    const result = editingId
-      ? await supabase
-          .from("teachers")
-          .update(teacherData)
-          .eq("id", editingId)
-      : await supabase.from("teachers").insert(teacherData);
+    if (!editingId) {
+      if (!teacherData.full_name) {
+        setNotice("Please enter the teacher's full name.");
+        return;
+      }
 
-    if (result.error) {
-      setNotice(result.error.message);
-      return;
+      if (!teacherData.email) {
+        setNotice("Email is required to create a teacher login.");
+        return;
+      }
+
+      if (!loginPassword) {
+        setNotice("Please enter a login password for the teacher.");
+        return;
+      }
+
+      if (loginPassword.length < 8) {
+        setNotice("The login password must contain at least 8 characters.");
+        return;
+      }
     }
 
-    setNotice(
-      editingId
-        ? "Teacher updated successfully."
-        : "Teacher added successfully."
-    );
+    setSaving(true);
+    setNotice("");
 
-    resetForm();
-    await loadTeachers();
+    try {
+      if (editingId) {
+        // Update an existing teacher without creating another login.
+        const { error } = await supabase
+          .from("teachers")
+          .update(teacherData)
+          .eq("id", editingId);
+
+        if (error) {
+          setNotice(error.message);
+          return;
+        }
+
+        setNotice("Teacher updated successfully.");
+      } else {
+        // Create the Auth login, profile and teacher record through the API.
+        const response = await fetch("/api/teachers", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            ...teacherData,
+            password: loginPassword,
+          }),
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          setNotice(result.error || "Could not create the teacher account.");
+          return;
+        }
+
+        setNotice(
+          "Teacher and login account created successfully. The teacher can now log in using their email and password."
+        );
+      }
+
+      resetForm();
+      await loadTeachers();
+    } catch (error) {
+      console.error("Teacher save error:", error);
+      setNotice("An unexpected error occurred. Please try again.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function deleteTeacher(id: string) {
@@ -316,6 +373,22 @@ export default function TeachersPage() {
           {editingId ? "Edit Teacher" : "Add New Teacher"}
         </h2>
 
+        {!editingId && (
+          <div
+            style={{
+              background: "#eff6ff",
+              color: "#1e40af",
+              padding: "12px",
+              borderRadius: "8px",
+              marginBottom: "18px",
+              fontSize: "13px",
+            }}
+          >
+            A login account will automatically be created for this teacher.
+            Their email and password will be used to sign in to ZAMORA.
+          </div>
+        )}
+
         <form onSubmit={saveTeacher}>
           <div
             style={{
@@ -325,9 +398,10 @@ export default function TeachersPage() {
             }}
           >
             <label>
-              <span style={labelStyle}>Teacher Full Name</span>
+              <span style={labelStyle}>Teacher Full Name *</span>
               <input
                 style={inputStyle}
+                required
                 value={form.full_name}
                 onChange={(e) => updateField("full_name", e.target.value)}
               />
@@ -377,14 +451,33 @@ export default function TeachersPage() {
             </label>
 
             <label>
-              <span style={labelStyle}>Email</span>
+              <span style={labelStyle}>
+                Email {editingId ? "" : "*"}
+              </span>
               <input
                 style={inputStyle}
                 type="email"
+                required={!editingId}
                 value={form.email}
                 onChange={(e) => updateField("email", e.target.value)}
               />
             </label>
+
+            {!editingId && (
+              <label>
+                <span style={labelStyle}>Login Password *</span>
+                <input
+                  style={inputStyle}
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                />
+              </label>
+            )}
 
             <label>
               <span style={labelStyle}>Qualification</span>
@@ -443,150 +536,12 @@ export default function TeachersPage() {
           <div style={{ display: "flex", gap: "10px", marginTop: "20px" }}>
             <button
               type="submit"
+              disabled={saving}
               style={{
                 padding: "11px 20px",
-                background: "#1d4ed8",
+                background: saving ? "#94a3b8" : "#1d4ed8",
                 color: "white",
                 border: 0,
                 borderRadius: "7px",
                 fontWeight: 600,
-              }}
-            >
-              {editingId ? "Update Teacher" : "Save Teacher"}
-            </button>
-
-            {editingId && (
-              <button
-                type="button"
-                onClick={resetForm}
-                style={{
-                  padding: "11px 20px",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "7px",
-                  background: "white",
-                }}
-              >
-                Cancel
-              </button>
-            )}
-          </div>
-        </form>
-      </section>
-
-      <section
-        style={{
-          background: "white",
-          padding: "20px",
-          borderRadius: "12px",
-          border: "1px solid #e5e7eb",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            gap: "12px",
-            flexWrap: "wrap",
-            marginBottom: "18px",
-          }}
-        >
-          <h2 style={{ fontSize: "20px", fontWeight: 700 }}>
-            Teacher Records ({filteredTeachers.length})
-          </h2>
-
-          <input
-            style={{ ...inputStyle, maxWidth: "280px" }}
-            placeholder="Search teachers..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        {loading ? (
-          <p>Loading teachers...</p>
-        ) : filteredTeachers.length === 0 ? (
-          <p style={{ color: "#64748b" }}>No teacher records found.</p>
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table
-              style={{
-                width: "100%",
-                borderCollapse: "collapse",
-                minWidth: "850px",
-                textAlign: "left",
-              }}
-            >
-              <thead>
-                <tr style={{ background: "#f1f5f9" }}>
-                  {[
-                    "Name",
-                    "Employee No.",
-                    "Designation",
-                    "Qualification",
-                    "Phone",
-                    "Salary",
-                    "Status",
-                    "Actions",
-                  ].map((heading) => (
-                    <th
-                      key={heading}
-                      style={{ padding: "12px", fontSize: "13px" }}
-                    >
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-
-              <tbody>
-                {filteredTeachers.map((teacher) => (
-                  <tr
-                    key={teacher.id}
-                    style={{ borderTop: "1px solid #e5e7eb" }}
-                  >
-                    <td style={{ padding: "12px" }}>
-                      {teacher.full_name || "—"}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {teacher.employee_no}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {teacher.designation || "—"}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {teacher.qualification || "—"}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {teacher.phone || "—"}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {teacher.salary ?? "—"}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {teacher.status || "active"}
-                    </td>
-                    <td style={{ padding: "12px", whiteSpace: "nowrap" }}>
-                      <button
-                        onClick={() => editTeacher(teacher)}
-                        style={{ marginRight: "8px" }}
-                      >
-                        Edit
-                      </button>
-
-                      <button
-                        onClick={() => deleteTeacher(teacher.id)}
-                        style={{ color: "#dc2626" }}
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </main>
-  );
-}
+               
