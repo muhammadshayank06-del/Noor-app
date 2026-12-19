@@ -226,7 +226,6 @@ export default function TeachersPage() {
 
     try {
       if (editingId) {
-        // Update an existing teacher without creating another login.
         const { error } = await supabase
           .from("teachers")
           .update(teacherData)
@@ -239,7 +238,6 @@ export default function TeachersPage() {
 
         setNotice("Teacher updated successfully.");
       } else {
-        // Create the Auth login, profile and teacher record through the API.
         const response = await fetch("/api/teachers", {
           method: "POST",
           headers: {
@@ -544,4 +542,68 @@ export default function TeachersPage() {
                 border: 0,
                 borderRadius: "7px",
                 fontWeight: 600,
-               
+                cursor: saving ? "not-allowed" : "pointer",
+              }}
+            >
+              {saving
+                ? "Please wait..."
+                : editingId
+                  ? "Update Teacher"
+                  : "Create Teacher Account"}
+            </button>
+
+            {editingId && (
+              <button
+                type="button"
+                onClick={resetForm}
+                style={{
+                  padding: "11px 20px",
+                  border: "1px solid #d1d5db",
+                  borderRadius: "7px",
+                  background: "white",
+                }}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section
+        style={{
+          background: "white",
+          padding: "20px",
+          borderRadius: "12px",
+          border: "1px solid #e5e7eb",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap",
+            marginBottom: "18px",
+          }}
+        >
+          <h2 style={{ fontSize: "20px", fontWeight: 700 }}>
+            Teacher Records ({filteredTeachers.length})
+          </h2>
+
+          <input
+            style={{ ...inputStyle, maxWidth: "280px" }}
+            placeholder="Search teachers..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
+        {loading ? (
+          <p>Loading teachers...</p>
+        ) : filteredTeachers.length === 0 ? (
+          <p style={{ color: "#64748b" }}>No teacher records found.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table
+              style={{
