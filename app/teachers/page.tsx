@@ -6,7 +6,6 @@ import { supabase } from "../../lib/supabase";
 
 type Teacher = {
   id: string;
-  profile_id?: string | null;
   employee_no: string;
   full_name: string;
   designation: string | null;
@@ -20,22 +19,7 @@ type Teacher = {
   status: string | null;
 };
 
-type TeacherForm = {
-  employee_no: string;
-  full_name: string;
-  designation: string;
-  gender: string;
-  phone: string;
-  email: string;
-  address: string;
-  qualification: string;
-  joining_date: string;
-  salary: string;
-  status: string;
-  password: string;
-};
-
-const emptyForm: TeacherForm = {
+const blank = {
   employee_no: "",
   full_name: "",
   designation: "",
@@ -52,44 +36,41 @@ const emptyForm: TeacherForm = {
 
 export default function TeachersPage() {
   const router = useRouter();
-
   const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [form, setForm] = useState<TeacherForm>(emptyForm);
-  const [search, setSearch] = useState("");
+  const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const [errorMessage, setErrorMessage] = useState("");
-  const [showForm, setShowForm] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    verifyAdmin();
+    checkAccess();
   }, []);
 
-  async function verifyAdmin() {
+  async function checkAccess() {
     if (!supabase) {
-      setErrorMessage("Supabase connection is not configured.");
+      setError("Supabase connection is unavailable.");
       setLoading(false);
       return;
     }
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { data: { user } } = await supabase.auth.getUser();
 
     if (!user) {
       router.replace("/login");
       return;
     }
 
-    const { data: profile, error } = await supabase
+    const { data: profile } = await supabase
       .from("profiles")
       .select("role")
       .eq("id", user.id)
       .single();
 
-    if (error || !profile || !["admin", "platform_owner"].includes(profile.role)) {
+    if (!profile || !["admin", "platform_owner"].includes(profile.role)) {
       router.replace("/dashboard");
       return;
     }
@@ -102,72 +83,58 @@ export default function TeachersPage() {
 
     setLoading(true);
 
-    const { data, error } = await supabase
+    const { data, error: loadError } = await supabase
       .from("teachers")
       .select("*")
       .order("created_at", { ascending: false });
 
-    if (error) {
-      setErrorMessage(error.message);
-    } else {
-      setTeachers((data || []) as Teacher[]);
-    }
+    if (loadError) setError(loadError.message);
+    else setTeachers((data || []) as Teacher[]);
 
     setLoading(false);
   }
 
-  function updateField(
-    field: keyof TeacherForm,
-    value: string
-  ) {
-    setForm((previous) => ({
-      ...previous,
-      [field]: value,
-    }));
+  function change(field: keyof typeof blank, value: string) {
+    setForm((old) => ({ ...old, [field]: value }));
   }
 
-  function startNewTeacher() {
+  function newTeacher() {
+    setForm(blank);
     setEditingId(null);
-    setForm(emptyForm);
     setMessage("");
-    setErrorMessage("");
+    setError("");
     setShowForm(true);
   }
 
-  function editTeacher(teacher: Teacher) {
-    setEditingId(teacher.id);
-
+  function editTeacher(t: Teacher) {
     setForm({
-      employee_no: teacher.employee_no || "",
-      full_name: teacher.full_name || "",
-      designation: teacher.designation || "",
-      gender: teacher.gender || "",
-      phone: teacher.phone || "",
-      email: teacher.email || "",
-      address: teacher.address || "",
-      qualification: teacher.qualification || "",
-      joining_date: teacher.joining_date || "",
-      salary:
-        teacher.salary !== null && teacher.salary !== undefined
-          ? String(teacher.salary)
-          : "",
-      status: teacher.status || "active",
+      employee_no: t.employee_no || "",
+      full_name: t.full_name || "",
+      designation: t.designation || "",
+      gender: t.gender || "",
+      phone: t.phone || "",
+      email: t.email || "",
+      address: t.address || "",
+      qualification: t.qualification || "",
+      joining_date: t.joining_date || "",
+      salary: t.salary == null ? "" : String(t.salary),
+      status: t.status || "active",
       password: "",
     });
 
+    setEditingId(t.id);
     setMessage("");
-    setErrorMessage("");
+    setError("");
     setShowForm(true);
   }
 
-  async function saveTeacher(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
+  async function saveTeacher(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
     if (!supabase || saving) return;
 
     setSaving(true);
     setMessage("");
-    setErrorMessage("");
+    setError("");
 
     const teacherData = {
       employee_no: form.employee_no.trim(),
@@ -184,39 +151,39 @@ export default function TeachersPage() {
     };
 
     if (!teacherData.employee_no || !teacherData.full_name || !teacherData.email) {
-      setErrorMessage("Please enter the employee number, name and email.");
+      setError("Employee number, name and email are required.");
       setSaving(false);
       return;
     }
 
     if (!editingId && form.password.length < 8) {
-      setErrorMessage("The teacher's login password must be at least 8 characters.");
+      setError("Password must contain at least 8 characters.");
       setSaving(false);
       return;
     }
 
-    if (teacherData.salary !== null && (!Number.isFinite(teacherData.salary) || teacherData.salary < 0)) {
-      setErrorMessage("Please enter a valid salary.");
+    if (
+      teacherData.salary !== null &&
+      (!Number.isFinite(teacherData.salary) || teacherData.salary < 0)
+    ) {
+      setError("Please enter a valid salary.");
       setSaving(false);
       return;
     }
 
     try {
       if (editingId) {
-        const { error } = await supabase
+        const { error: updateError } = await supabase
           .from("teachers")
           .update(teacherData)
           .eq("id", editingId);
 
-        if (error) throw error;
-
+        if (updateError) throw updateError;
         setMessage("Teacher information updated successfully.");
       } else {
         const response = await fetch("/api/teachers", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             teacherData,
             password: form.password,
@@ -226,44 +193,38 @@ export default function TeachersPage() {
         const result = await response.json();
 
         if (!response.ok) {
-          throw new Error(result.error || "Unable to create teacher account.");
+          throw new Error(result.error || "Could not create teacher account.");
         }
 
         setMessage("Teacher and login account created successfully.");
       }
 
-      setForm(emptyForm);
-      setEditingId(null);
       setShowForm(false);
+      setEditingId(null);
+      setForm(blank);
       await loadTeachers();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Something went wrong."
-      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "An unexpected error occurred.");
     } finally {
       setSaving(false);
     }
   }
 
-  async function deleteTeacher(teacher: Teacher) {
+  async function deleteTeacher(t: Teacher) {
     if (!supabase) return;
 
-    const confirmed = window.confirm(
-      `Are you sure you want to delete ${teacher.full_name}?`
-    );
+    if (!window.confirm(`Delete teacher ${t.full_name}?`)) return;
 
-    if (!confirmed) return;
-
-    setErrorMessage("");
+    setError("");
     setMessage("");
 
-    const { error } = await supabase
+    const { error: deleteError } = await supabase
       .from("teachers")
       .delete()
-      .eq("id", teacher.id);
+      .eq("id", t.id);
 
-    if (error) {
-      setErrorMessage(error.message);
+    if (deleteError) {
+      setError(deleteError.message);
       return;
     }
 
@@ -271,68 +232,54 @@ export default function TeachersPage() {
     await loadTeachers();
   }
 
-  const filteredTeachers = teachers.filter((teacher) => {
-    const value = search.toLowerCase();
-
+  const filtered = teachers.filter((t) => {
+    const q = search.toLowerCase();
     return (
-      teacher.full_name?.toLowerCase().includes(value) ||
-      teacher.employee_no?.toLowerCase().includes(value) ||
-      teacher.email?.toLowerCase().includes(value) ||
-      teacher.designation?.toLowerCase().includes(value)
+      t.full_name?.toLowerCase().includes(q) ||
+      t.employee_no?.toLowerCase().includes(q) ||
+      t.email?.toLowerCase().includes(q) ||
+      t.designation?.toLowerCase().includes(q)
     );
   });
 
-  const inputStyle = {
+  const input: React.CSSProperties = {
     width: "100%",
-    padding: "11px 12px",
-    border: "1px solid #d8e2df",
-    borderRadius: "9px",
-    background: "#ffffff",
+    padding: "10px",
+    border: "1px solid #d5e2dc",
+    borderRadius: "8px",
+    boxSizing: "border-box",
+    background: "white",
     color: "#173c35",
-    fontSize: "14px",
-    boxSizing: "border-box" as const,
   };
 
-  const labelStyle = {
+  const label: React.CSSProperties = {
     display: "block",
-    marginBottom: "6px",
-    color: "#365b53",
     fontSize: "13px",
     fontWeight: 600,
+    marginBottom: "5px",
+    color: "#365b53",
   };
 
-  const buttonStyle = {
-    padding: "10px 16px",
-    border: "none",
-    borderRadius: "9px",
+  const button: React.CSSProperties = {
+    padding: "10px 15px",
+    border: 0,
+    borderRadius: "8px",
     background: "#174b40",
-    color: "#ffffff",
-    fontWeight: 600,
+    color: "white",
     cursor: "pointer",
+    fontWeight: 600,
   };
 
-  return (
-    <main
-      style={{
-        minHeight: "100vh",
-        padding: "24px",
-        background: "#f3f8f6",
-        color: "#173c35",
-      }}
-    >
-      <div style={{ maxWidth: "1200px", margin: "0 auto" }}>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "14px",
-            marginBottom: "24px",
-          }}
-        >
-          <div>
-            <h1 style={{ fontSize: "27px", fontWeight: 800, margin: 0 }}>
-              Teachers
-            </h1>
-            <p style={{ color
+  const fields: {
+    key: keyof typeof blank;
+    title: string;
+    type?: string;
+  }[] = [
+    { key: "employee_no", title: "Employee Number *" },
+    { key: "full_name", title: "Full Name *" },
+    { key: "email", title: "Email Address *", type: "email" },
+    { key: "designation", title: "Designation" },
+    { key: "phone", title: "Phone" },
+    { key: "qualification", title: "Qualification" },
+    { key: "joining_date", title: "Joining Date", type: "date" },
+    { key: "salary", title
