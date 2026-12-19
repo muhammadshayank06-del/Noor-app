@@ -176,7 +176,7 @@ export default function StudentDashboard() {
       title: "Exam Results",
       description: "View your examination results and grades.",
       icon: ClipboardList,
-      href: null,
+      href: "/student-dashboard/results",
       color: "#8056b5",
       background: "#f3edff",
     },
