@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  ClipboardCheck,
   RefreshCw,
 } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
@@ -19,34 +18,22 @@ type AttendanceRecord = {
   status: string;
 };
 
-const tableCell = {
-  padding: "14px 13px",
-  borderBottom: "1px solid #edf1f5",
-  fontSize: "14px",
-  color: "#334155",
-} as const;
-
 export default function StudentAttendancePage() {
   const router = useRouter();
-
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedMonth, setSelectedMonth] = useState("all");
+  const [month, setMonth] = useState("all");
 
   async function loadAttendance() {
     setLoading(true);
     setError("");
 
     try {
-      if (!supabase) {
-        throw new Error("Unable to connect to the database.");
-      }
+      if (!supabase) throw new Error("Database connection unavailable.");
 
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      const { data: { user }, error: authError } =
+        await supabase.auth.getUser();
 
       if (authError || !user) {
         router.replace("/login");
@@ -82,25 +69,21 @@ export default function StudentAttendancePage() {
         .single();
 
       if (studentError || !student) {
-        throw new Error("Your student record could not be found.");
+        throw new Error("Student record not found.");
       }
 
-      const { data: attendance, error: attendanceError } = await supabase
+      const { data, error: attendanceError } = await supabase
         .from("attendance")
         .select("id, attendance_date, status")
         .eq("student_id", student.id)
         .order("attendance_date", { ascending: false });
 
-      if (attendanceError) {
-        throw new Error(attendanceError.message);
-      }
+      if (attendanceError) throw attendanceError;
 
-      setRecords(attendance || []);
+      setRecords(data || []);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong while loading attendance."
+        err instanceof Error ? err.message : "Unable to load attendance."
       );
     } finally {
       setLoading(false);
@@ -112,134 +95,271 @@ export default function StudentAttendancePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const filtered = records.filter((r) =>
+    month === "all" ? true : r.attendance_date.startsWith(month)
+  );
+
+  const count = (status: string) =>
+    filtered.filter((r) => r.status.toLowerCase() === status).length;
+
+  const present = count("present");
+  const absent = count("absent");
+  const late = count("late");
+  const leave = count("leave");
+  const percentage = filtered.length
+    ? Math.round((present / filtered.length) * 100)
+    : 0;
+
   const months = Array.from(
-    new Set(records.map((record) => record.attendance_date.slice(0, 7)))
+    new Set(records.map((r) => r.attendance_date.slice(0, 7)))
   ).sort((a, b) => b.localeCompare(a));
 
-  const filteredRecords =
-    selectedMonth === "all"
-      ? records
-      : records.filter((record) =>
-          record.attendance_date.startsWith(selectedMonth)
-        );
+  const card: React.CSSProperties = {
+    background: "#fff",
+    border: "1px solid #e8edf3",
+    borderRadius: 16,
+    padding: 20,
+    boxShadow: "0 4px 16px rgba(15,23,42,.04)",
+  };
 
-  const total = filteredRecords.length;
+  const stats = [
+    { label: "Attendance", value: `${percentage}%`, color: "#123c35" },
+    { label: "Total Days", value: filtered.length, color: "#172554" },
+    { label: "Present", value: present, color: "#15803d" },
+    { label: "Absent", value: absent, color: "#dc2626" },
+    { label: "Late", value: late, color: "#d97706" },
+    { label: "Leave", value: leave, color: "#2563eb" },
+  ];
 
-  const present = filteredRecords.filter(
-    (record) => record.status.toLowerCase() === "present"
-  ).length;
+  function badge(status: string) {
+    const value = status.toLowerCase();
 
-  const absent = filteredRecords.filter(
-    (record) => record.status.toLowerCase() === "absent"
-  ).length;
+    if (value === "present")
+      return { color: "#166534", bg: "#dcfce7", icon: <CheckCircle2 size={15} /> };
 
-  const late = filteredRecords.filter(
-    (record) => record.status.toLowerCase() === "late"
-  ).length;
+    if (value === "absent")
+      return { color: "#991b1b", bg: "#fee2e2", icon: <XCircle size={15} /> };
 
-  const leave = filteredRecords.filter(
-    (record) => record.status.toLowerCase() === "leave"
-  ).length;
+    if (value === "late")
+      return { color: "#92400e", bg: "#fef3c7", icon: <Clock size={15} /> };
 
-  const percentage =
-    total > 0 ? Math.round((present / total) * 100) : 0;
+    if (value === "leave")
+      return { color: "#1e40af", bg: "#dbeafe", icon: <CalendarDays size={15} /> };
 
-  function formatDate(date: string) {
-    return new Date(`${date}T00:00:00`).toLocaleDateString("en-PK", {
+    return { color: "#475569", bg: "#f1f5f9", icon: <CalendarDays size={15} /> };
+  }
+
+  function dateText(value: string) {
+    return new Date(`${value}T00:00:00`).toLocaleDateString("en-PK", {
       day: "2-digit",
       month: "short",
       year: "numeric",
     });
   }
 
-  function formatMonth(month: string) {
-    return new Date(`${month}-01T00:00:00`).toLocaleDateString("en-PK", {
-      month: "long",
-      year: "numeric",
-    });
-  }
-
-  function statusStyle(status: string) {
-    switch (status.toLowerCase()) {
-      case "present":
-        return {
-          background: "#dcfce7",
-          color: "#166534",
-          icon: <CheckCircle2 size={15} />,
-        };
-
-      case "absent":
-        return {
-          background: "#fee2e2",
-          color: "#991b1b",
-          icon: <XCircle size={15} />,
-        };
-
-      case "late":
-        return {
-          background: "#fef3c7",
-          color: "#92400e",
-          icon: <Clock size={15} />,
-        };
-
-      case "leave":
-        return {
-          background: "#dbeafe",
-          color: "#1e40af",
-          icon: <CalendarDays size={15} />,
-        };
-
-      default:
-        return {
-          background: "#f1f5f9",
-          color: "#475569",
-          icon: <ClipboardCheck size={15} />,
-        };
-    }
-  }
-
-  const cardStyle = {
-    background: "#ffffff",
-    border: "1px solid #e8edf3",
-    borderRadius: "16px",
-    padding: "20px",
-    boxShadow: "0 4px 16px rgba(15, 23, 42, 0.04)",
-  } as const;
-
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        background: "#f4f7fb",
-        padding: "24px",
-        color: "#172554",
-      }}
-    >
-      <div style={{ maxWidth: "1150px", margin: "0 auto" }}>
+    <main style={{ minHeight: "100vh", background: "#f4f7fb", padding: 24, color: "#172554" }}>
+      <div style={{ maxWidth: 1150, margin: "0 auto" }}>
         <button
           onClick={() => router.push("/student-dashboard")}
           style={{
-            display: "inline-flex",
+            display: "flex",
             alignItems: "center",
-            gap: "8px",
-            border: "none",
+            gap: 8,
+            border: 0,
+            borderRadius: 10,
+            padding: "11px 15px",
             background: "#e8eef8",
             color: "#1e3a8a",
-            borderRadius: "10px",
-            padding: "10px 15px",
             cursor: "pointer",
             fontWeight: 600,
-            marginBottom: "22px",
+            marginBottom: 22,
           }}
         >
-          <ArrowLeft size={17} />
-          Back to Dashboard
+          <ArrowLeft size={17} /> Back to Dashboard
         </button>
 
-        <section
-          style={{
-            background: "linear-gradient(120deg, #123c35, #1d6255)",
-            color: "#ffffff",
-            borderRadius: "20px",
-            padding: "28px",
-            marginBottom: "24
+        <section style={{
+          background: "linear-gradient(120deg,#123c35,#1d6255)",
+          color: "#fff",
+          borderRadius: 20,
+          padding: 28,
+          marginBottom: 24,
+        }}>
+          <h1 style={{ margin: 0, fontSize: 27 }}>My Attendance</h1>
+          <p style={{ color: "#d5eee7", marginBottom: 0 }}>
+            View your attendance record and monthly summary.
+          </p>
+        </section>
+
+        {loading ? (
+          <section style={{ ...card, textAlign: "center", padding: 45 }}>
+            <RefreshCw size={28} />
+            <p>Loading your attendance...</p>
+          </section>
+        ) : error ? (
+          <section style={{ ...card, textAlign: "center", padding: 35 }}>
+            <p style={{ color: "#b91c1c" }}>{error}</p>
+            <button onClick={loadAttendance} style={{
+              background: "#123c35",
+              color: "#fff",
+              border: 0,
+              borderRadius: 9,
+              padding: "11px 20px",
+              cursor: "pointer",
+            }}>
+              Try Again
+            </button>
+          </section>
+        ) : (
+          <>
+            <div style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))",
+              gap: 15,
+              marginBottom: 22,
+            }}>
+              {stats.map((item) => (
+                <div key={item.label} style={card}>
+                  <p style={{ color: "#64748b", margin: "0 0 10px" }}>
+                    {item.label}
+                  </p>
+                  <h2 style={{ color: item.color, fontSize: 30, margin: 0 }}>
+                    {item.value}
+                  </h2>
+                </div>
+              ))}
+            </div>
+
+            <section style={card}>
+              <div style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 12,
+                marginBottom: 20,
+              }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 20 }}>Attendance History</h2>
+                  <p style={{ color: "#64748b", marginBottom: 0 }}>
+                    Your recorded attendance details.
+                  </p>
+                </div>
+
+                <select
+                  value={month}
+                  onChange={(e) => setMonth(e.target.value)}
+                  style={{
+                    padding: 11,
+                    border: "1px solid #dbe3ed",
+                    borderRadius: 9,
+                    background: "#fff",
+                    color: "#172554",
+                  }}
+                >
+                  <option value="all">All Months</option>
+                  {months.map((m) => (
+                    <option key={m} value={m}>
+                      {new Date(`${m}-01T00:00:00`).toLocaleDateString("en-PK", {
+                        month: "long",
+                        year: "numeric",
+                      })}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {filtered.length === 0 ? (
+                <div style={{ textAlign: "center", padding: 40, color: "#64748b" }}>
+                  <CalendarDays size={35} />
+                  <p>No attendance records found.</p>
+                </div>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{
+                    width: "100%",
+                    minWidth: 470,
+                    borderCollapse: "collapse",
+                  }}>
+                    <thead>
+                      <tr style={{ background: "#f1f5f9" }}>
+                        {["#", "Date", "Day", "Status"].map((heading) => (
+                          <th key={heading} style={{
+                            textAlign: "left",
+                            padding: 13,
+                            color: "#475569",
+                            fontSize: 13,
+                            borderBottom: "1px solid #e2e8f0",
+                          }}>
+                            {heading}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((record, index) => {
+                        const style = badge(record.status);
+                        return (
+                          <tr key={record.id}>
+                            <td style={cell}>{index + 1}</td>
+                            <td style={cell}>{dateText(record.attendance_date)}</td>
+                            <td style={cell}>
+                              {new Date(`${record.attendance_date}T00:00:00`).toLocaleDateString("en-PK", {
+                                weekday: "long",
+                              })}
+                            </td>
+                            <td style={cell}>
+                              <span style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 6,
+                                padding: "6px 10px",
+                                borderRadius: 20,
+                                background: style.bg,
+                                color: style.color,
+                                fontSize: 12,
+                                fontWeight: 700,
+                                textTransform: "capitalize",
+                              }}>
+                                {style.icon} {record.status}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <p style={{
+              textAlign: "center",
+              color: "#94a3b8",
+              fontSize: 12,
+              marginTop: 25,
+            }}>
+              © 2026 ZAMORA · School & College Management
+            </p>
+          </>
+        )}
+      </div>
+
+      <style jsx>{`
+        @media (max-width: 600px) {
+          main {
+            padding: 14px !important;
+          }
+        }
+      `}</style>
+    </main>
+  );
+}
+
+const cell: React.CSSProperties = {
+  padding: "14px 13px",
+  borderBottom: "1px solid #edf1f5",
+  fontSize: 14,
+  color: "#334155",
+};
