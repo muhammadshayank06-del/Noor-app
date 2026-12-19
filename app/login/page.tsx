@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -5,6 +6,15 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 type LoginRole = "admin" | "teacher" | "student";
+
+type LoginResponse = {
+  success?: boolean;
+  error?: string;
+  session?: {
+    access_token: string;
+    refresh_token: string;
+  };
+};
 
 export default function LoginPage() {
   const router = useRouter();
@@ -35,6 +45,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
+      // ADMIN LOGIN
       if (selectedRole === "admin") {
         const { data, error: loginError } =
           await supabase.auth.signInWithPassword({
@@ -61,6 +72,7 @@ export default function LoginPage() {
         return;
       }
 
+      // STUDENT / TEACHER LOGIN
       const response = await fetch("/api/auth/username-login", {
         method: "POST",
         headers: {
@@ -73,12 +85,26 @@ export default function LoginPage() {
         }),
       });
 
-      const result = await response.json();
+      // Safely read the server response
+      const responseText = await response.text();
 
-      if (!response.ok || !result.success || !result.session) {
-        throw new Error(result.error || "Invalid username or password.");
+      let result: LoginResponse;
+
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        throw new Error(
+          `Login server returned an invalid response (HTTP ${response.status}). Please try again.`
+        );
       }
 
+      if (!response.ok || !result.success || !result.session) {
+        throw new Error(
+          result.error || "Invalid username or password."
+        );
+      }
+
+      // Save the Supabase session
       const { error: sessionError } = await supabase.auth.setSession({
         access_token: result.session.access_token,
         refresh_token: result.session.refresh_token,
@@ -88,6 +114,7 @@ export default function LoginPage() {
         throw new Error("Unable to complete login. Please try again.");
       }
 
+      // Verify authenticated user
       const { data: userData, error: userError } =
         await supabase.auth.getUser();
 
@@ -96,6 +123,7 @@ export default function LoginPage() {
         throw new Error("Unable to verify your account.");
       }
 
+      // Verify account role
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
         .select("role")
@@ -108,10 +136,17 @@ export default function LoginPage() {
         profile.role !== selectedRole
       ) {
         await supabase.auth.signOut();
-        throw new Error("Your account does not have the selected login role.");
+        throw new Error(
+          "Your account does not have the selected login role."
+        );
       }
 
-      router.replace("/");
+      // Redirect to the appropriate dashboard
+      if (selectedRole === "student") {
+        router.replace("/student-dashboard");
+      } else {
+        router.replace("/teacher-dashboard");
+      }
     } catch (err) {
       setError(
         err instanceof Error
