@@ -195,7 +195,7 @@ export default function StudentDashboard() {
       title: "Announcements",
       description: "Stay updated with important school announcements.",
       icon: Bell,
-      href: null,
+      href: "/student-dashboard/announcements",
       color: "#bd5570",
       background: "#fff0f3",
     },
