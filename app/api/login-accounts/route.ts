@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createClient as createServerSupabase } from "../../../lib/supabase/server";
@@ -224,7 +225,11 @@ export async function POST(request: NextRequest) {
 
     const { data: person, error: personError } = await adminClient
       .from(table)
-      .select("id, full_name, profile_id, institution_id")
+      .select(
+        accountType === "student"
+          ? "id, full_name, profile_id, institution_id, class_id"
+          : "id, full_name, profile_id, institution_id"
+      )
       .eq("id", recordId)
       .maybeSingle();
 
@@ -243,6 +248,65 @@ export async function POST(request: NextRequest) {
         { error: "You cannot manage this institution's account." },
         { status: 403 }
       );
+    }
+
+    // Verify that the student's class and student belong
+    // to exactly the same institution.
+    if (accountType === "student") {
+      if (!person.class_id) {
+        return NextResponse.json(
+          {
+            error:
+              "A class must be assigned before creating a student login.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const { data: studentClass, error: classError } =
+        await adminClient
+          .from("classes")
+          .select("id, institution_id")
+          .eq("id", person.class_id)
+          .maybeSingle();
+
+      if (
+        classError ||
+        !studentClass ||
+        !studentClass.institution_id
+      ) {
+        return NextResponse.json(
+          {
+            error: "The selected class has no valid institution.",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (
+        person.institution_id !== studentClass.institution_id
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Student and class must belong to the same institution.",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (
+        auth.profile.institution_id &&
+        studentClass.institution_id !== auth.profile.institution_id
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "You cannot create accounts for another institution.",
+          },
+          { status: 403 }
+        );
+      }
     }
 
     originalProfileId = person.profile_id || null;
@@ -307,7 +371,10 @@ export async function POST(request: NextRequest) {
 
     if (userError || !userData.user) {
       return NextResponse.json(
-        { error: userError?.message || "Unable to create login account." },
+        {
+          error:
+            userError?.message || "Unable to create login account.",
+        },
         { status: 400 }
       );
     }
