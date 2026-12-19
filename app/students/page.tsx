@@ -43,20 +43,10 @@ const emptyForm = {
 };
 
 const classOrder = [
-  "Nursery",
-  "Prep",
-  "Class 1",
-  "Class 2",
-  "Class 3",
-  "Class 4",
-  "Class 5",
-  "Class 6",
-  "Class 7",
-  "Class 8",
-  "Class 9",
-  "Class 10",
-  "Class 11",
-  "Class 12",
+  "Nursery", "Prep",
+  "Class 1", "Class 2", "Class 3", "Class 4",
+  "Class 5", "Class 6", "Class 7", "Class 8",
+  "Class 9", "Class 10", "Class 11", "Class 12",
 ];
 
 export default function StudentsPage() {
@@ -65,9 +55,12 @@ export default function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [form, setForm] = useState(emptyForm);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
 
   async function loadData() {
@@ -110,9 +103,7 @@ export default function StudentsPage() {
       supabase
         .from("students")
         .select("*")
-        .order("created_at", {
-          ascending: false,
-        }),
+        .order("created_at", { ascending: false }),
 
       supabase
         .from("classes")
@@ -179,11 +170,16 @@ export default function StudentsPage() {
       status: student.status || "active",
     });
 
+    setUsername("");
+    setPassword("");
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function resetForm() {
     setForm(emptyForm);
+    setUsername("");
+    setPassword("");
     setEditingId(null);
   }
 
@@ -192,10 +188,26 @@ export default function StudentsPage() {
   ) {
     event.preventDefault();
 
-    if (!supabase) {
-      setNotice("Supabase is not configured.");
-      return;
+    if (!supabase || saving) return;
+
+    if (!editingId) {
+      const cleanUsername = username.trim().toLowerCase();
+
+      if (!/^[a-z0-9._-]{3,30}$/.test(cleanUsername)) {
+        setNotice(
+          "Username must be 3–30 characters and contain only letters, numbers, dots, underscores or hyphens."
+        );
+        return;
+      }
+
+      if (password.length < 8) {
+        setNotice("Password must contain at least 8 characters.");
+        return;
+      }
     }
+
+    setSaving(true);
+    setNotice("");
 
     const studentData = {
       full_name: form.full_name.trim(),
@@ -212,26 +224,91 @@ export default function StudentsPage() {
       status: form.status,
     };
 
-    const result = editingId
-      ? await supabase
-          .from("students")
-          .update(studentData)
-          .eq("id", editingId)
-      : await supabase.from("students").insert(studentData);
+    if (editingId) {
+      const { error } = await supabase
+        .from("students")
+        .update(studentData)
+        .eq("id", editingId);
 
-    if (result.error) {
-      setNotice(result.error.message);
+      if (error) {
+        setNotice(error.message);
+        setSaving(false);
+        return;
+      }
+
+      setNotice("Student updated successfully.");
+      resetForm();
+      await loadData();
+      setSaving(false);
       return;
     }
 
-    setNotice(
-      editingId
-        ? "Student updated successfully."
-        : "Student added successfully."
-    );
+    // Step 1: Create the student admission record.
+    const { data: newStudent, error: studentError } = await supabase
+      .from("students")
+      .insert(studentData)
+      .select("id")
+      .single();
 
-    resetForm();
-    await loadData();
+    if (studentError || !newStudent) {
+      setNotice(
+        studentError?.message || "Unable to create student record."
+      );
+      setSaving(false);
+      return;
+    }
+
+    // Step 2: Create the student's username/password login.
+    try {
+      const response = await fetch("/api/login-accounts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          record_id: newStudent.id,
+          username: username.trim().toLowerCase(),
+          password,
+          account_type: "student",
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        // Remove the newly created admission if account creation fails.
+        const { error: rollbackError } = await supabase
+          .from("students")
+          .delete()
+          .eq("id", newStudent.id);
+
+        if (rollbackError) {
+          setNotice(
+            `Login account creation failed: ${result.error || "Unknown error"}. The student record could not be removed automatically. Please check Student Records.`
+          );
+        } else {
+          setNotice(
+            result.error || "Login account creation failed. Student admission was cancelled."
+          );
+        }
+
+        setSaving(false);
+        return;
+      }
+
+      setNotice(
+        `Student admitted successfully! Login username: ${result.username}`
+      );
+
+      resetForm();
+      await loadData();
+    } catch {
+      setNotice(
+        "Unable to contact the login service. Please check the student record before trying again."
+      );
+    }
+
+    setSaving(false);
   }
 
   async function deleteStudent(id: string) {
@@ -475,19 +552,88 @@ export default function StudentsPage() {
             </label>
           </div>
 
-          <div style={{ display: "flex", gap: "10px", marginTop: "20px" }}>
+          {!editingId && (
+            <div
+              style={{
+                marginTop: "22px",
+                padding: "18px",
+                background: "#f0fdfa",
+                border: "1px solid #99f6e4",
+                borderRadius: "10px",
+              }}
+            >
+              <h3 style={{ fontSize: "16px", fontWeight: 700, marginBottom: "6px", color: "#115e59" }}>
+                Student Login Credentials
+              </h3>
+
+              <p style={{ fontSize: "13px", color: "#475569", marginBottom: "16px" }}>
+                Create the username and password that the student will use to log in to ZAMORA.
+              </p>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                  gap: "16px",
+                }}
+              >
+                <label>
+                  <span style={labelStyle}>Student Username *</span>
+                  <input
+                    style={inputStyle}
+                    required
+                    minLength={3}
+                    maxLength={30}
+                    pattern="[a-zA-Z0-9._-]+"
+                    autoComplete="off"
+                    placeholder="e.g. shayan123"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                  />
+                  <span style={{ fontSize: "11px", color: "#64748b" }}>
+                    3–30 letters, numbers, dots, underscores or hyphens.
+                  </span>
+                </label>
+
+                <label>
+                  <span style={labelStyle}>Student Password *</span>
+                  <input
+                    style={inputStyle}
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="Enter password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <span style={{ fontSize: "11px", color: "#64748b" }}>
+                    Minimum 8 characters.
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: "10px", marginTop: "20px", flexWrap: "wrap" }}>
             <button
               type="submit"
+              disabled={saving}
               style={{
                 padding: "11px 20px",
-                background: "#1d4ed8",
+                background: saving ? "#64748b" : "#1d4ed8",
                 color: "white",
                 border: 0,
                 borderRadius: "7px",
                 fontWeight: 600,
+                cursor: saving ? "not-allowed" : "pointer",
               }}
             >
-              {editingId ? "Update Student" : "Save Student"}
+              {saving
+                ? "Please wait..."
+                : editingId
+                  ? "Update Student"
+                  : "Save Student & Create Login"}
             </button>
 
             {editingId && (
