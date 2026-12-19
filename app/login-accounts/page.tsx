@@ -99,7 +99,21 @@ export default function LoginAccountsPage() {
         });
 
       if (functionError) {
-        throw new Error(functionError.message || "Account creation failed.");
+        const response = functionError.context;
+
+        if (response instanceof Response) {
+          const details = await response.clone().json().catch(() => null);
+
+          throw new Error(
+            details?.error ||
+              details?.message ||
+              `Account creation failed (HTTP ${response.status}).`
+          );
+        }
+
+        throw new Error(
+          functionError.message || "Account creation failed."
+        );
       }
 
       if (!data?.success) {
@@ -107,15 +121,21 @@ export default function LoginAccountsPage() {
       }
 
       setMessage(
-        `Login account created successfully for ${data.full_name || "the selected user"}.`
+        `Login account created successfully for ${
+          data.full_name || "the selected user"
+        }.`
       );
+
       setUsername("");
       setCode("");
       setSelectedId("");
+
       await loadPeople(accountType);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
       );
     } finally {
       setSaving(false);
@@ -133,9 +153,11 @@ export default function LoginAccountsPage() {
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-700">
             ZAMORA Management
           </p>
+
           <h1 className="mt-2 text-2xl font-bold text-slate-900 sm:text-3xl">
             Login Accounts
           </h1>
+
           <p className="mt-2 text-sm text-slate-500">
             Create usernames and personal login codes for students and teachers.
           </p>
@@ -178,6 +200,7 @@ export default function LoginAccountsPage() {
             <h2 className="text-lg font-bold text-slate-800">
               Create Login Credentials
             </h2>
+
             <p className="mt-1 text-sm text-slate-500">
               Select an existing {accountType} and assign login details.
             </p>
@@ -225,6 +248,7 @@ export default function LoginAccountsPage() {
             <label className="mb-2 block text-sm font-semibold text-slate-700">
               Username
             </label>
+
             <input
               type="text"
               value={username}
@@ -237,6 +261,7 @@ export default function LoginAccountsPage() {
               autoComplete="off"
               className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-emerald-700"
             />
+
             <p className="mt-1 text-xs text-slate-500">
               Use 3–30 characters: lowercase letters, numbers, dots, hyphens
               or underscores.
@@ -247,6 +272,7 @@ export default function LoginAccountsPage() {
             <label className="mb-2 block text-sm font-semibold text-slate-700">
               Personal Login Code
             </label>
+
             <input
               type="password"
               value={code}
@@ -258,6 +284,7 @@ export default function LoginAccountsPage() {
               autoComplete="new-password"
               className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-emerald-700"
             />
+
             <p className="mt-1 text-xs text-slate-500">
               Minimum 6 characters. Give this code privately to the user.
             </p>
