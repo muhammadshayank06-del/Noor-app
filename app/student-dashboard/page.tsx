@@ -264,4 +264,48 @@ export default function StudentDashboard() {
             </strong>
           </div>
         </div>
-     
+      </section>
+
+      <section style={styles.section}>
+        <div style={styles.sectionHeading}>
+          <h2>My Learning Modules</h2>
+          <p>Access your academic information.</p>
+        </div>
+
+        <div style={styles.grid}>
+          {modules.map((module) => {
+            const Icon = module.icon;
+            const isAvailable = Boolean(module.href);
+
+            return (
+              <button
+                key={module.label}
+                type="button"
+                disabled={!isAvailable}
+                onClick={() => {
+                  if (module.href) {
+                    router.push(module.href);
+                  }
+                }}
+                style={{
+                  ...styles.moduleCard,
+                  cursor: isAvailable ? "pointer" : "default",
+                  textAlign: "left",
+                  fontFamily: "Arial, sans-serif",
+                  width: "100%",
+                  opacity: 1,
+                  border: isAvailable
+                    ? "1px solid #a9d9c4"
+                    : "1px solid #e7eee9",
+                }}
+              >
+                <div
+                  style={{
+                    ...styles.moduleIcon,
+                    background: module.color,
+                  }}
+                >
+                  <Icon size={25} color="#123c35" />
+                </div>
+
+                <h
