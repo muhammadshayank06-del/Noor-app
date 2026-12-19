@@ -203,7 +203,7 @@ export default function StudentDashboard() {
       title: "My Timetable",
       description: "Check your class schedule and lesson timings.",
       icon: Clock,
-      href: null,
+      href: "/student-dashboard/timetable",
       color: "#168b91",
       background: "#e8f8f8",
     },
