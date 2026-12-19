@@ -10,6 +10,7 @@ type Student = {
   full_name: string | null;
   admission_no: string;
   class_id: string | null;
+  institution_id: string | null;
   gender: string | null;
   date_of_birth: string | null;
   admission_date: string | null;
@@ -25,6 +26,7 @@ type SchoolClass = {
   id: string;
   name: string;
   section: string | null;
+  institution_id: string | null;
 };
 
 const emptyForm = {
@@ -43,10 +45,20 @@ const emptyForm = {
 };
 
 const classOrder = [
-  "Nursery", "Prep",
-  "Class 1", "Class 2", "Class 3", "Class 4",
-  "Class 5", "Class 6", "Class 7", "Class 8",
-  "Class 9", "Class 10", "Class 11", "Class 12",
+  "Nursery",
+  "Prep",
+  "Class 1",
+  "Class 2",
+  "Class 3",
+  "Class 4",
+  "Class 5",
+  "Class 6",
+  "Class 7",
+  "Class 8",
+  "Class 9",
+  "Class 10",
+  "Class 11",
+  "Class 12",
 ];
 
 export default function StudentsPage() {
@@ -85,7 +97,7 @@ export default function StudentsPage() {
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, institution_id")
       .eq("id", user.id)
       .maybeSingle();
 
@@ -107,7 +119,7 @@ export default function StudentsPage() {
 
       supabase
         .from("classes")
-        .select("id, name, section")
+        .select("id, name, section, institution_id")
         .order("name"),
     ]);
 
@@ -122,15 +134,20 @@ export default function StudentsPage() {
     } else {
       const sortedClasses = (
         (classResult.data || []) as SchoolClass[]
-      ).sort((a, b) => {
-        const indexA = classOrder.indexOf(a.name);
-        const indexB = classOrder.indexOf(b.name);
+      )
+        .filter((item) =>
+          !profile.institution_id ||
+          item.institution_id === profile.institution_id
+        )
+        .sort((a, b) => {
+          const indexA = classOrder.indexOf(a.name);
+          const indexB = classOrder.indexOf(b.name);
 
-        return (
-          (indexA === -1 ? 999 : indexA) -
-          (indexB === -1 ? 999 : indexB)
-        );
-      });
+          return (
+            (indexA === -1 ? 999 : indexA) -
+            (indexB === -1 ? 999 : indexB)
+          );
+        });
 
       setClasses(sortedClasses);
     }
@@ -190,6 +207,22 @@ export default function StudentsPage() {
 
     if (!supabase || saving) return;
 
+    if (!form.class_id) {
+      setNotice("Please select a class for this student.");
+      return;
+    }
+
+    const selectedClass = classes.find(
+      (item) => item.id === form.class_id
+    );
+
+    if (!selectedClass || !selectedClass.institution_id) {
+      setNotice(
+        "The selected class does not have a valid institution."
+      );
+      return;
+    }
+
     if (!editingId) {
       const cleanUsername = username.trim().toLowerCase();
 
@@ -212,7 +245,8 @@ export default function StudentsPage() {
     const studentData = {
       full_name: form.full_name.trim(),
       admission_no: form.admission_no.trim(),
-      class_id: form.class_id || null,
+      class_id: form.class_id,
+      institution_id: selectedClass.institution_id,
       gender: form.gender || null,
       date_of_birth: form.date_of_birth || null,
       admission_date: form.admission_date || null,
@@ -224,6 +258,7 @@ export default function StudentsPage() {
       status: form.status,
     };
 
+    // Update an existing student without changing login credentials.
     if (editingId) {
       const { error } = await supabase
         .from("students")
@@ -243,7 +278,7 @@ export default function StudentsPage() {
       return;
     }
 
-    // Step 1: Create the student admission record.
+    // Create the student admission record.
     const { data: newStudent, error: studentError } = await supabase
       .from("students")
       .insert(studentData)
@@ -258,7 +293,7 @@ export default function StudentsPage() {
       return;
     }
 
-    // Step 2: Create the student's username/password login.
+    // Create the student's login account.
     try {
       const response = await fetch("/api/login-accounts", {
         method: "POST",
@@ -276,7 +311,6 @@ export default function StudentsPage() {
       const result = await response.json();
 
       if (!response.ok) {
-        // Remove the newly created admission if account creation fails.
         const { error: rollbackError } = await supabase
           .from("students")
           .delete()
@@ -284,11 +318,12 @@ export default function StudentsPage() {
 
         if (rollbackError) {
           setNotice(
-            `Login account creation failed: ${result.error || "Unknown error"}. The student record could not be removed automatically. Please check Student Records.`
+            `Login creation failed: ${result.error || "Unknown error"}. The student record could not be removed automatically. Please check Student Records.`
           );
         } else {
           setNotice(
-            result.error || "Login account creation failed. Student admission was cancelled."
+            result.error ||
+            "Login account creation failed. Student admission was cancelled."
           );
         }
 
@@ -444,9 +479,10 @@ export default function StudentsPage() {
             </label>
 
             <label>
-              <span style={labelStyle}>Class</span>
+              <span style={labelStyle}>Class *</span>
               <select
                 style={inputStyle}
+                required
                 value={form.class_id}
                 onChange={(e) => updateField("class_id", e.target.value)}
               >
@@ -562,12 +598,25 @@ export default function StudentsPage() {
                 borderRadius: "10px",
               }}
             >
-              <h3 style={{ fontSize: "16px", fontWeight: 700, marginBottom: "6px", color: "#115e59" }}>
+              <h3
+                style={{
+                  fontSize: "16px",
+                  fontWeight: 700,
+                  marginBottom: "6px",
+                  color: "#115e59",
+                }}
+              >
                 Student Login Credentials
               </h3>
 
-              <p style={{ fontSize: "13px", color: "#475569", marginBottom: "16px" }}>
-                Create the username and password that the student will use to log in to ZAMORA.
+              <p
+                style={{
+                  fontSize: "13px",
+                  color: "#475569",
+                  marginBottom: "16px",
+                }}
+              >
+                Create the username and password the student will use to log in to ZAMORA.
               </p>
 
               <div
@@ -615,7 +664,14 @@ export default function StudentsPage() {
             </div>
           )}
 
-          <div style={{ display: "flex", gap: "10px", marginTop: "20px", flexWrap: "wrap" }}>
+          <div
+            style={{
+              display: "flex",
+              gap: "10px",
+              marginTop: "20px",
+              flexWrap: "wrap",
+            }}
+          >
             <button
               type="submit"
               disabled={saving}
