@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState, type FormEvent } from "react";
@@ -31,7 +30,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      // ADMIN LOGIN: Keep the existing email/password method.
+      // ADMIN LOGIN: Existing email/password method.
       if (selectedRole === "admin") {
         const { data: loginData, error: loginError } =
           await supabase.auth.signInWithPassword({
@@ -52,7 +51,7 @@ export default function LoginPage() {
       } else {
         // STUDENT / TEACHER LOGIN: Username + personal code.
         const { data: loginData, error: loginError } =
-          await supabase.functions.invoke("login-student-teacher", {
+          await supabase.functions.invoke("zamora-login-diagnostic", {
             body: {
               username: username.trim().toLowerCase(),
               code: personalCode,
@@ -91,7 +90,9 @@ export default function LoginPage() {
         if (sessionError) {
           console.error("Session setup error:", sessionError);
           await supabase.auth.signOut();
-          setError("Unable to establish your login session. Please try again.");
+          setError(
+            "Unable to establish your login session. Please try again."
+          );
           return;
         }
       }
@@ -139,7 +140,9 @@ export default function LoginPage() {
         await supabase.auth.signOut();
 
         setError(
-          `Access denied. This account is not registered as ${selectedRole}. Please select the correct login option.`
+          "Access denied. This account is not registered as " +
+          selectedRole +
+          ". Please select the correct login option."
         );
         return;
       }
@@ -183,6 +186,7 @@ export default function LoginPage() {
           </div>
 
           <h1>ZAMORA</h1>
+
           <p className="brand-subtitle">
             SCHOOL MANAGEMENT SYSTEM
           </p>
@@ -210,10 +214,12 @@ export default function LoginPage() {
               onClick={() => chooseRole("admin")}
             >
               <span className="role-icon">♛</span>
+
               <span className="role-details">
                 <strong>Login as Admin</strong>
                 <small>Administration dashboard</small>
               </span>
+
               <span className="role-arrow">→</span>
             </button>
 
@@ -223,10 +229,12 @@ export default function LoginPage() {
               onClick={() => chooseRole("student")}
             >
               <span className="role-icon">🎓</span>
+
               <span className="role-details">
                 <strong>Login as Student</strong>
                 <small>Student portal</small>
               </span>
+
               <span className="role-arrow">→</span>
             </button>
 
@@ -236,10 +244,12 @@ export default function LoginPage() {
               onClick={() => chooseRole("teacher")}
             >
               <span className="role-icon">📚</span>
+
               <span className="role-details">
                 <strong>Login as Teacher</strong>
                 <small>Teacher portal</small>
               </span>
+
               <span className="role-arrow">→</span>
             </button>
           </div>
@@ -250,6 +260,7 @@ export default function LoginPage() {
                 <>
                   <div className="form-group">
                     <label htmlFor="email">Email Address</label>
+
                     <input
                       id="email"
                       type="email"
@@ -289,6 +300,7 @@ export default function LoginPage() {
                 <>
                   <div className="form-group">
                     <label htmlFor="username">Username</label>
+
                     <input
                       id="username"
                       type="text"
@@ -303,7 +315,9 @@ export default function LoginPage() {
                   </div>
 
                   <div className="form-group">
-                    <label htmlFor="personalCode">Personal Login Code</label>
+                    <label htmlFor="personalCode">
+                      Personal Login Code
+                    </label>
 
                     <div className="password-wrapper">
                       <input
@@ -311,7 +325,9 @@ export default function LoginPage() {
                         type={showPassword ? "text" : "password"}
                         placeholder="Enter your personal code"
                         value={personalCode}
-                        onChange={(event) => setPersonalCode(event.target.value)}
+                        onChange={(event) =>
+                          setPersonalCode(event.target.value)
+                        }
                         autoComplete="off"
                         required
                       />
