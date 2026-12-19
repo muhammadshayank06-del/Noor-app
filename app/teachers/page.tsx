@@ -1,36 +1,36 @@
-border: 0,
-  borderRadius: 9,
-  padding: "11px 17px",
-  background: "#123c35",
-  color: "#fff",
-  fontWeight: 700,
-  cursor: "pointer",
-  fontSize: 13,
+"use client";
+
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "../../lib/supabase";
+
+type Teacher = {
+  id: string;
+  profile_id?: string | null;
+  employee_no: string;
+  full_name: string;
+  email?: string | null;
+  phone?: string | null;
+  designation?: string | null;
+  gender?: string | null;
+  qualification?: string | null;
+  joining_date?: string | null;
+  salary?: number | null;
+  status?: string | null;
+  address?: string | null;
 };
 
-const secondaryButton = {
-  border: "1px solid #d5e3dd",
-  borderRadius: 9,
-  padding: "10px 14px",
-  background: "#f8fbf9",
-  color: "#31584e",
-  fontWeight: 700,
-  cursor: "pointer",
-  fontSize: 13,
-};
-
-const smallButton = {
-  border: "1px solid #d5e3dd",
-  borderRadius: 7,
-  padding: "6px 9px",
-  background: "#fff",
-  color: "#31584e",
-  fontWeight: 700,
-  cursor: "pointer",
-  fontSize: 12,
-};
-
-const cellStyle = {
-  padding: "12px 10px",
-  verticalAlign: "middle" as const,
+type TeacherForm = {
+  employee_no: string;
+  full_name: string;
+  email: string;
+  password: string;
+  phone: string;
+  designation: string;
+  gender: string;
+  qualification: string;
+  joining_date: string;
+  salary: string;
+  status: string;
+  address: string;
 };
