@@ -17,6 +17,14 @@ const adminClient = createClient(supabaseUrl, serviceRoleKey, {
 
 type AccountType = "teacher" | "student";
 
+type PersonRecord = {
+  id: string;
+  full_name: string | null;
+  profile_id: string | null;
+  institution_id: string | null;
+  class_id?: string | null;
+};
+
 async function authorize() {
   const serverSupabase = await createServerSupabase();
 
@@ -223,15 +231,28 @@ export async function POST(request: NextRequest) {
 
     table = accountType === "teacher" ? "teachers" : "students";
 
-    const { data: person, error: personError } = await adminClient
-      .from(table)
-      .select(
-        accountType === "student"
-          ? "id, full_name, profile_id, institution_id, class_id"
-          : "id, full_name, profile_id, institution_id"
-      )
-      .eq("id", recordId)
-      .maybeSingle();
+    let person: PersonRecord | null = null;
+    let personError: { message: string } | null = null;
+
+    if (accountType === "student") {
+      const result = await adminClient
+        .from("students")
+        .select("*")
+        .eq("id", recordId)
+        .maybeSingle();
+
+      personError = result.error;
+      person = result.data as unknown as PersonRecord | null;
+    } else {
+      const result = await adminClient
+        .from("teachers")
+        .select("id, full_name, profile_id, institution_id")
+        .eq("id", recordId)
+        .maybeSingle();
+
+      personError = result.error;
+      person = result.data as PersonRecord | null;
+    }
 
     if (personError || !person) {
       return NextResponse.json(
@@ -250,8 +271,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify that the student's class and student belong
-    // to exactly the same institution.
+    // Verify that the student and selected class
+    // belong to exactly the same institution.
     if (accountType === "student") {
       if (!person.class_id) {
         return NextResponse.json(
@@ -283,9 +304,7 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      if (
-        person.institution_id !== studentClass.institution_id
-      ) {
+      if (person.institution_id !== studentClass.institution_id) {
         return NextResponse.json(
           {
             error:
