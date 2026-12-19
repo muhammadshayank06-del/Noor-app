@@ -48,6 +48,9 @@ const EMPTY_FORM: TeacherForm = {
   status: "active",
 };
 
+const SUPABASE_UNAVAILABLE_ERROR =
+  "Supabase client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.";
+
 const nullableText = (value: string): string | null => {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
@@ -77,7 +80,15 @@ export default function TeachersPage() {
     setLoading(true);
     setError(null);
 
-    const { data, error: fetchError } = await supabase
+    const client = supabase;
+    if (!client) {
+      setError(SUPABASE_UNAVAILABLE_ERROR);
+      setTeachers([]);
+      setLoading(false);
+      return;
+    }
+
+    const { data, error: fetchError } = await client
       .from("teachers")
       .select("*")
       .order("full_name", { ascending: true });
@@ -162,6 +173,13 @@ export default function TeachersPage() {
     setSaving(true);
     setError(null);
 
+    const client = supabase;
+    if (!client) {
+      setError(SUPABASE_UNAVAILABLE_ERROR);
+      setSaving(false);
+      return;
+    }
+
     const payload = {
       employee_no: form.employee_no.trim(),
       full_name: form.full_name.trim(),
@@ -177,7 +195,7 @@ export default function TeachersPage() {
     };
 
     if (editingTeacher) {
-      const { error: updateError } = await supabase
+      const { error: updateError } = await client
         .from("teachers")
         .update(payload)
         .eq("id", editingTeacher.id);
@@ -188,7 +206,7 @@ export default function TeachersPage() {
         return;
       }
     } else {
-      const { error: insertError } = await supabase
+      const { error: insertError } = await client
         .from("teachers")
         .insert([payload]);
 
@@ -209,7 +227,14 @@ export default function TeachersPage() {
     if (!confirmed) return;
 
     setError(null);
-    const { error: deleteError } = await supabase
+
+    const client = supabase;
+    if (!client) {
+      setError(SUPABASE_UNAVAILABLE_ERROR);
+      return;
+    }
+
+    const { error: deleteError } = await client
       .from("teachers")
       .delete()
       .eq("id", teacher.id);
