@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   GraduationCap,
   User,
@@ -73,21 +74,23 @@ export default function TeacherDashboard() {
 
     async function loadDashboard() {
       try {
-        if (!supabase) {
+        const client = supabase;
+
+        if (!client) {
           throw new Error("Database connection is not configured.");
         }
 
         const {
           data: { user },
           error: authError,
-        } = await supabase.auth.getUser();
+        } = await client.auth.getUser();
 
         if (authError || !user) {
           router.replace("/login");
           return;
         }
 
-        const { data: profile, error: profileError } = await supabase
+        const { data: profile, error: profileError } = await client
           .from("profiles")
           .select("role")
           .eq("id", user.id)
@@ -95,7 +98,10 @@ export default function TeacherDashboard() {
 
         if (profileError) throw profileError;
 
-        if (profile?.role === "admin" || profile?.role === "platform_owner") {
+        if (
+          profile?.role === "admin" ||
+          profile?.role === "platform_owner"
+        ) {
           router.replace("/");
           return;
         }
@@ -106,12 +112,12 @@ export default function TeacherDashboard() {
         }
 
         if (profile?.role !== "teacher") {
-          await supabase.auth.signOut();
+          await client.auth.signOut();
           router.replace("/login");
           return;
         }
 
-        const { data: teacherData, error: teacherError } = await supabase
+        const { data: teacherData, error: teacherError } = await client
           .from("teachers")
           .select(
             "id, full_name, employee_no, designation, qualification, email, phone, status"
@@ -131,9 +137,11 @@ export default function TeacherDashboard() {
           setTeacher(teacherData as TeacherData);
         }
 
-        const { data: lessonData, error: lessonError } = await supabase
+        const { data: lessonData, error: lessonError } = await client
           .from("timetable")
-          .select("id, class_id, subject, day_of_week, start_time, end_time, room")
+          .select(
+            "id, class_id, subject, day_of_week, start_time, end_time, room"
+          )
           .eq("teacher_id", teacherData.id);
 
         if (lessonError) throw lessonError;
@@ -151,7 +159,7 @@ export default function TeacherDashboard() {
         let classMap = new Map<string, ClassData>();
 
         if (classIds.length > 0) {
-          const { data: classData, error: classError } = await supabase
+          const { data: classData, error: classError } = await client
             .from("classes")
             .select("id, name, section")
             .in("id", classIds);
@@ -186,6 +194,7 @@ export default function TeacherDashboard() {
           const index = DAYS.findIndex(
             (item) => item.toLowerCase() === day.toLowerCase()
           );
+
           return index === -1 ? 99 : index;
         };
 
@@ -226,11 +235,13 @@ export default function TeacherDashboard() {
   }, [router]);
 
   async function handleLogout() {
-    if (!supabase) return;
+    const client = supabase;
+
+    if (!client) return;
 
     setLoggingOut(true);
 
-    await supabase.auth.signOut();
+    await client.auth.signOut();
 
     router.replace("/login");
   }
@@ -246,6 +257,7 @@ export default function TeacherDashboard() {
       icon: CalendarCheck,
       color: "#16794b",
       background: "#e9f8ef",
+      href: "/teacher-attendance",
     },
     {
       title: "Homework & Assignments",
@@ -253,6 +265,7 @@ export default function TeacherDashboard() {
       icon: BookOpen,
       color: "#c17a20",
       background: "#fff5e6",
+      href: "/teacher-homework",
     },
     {
       title: "Examination Marks",
@@ -260,6 +273,7 @@ export default function TeacherDashboard() {
       icon: ClipboardList,
       color: "#8056b5",
       background: "#f3edff",
+      href: "/teacher-examinations",
     },
     {
       title: "Student Submissions",
@@ -267,6 +281,7 @@ export default function TeacherDashboard() {
       icon: Users,
       color: "#2563a6",
       background: "#eaf2ff",
+      href: "/teacher-submissions",
     },
     {
       title: "Announcements",
@@ -274,6 +289,7 @@ export default function TeacherDashboard() {
       icon: Bell,
       color: "#bd5570",
       background: "#fff0f3",
+      href: "/teacher-announcements",
     },
   ];
 
@@ -301,7 +317,9 @@ export default function TeacherDashboard() {
           }
 
           @keyframes spin {
-            to { transform: rotate(360deg); }
+            to {
+              transform: rotate(360deg);
+            }
           }
         `}</style>
       </main>
@@ -595,7 +613,11 @@ export default function TeacherDashboard() {
             const Icon = tool.icon;
 
             return (
-              <div className="tool-card" key={tool.title}>
+              <Link
+                href={tool.href}
+                className="tool-card"
+                key={tool.title}
+              >
                 <div
                   className="tool-icon"
                   style={{
@@ -612,10 +634,10 @@ export default function TeacherDashboard() {
                 </div>
 
                 <div className="tool-footer">
-                  <span>Coming in next update</span>
+                  <span>Open service</span>
                   <ArrowRight size={16} />
                 </div>
-              </div>
+              </Link>
             );
           })}
         </div>
@@ -1024,6 +1046,24 @@ export default function TeacherDashboard() {
           background: white;
           display: flex;
           flex-direction: column;
+          text-decoration: none;
+          color: inherit;
+          cursor: pointer;
+          transition:
+            transform 0.2s ease,
+            box-shadow 0.2s ease,
+            border-color 0.2s ease;
+        }
+
+        .tool-card:hover {
+          transform: translateY(-4px);
+          border-color: #b8d5c5;
+          box-shadow: 0 10px 25px rgba(24,65,48,0.09);
+        }
+
+        .tool-card:focus-visible {
+          outline: 3px solid #28765d;
+          outline-offset: 3px;
         }
 
         .tool-icon {
@@ -1081,7 +1121,9 @@ export default function TeacherDashboard() {
         }
 
         @keyframes spin {
-          to { transform: rotate(360deg); }
+          to {
+            transform: rotate(360deg);
+          }
         }
 
         @media (max-width: 850px) {
