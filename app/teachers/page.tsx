@@ -29,6 +29,7 @@ type Teacher = {
 type TeacherForm = {
   employee_no: string;
   full_name: string;
+  username: string;
   email: string;
   password: string;
   phone: string;
@@ -44,6 +45,7 @@ type TeacherForm = {
 const EMPTY_FORM: TeacherForm = {
   employee_no: "",
   full_name: "",
+  username: "",
   email: "",
   password: "",
   phone: "",
@@ -158,6 +160,7 @@ export default function TeachersPage() {
     setForm({
       employee_no: teacher.employee_no ?? "",
       full_name: teacher.full_name ?? "",
+      username: "",
       email: teacher.email ?? "",
       password: "",
       phone: teacher.phone ?? "",
@@ -212,28 +215,30 @@ export default function TeachersPage() {
       return;
     }
 
-    const email = form.email.trim().toLowerCase();
+    const username = form.username.trim().toLowerCase();
 
-    if (!editingTeacher && !email) {
-      setError(
-        "A teacher email address is required to create a login account."
-      );
-      setSaving(false);
-      return;
-    }
+    if (!editingTeacher) {
+      if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+        setError(
+          "Username must be 3–30 characters and contain only letters, numbers, dots, underscores, or hyphens."
+        );
+        setSaving(false);
+        return;
+      }
 
-    if (!editingTeacher && form.password.length < 8) {
-      setError(
-        "The teacher password must contain at least 8 characters."
-      );
-      setSaving(false);
-      return;
+      if (form.password.length < 8) {
+        setError(
+          "The password must contain at least 8 characters."
+        );
+        setSaving(false);
+        return;
+      }
     }
 
     const payload = {
       employee_no: form.employee_no.trim(),
       full_name: form.full_name.trim(),
-      email: nullableText(email),
+      email: nullableText(form.email)?.toLowerCase() ?? null,
       phone: nullableText(form.phone),
       gender: nullableText(form.gender),
       designation: nullableText(form.designation),
@@ -265,7 +270,7 @@ export default function TeachersPage() {
 
       setSuccess("Teacher updated successfully.");
     } else {
-      // CREATE TEACHER AND LOGIN ACCOUNT AUTOMATICALLY
+      // CREATE TEACHER AND USERNAME LOGIN ACCOUNT
       try {
         const response = await fetch("/api/teachers", {
           method: "POST",
@@ -274,6 +279,7 @@ export default function TeachersPage() {
           },
           body: JSON.stringify({
             ...payload,
+            username,
             password: form.password,
           }),
         });
@@ -281,18 +287,19 @@ export default function TeachersPage() {
         const result = (await response.json()) as {
           error?: string;
           message?: string;
+          username?: string;
         };
 
         if (!response.ok) {
           throw new Error(
             result.error ||
               result.message ||
-              "Failed to create teacher."
+              "Failed to create teacher account."
           );
         }
 
         setSuccess(
-          "Teacher created successfully. Their login account and teacher profile have been created."
+          `Teacher and login account created successfully. Username: ${result.username ?? username}`
         );
       } catch (requestError) {
         setError(
@@ -358,7 +365,7 @@ export default function TeachersPage() {
           </h1>
 
           <p className="text-sm text-gray-500">
-            Manage teacher records, designations, and status.
+            Manage teacher records, login accounts, designations, and status.
           </p>
         </div>
 
@@ -535,10 +542,11 @@ export default function TeachersPage() {
             </div>
 
             {!editingTeacher && (
-              <p className="mb-4 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800">
-                A login account will be created automatically
-                for this teacher. Provide an email address and
-                a password of at least 8 characters.
+              <p className="mb-4 rounded-md bg-blue-50 px-3 py-3 text-sm text-blue-800">
+                Create a teacher login account by assigning a
+                username and password. The teacher will use
+                these credentials to sign in to ZAMORA.
+                An email address is optional.
               </p>
             )}
 
@@ -583,26 +591,60 @@ export default function TeachersPage() {
                 />
               </label>
 
-              {/* EMAIL */}
+              {/* USERNAME */}
+
+              {!editingTeacher && (
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">
+                    Login Username *
+                  </span>
+
+                  <input
+                    required
+                    type="text"
+                    minLength={3}
+                    maxLength={30}
+                    value={form.username}
+                    onChange={(e) =>
+                      updateField(
+                        "username",
+                        e.target.value.toLowerCase().replace(/\s/g, "")
+                      )
+                    }
+                    placeholder="e.g. teacher001"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="w-full rounded-md border border-gray-300 px-3 py-2"
+                  />
+
+                  <span className="mt-1 block text-xs text-gray-500">
+                    3–30 characters. Letters, numbers, dots,
+                    underscores and hyphens.
+                  </span>
+                </label>
+              )}
+
+              {/* OPTIONAL EMAIL */}
 
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">
-                  Email *
+                  Email (Optional)
                 </span>
 
                 <input
-                  required={!editingTeacher}
                   type="email"
                   value={form.email}
                   onChange={(e) =>
                     updateField("email", e.target.value)
                   }
                   autoComplete="email"
+                  placeholder="Teacher email address"
                   className="w-full rounded-md border border-gray-300 px-3 py-2"
                 />
               </label>
 
-              {/* PASSWORD - ONLY WHEN CREATING */}
+              {/* PASSWORD */}
 
               {!editingTeacher && (
                 <label className="block text-sm">
@@ -619,6 +661,7 @@ export default function TeachersPage() {
                       updateField("password", e.target.value)
                     }
                     autoComplete="new-password"
+                    placeholder="Create a password"
                     className="w-full rounded-md border border-gray-300 px-3 py-2"
                   />
 
