@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -129,11 +130,10 @@ export default function LoginAccountsPage() {
     }
   }
 
+  // Show all eligible records, including those without
+  // an institution ID.
   const availablePeople = people.filter(
-    (person) =>
-      !person.has_login &&
-      !person.profile_id &&
-      Boolean(person.institution_id)
+    (person) => !person.has_login && !person.profile_id
   );
 
   const accountsCreated = people.filter(
@@ -148,7 +148,6 @@ export default function LoginAccountsPage() {
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
       <div className="mx-auto max-w-5xl space-y-6">
 
-        {/* Page Heading */}
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-700">
             ZAMORA Management
@@ -164,7 +163,6 @@ export default function LoginAccountsPage() {
           </p>
         </div>
 
-        {/* Account Type */}
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold text-slate-800">
             Select Account Type
@@ -196,7 +194,6 @@ export default function LoginAccountsPage() {
           </div>
         </div>
 
-        {/* Account Statistics */}
         <div className="grid grid-cols-2 gap-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <p className="text-sm text-slate-500">
@@ -219,7 +216,6 @@ export default function LoginAccountsPage() {
           </div>
         </div>
 
-        {/* Create Account Form */}
         <form
           onSubmit={createAccount}
           className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
@@ -235,7 +231,6 @@ export default function LoginAccountsPage() {
             </p>
           </div>
 
-          {/* Select Person */}
           <div>
             <label className="mb-2 block text-sm font-semibold text-slate-700">
               Select {accountType}
@@ -283,7 +278,6 @@ export default function LoginAccountsPage() {
             )}
           </div>
 
-          {/* Username */}
           <div>
             <label className="mb-2 block text-sm font-semibold text-slate-700">
               Username
@@ -310,7 +304,6 @@ export default function LoginAccountsPage() {
             </p>
           </div>
 
-          {/* Password */}
           <div>
             <label className="mb-2 block text-sm font-semibold text-slate-700">
               Password
@@ -334,7 +327,6 @@ export default function LoginAccountsPage() {
             </p>
           </div>
 
-          {/* Messages */}
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
               {error}
@@ -347,7 +339,6 @@ export default function LoginAccountsPage() {
             </div>
           )}
 
-          {/* Submit */}
           <button
             type="submit"
             disabled={
@@ -363,7 +354,6 @@ export default function LoginAccountsPage() {
           </button>
         </form>
 
-        {/* Existing Accounts */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 p-5">
             <h2 className="text-lg font-bold text-slate-800">
@@ -413,7 +403,6 @@ export default function LoginAccountsPage() {
           )}
         </section>
 
-        {/* Refresh */}
         <button
           type="button"
           onClick={() => loadPeople(accountType)}
