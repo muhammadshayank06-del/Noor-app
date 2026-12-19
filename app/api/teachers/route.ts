@@ -1,251 +1,210 @@
-import { NextResponse } from "next/server";
-import { createClient as createUserClient } from "../../../lib/supabase/server";
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { NextResponse, type NextRequest } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { createClient as createServerSupabase } from "@/lib/supabase/server";
 
-export async function POST(request: Request) {
-  let authUserId: string | null = null;
-  let profileCreated = false;
+type CreateTeacherBody = {
+  employee_no?: string;
+  full_name?: string;
+  email?: string;
+  password?: string;
+  phone?: string | null;
+  gender?: string | null;
+  designation?: string | null;
+  qualification?: string | null;
+  address?: string | null;
+  joining_date?: string | null;
+  salary?: number | string | null;
+  status?: string | null;
+  institution_id?: string | null;
+};
 
+const ADMIN_ROLES = new Set(["admin", "platform_owner"]);
+
+function normalizeNullableString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = typeof value === "number" ? value : Number(String(value).trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function getServiceRoleClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !serviceKey) {
+    return null;
+  }
+
+  return createClient(url, serviceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}
+
+export async function POST(request: NextRequest) {
   try {
-    // Verify the currently logged-in user.
-    const userClient = await createUserClient();
-
+    const supabaseServer = await createServerSupabase();
     const {
-      data: { user },
-      error: userError,
-    } = await userClient.auth.getUser();
+      data: { user: caller },
+      error: authError,
+    } = await supabaseServer.auth.getUser();
 
-    if (userError || !user) {
-      return NextResponse.json(
-        { error: "You must be logged in to create a teacher." },
-        { status: 401 }
-      );
+    if (authError || !caller) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Check the logged-in user's profile and institution.
-    const { data: adminProfile, error: profileError } =
-      await userClient
-        .from("profiles")
-        .select("role, institution_id")
-        .eq("id", user.id)
-        .maybeSingle();
+    const { data: callerProfile, error: callerProfileError } = await supabaseServer
+      .from("profiles")
+      .select("role, institution_id")
+      .eq("id", caller.id)
+      .maybeSingle();
 
-    if (profileError || !adminProfile) {
+    if (callerProfileError || !callerProfile) {
       return NextResponse.json(
-        { error: "Your admin profile could not be verified." },
+        { error: "Unable to verify caller profile." },
         { status: 403 }
       );
     }
 
-    if (!["admin", "platform_owner"].includes(adminProfile.role)) {
+    if (!ADMIN_ROLES.has(String(callerProfile.role ?? "").toLowerCase())) {
       return NextResponse.json(
-        { error: "You are not authorized to create teacher accounts." },
+        { error: "Forbidden: admin privileges are required." },
         { status: 403 }
       );
     }
 
-    if (!adminProfile.institution_id) {
+    const adminClient = getServiceRoleClient();
+    if (!adminClient) {
       return NextResponse.json(
-        { error: "Your admin account is not linked to an institution." },
-        { status: 400 }
-      );
-    }
-
-    // Check the server-only service role key.
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-    if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json(
-        { error: "Server configuration is incomplete." },
+        { error: "Server Supabase service role configuration is missing." },
         { status: 500 }
       );
     }
 
-    // Create a privileged Supabase client on the server only.
-    const supabaseAdmin = createSupabaseClient(
-      supabaseUrl,
-      serviceRoleKey,
-      {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false,
-        },
-      }
-    );
+    let body: CreateTeacherBody;
+    try {
+      body = (await request.json()) as CreateTeacherBody;
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON payload." }, { status: 400 });
+    }
 
-    const body = await request.json();
+    const employeeNo = body.employee_no?.trim() ?? "";
+    const fullName = body.full_name?.trim() ?? "";
+    const email = body.email?.trim().toLowerCase() ?? "";
+    const password = body.password ?? "";
 
-    const employee_no = String(body.employee_no || "").trim();
-    const full_name = String(body.full_name || "").trim();
-    const email = String(body.email || "").trim().toLowerCase();
-    const password = String(body.password || "");
-    const phone = String(body.phone || "").trim();
-    const designation = String(body.designation || "").trim();
-    const gender = String(body.gender || "").trim();
-    const address = String(body.address || "").trim();
-    const qualification = String(body.qualification || "").trim();
-    const joining_date = body.joining_date || null;
-    const status = body.status || "active";
-
-    const salary =
-      body.salary === "" || body.salary === null || body.salary === undefined
-        ? null
-        : Number(body.salary);
-
-    // Validate required information.
-    if (!employee_no || !full_name || !email || !password) {
+    if (!employeeNo || !fullName || !email || !password) {
       return NextResponse.json(
-        {
-          error:
-            "Employee number, full name, email and login password are required.",
-        },
+        { error: "employee_no, full_name, email, and password are required." },
         { status: 400 }
       );
     }
 
     if (password.length < 8) {
       return NextResponse.json(
-        { error: "The login password must contain at least 8 characters." },
+        { error: "Password must be at least 8 characters long." },
         { status: 400 }
       );
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return NextResponse.json(
-        { error: "Please enter a valid email address." },
-        { status: 400 }
-      );
-    }
+    const institutionId =
+      normalizeNullableString(body.institution_id) ??
+      (callerProfile.institution_id ? String(callerProfile.institution_id) : null);
 
-    if (salary !== null && (!Number.isFinite(salary) || salary < 0)) {
-      return NextResponse.json(
-        { error: "Please enter a valid salary." },
-        { status: 400 }
-      );
-    }
-
-    // Prevent duplicate employee numbers in this institution.
-    const { data: existingTeacher, error: duplicateError } =
-      await supabaseAdmin
-        .from("teachers")
-        .select("id")
-        .eq("employee_no", employee_no)
-        .eq("institution_id", adminProfile.institution_id)
-        .maybeSingle();
-
-    if (duplicateError) {
-      return NextResponse.json(
-        { error: "Could not check the employee number." },
-        { status: 500 }
-      );
-    }
-
-    if (existingTeacher) {
-      return NextResponse.json(
-        { error: "This employee number is already in use." },
-        { status: 409 }
-      );
-    }
-
-    // Create the teacher's Supabase Auth login.
-    const { data: authData, error: authError } =
-      await supabaseAdmin.auth.admin.createUser({
+    // 1. Create Supabase Auth account
+    const { data: createdAuth, error: createUserError } =
+      await adminClient.auth.admin.createUser({
         email,
         password,
         email_confirm: true,
         user_metadata: {
-          full_name,
+          full_name: fullName,
+          role: "teacher",
         },
       });
 
-    if (authError || !authData.user) {
+    if (createUserError || !createdAuth.user) {
       return NextResponse.json(
-        { error: authError?.message || "Could not create the login account." },
+        { error: createUserError?.message ?? "Failed to create auth account." },
         { status: 400 }
       );
     }
 
-    authUserId = authData.user.id;
+    const newUserId = createdAuth.user.id;
 
-    // Create the teacher's profile with the teacher role.
-    const { error: newProfileError } = await supabaseAdmin
+    // 2. Link / upsert profile row with role "teacher"
+    const profilePayload: Record<string, unknown> = {
+      id: newUserId,
+      email,
+      full_name: fullName,
+      role: "teacher",
+    };
+    if (institutionId) {
+      profilePayload.institution_id = institutionId;
+    }
+
+    const { error: profileError } = await adminClient
       .from("profiles")
-      .insert({
-        id: authUserId,
-        full_name,
-        email,
-        role: "teacher",
-        phone: phone || null,
-        institution_id: adminProfile.institution_id,
-        created_at: new Date().toISOString(),
-      });
+      .upsert(profilePayload, { onConflict: "id" });
 
-    if (newProfileError) {
-      await supabaseAdmin.auth.admin.deleteUser(authUserId);
-      authUserId = null;
-
+    if (profileError) {
+      await adminClient.auth.admin.deleteUser(newUserId);
       return NextResponse.json(
-        { error: "Login was created, but the teacher profile could not be saved: " + newProfileError.message },
+        { error: `Profile setup failed: ${profileError.message}` },
         { status: 500 }
       );
     }
 
-    profileCreated = true;
+    // 3. Insert teacher record linked to profile_id
+    const teacherPayload: Record<string, unknown> = {
+      profile_id: newUserId,
+      employee_no: employeeNo,
+      full_name: fullName,
+      email,
+      phone: normalizeNullableString(body.phone),
+      gender: normalizeNullableString(body.gender),
+      designation: normalizeNullableString(body.designation),
+      qualification: normalizeNullableString(body.qualification),
+      address: normalizeNullableString(body.address),
+      joining_date: normalizeNullableString(body.joining_date),
+      salary: normalizeNullableNumber(body.salary),
+      status: normalizeNullableString(body.status) ?? "active",
+    };
+    if (institutionId) {
+      teacherPayload.institution_id = institutionId;
+    }
 
-    // Create the teacher's staff record and link it to the login.
-    const { data: teacher, error: teacherError } =
-      await supabaseAdmin
-        .from("teachers")
-        .insert({
-          profile_id: authUserId,
-          employee_no,
-          full_name,
-          designation: designation || null,
-          gender: gender || null,
-          phone: phone || null,
-          email,
-          address: address || null,
-          qualification: qualification || null,
-          joining_date,
-          salary,
-          status,
-          institution_id: adminProfile.institution_id,
-        })
-        .select("*")
-        .single();
+    const { data: teacherRow, error: teacherError } = await adminClient
+      .from("teachers")
+      .insert(teacherPayload)
+      .select("*")
+      .single();
 
     if (teacherError) {
-      // Roll back the profile and login if the staff record fails.
-      await supabaseAdmin
-        .from("profiles")
-        .delete()
-        .eq("id", authUserId);
-
-      profileCreated = false;
-
-      await supabaseAdmin.auth.admin.deleteUser(authUserId);
-      authUserId = null;
-
+      await adminClient.from("profiles").delete().eq("id", newUserId);
+      await adminClient.auth.admin.deleteUser(newUserId);
       return NextResponse.json(
-        { error: "The teacher record could not be saved: " + teacherError.message },
-        { status: 500 }
+        { error: `Teacher record failed: ${teacherError.message}` },
+        { status: 400 }
       );
     }
 
     return NextResponse.json(
       {
-        message: "Teacher and login account created successfully.",
-        teacher,
+        teacher: teacherRow,
+        user_id: newUserId,
       },
       { status: 201 }
     );
-  } catch (error) {
-    console.error("Teacher creation error:", error);
-
-    return NextResponse.json(
-      { error: "An unexpected error occurred while creating the teacher." },
-      { status: 500 }
-    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unexpected server error.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
