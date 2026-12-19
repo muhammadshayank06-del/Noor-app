@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -22,7 +21,6 @@ import {
   MoreHorizontal,
   Plus,
   Download,
-  TrendingUp,
   X,
   FileText,
   MessageSquare,
@@ -190,11 +188,27 @@ export default function Home() {
         .eq("id", user.id)
         .maybeSingle();
 
-      if (
-        profileError ||
-        !profile ||
-        !["admin", "platform_owner"].includes(profile.role)
-      ) {
+      // Invalid or missing profile
+      if (profileError || !profile) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      // Student accounts go to the student dashboard
+      if (profile.role === "student") {
+        router.replace("/student-dashboard");
+        return;
+      }
+
+      // Teacher accounts go to the teacher dashboard
+      if (profile.role === "teacher") {
+        router.replace("/teacher-dashboard");
+        return;
+      }
+
+      // Only admin and platform_owner can access this dashboard
+      if (!["admin", "platform_owner"].includes(profile.role)) {
         await supabase.auth.signOut();
         router.replace("/login");
         return;
@@ -489,6 +503,7 @@ export default function Home() {
   });
 
   const firstName = userName.trim().split(/\s+/)[0] || "Admin";
+
   const roleLabel =
     userRole === "platform_owner" ? "Platform Owner" : "Administrator";
 
