@@ -1,0 +1,413 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { createServerSupabase } from "../../../lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+
+const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+  },
+});
+
+type AccountType = "teacher" | "student";
+
+async function authorize() {
+  const serverSupabase = await createServerSupabase();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await serverSupabase.auth.getUser();
+
+  if (authError || !user) {
+    return {
+      error: NextResponse.json(
+        { error: "Please log in first." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const { data: profile, error: profileError } = await adminClient
+    .from("profiles")
+    .select("id, role, institution_id")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (
+    profileError ||
+    !profile ||
+    !["admin", "platform_owner"].includes(profile.role)
+  ) {
+    return {
+      error: NextResponse.json(
+        { error: "You are not authorized to manage login accounts." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { user, profile };
+}
+
+function validAccountType(value: unknown): value is AccountType {
+  return value === "teacher" || value === "student";
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    if (!supabaseUrl || !serviceRoleKey) {
+      return NextResponse.json(
+        { error: "Login Accounts service is not configured." },
+        { status: 500 }
+      );
+    }
+
+    const auth = await authorize();
+
+    if ("error" in auth) return auth.error;
+
+    const type = request.nextUrl.searchParams.get("type");
+
+    if (!validAccountType(type)) {
+      return NextResponse.json(
+        { error: "Invalid account type." },
+        { status: 400 }
+      );
+    }
+
+    const { data: records, error: recordsError } = await adminClient
+      .from(type === "teacher" ? "teachers" : "students")
+      .select("id, full_name, profile_id, institution_id")
+      .order("full_name");
+
+    if (recordsError) {
+      return NextResponse.json(
+        { error: recordsError.message },
+        { status: 500 }
+      );
+    }
+
+    const filteredRecords = (records || []).filter((record) => {
+      if (
+        auth.profile.institution_id &&
+        record.institution_id !== auth.profile.institution_id
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+
+    const profileIds = filteredRecords
+      .map((record) => record.profile_id)
+      .filter((id): id is string => Boolean(id));
+
+    let accounts: {
+      user_id: string;
+      username: string;
+      role: string;
+    }[] = [];
+
+    if (profileIds.length > 0) {
+      const { data, error } = await adminClient
+        .from("user_login_accounts")
+        .select("user_id, username, role")
+        .in("user_id", profileIds)
+        .eq("role", type);
+
+      if (error) {
+        return NextResponse.json(
+          { error: error.message },
+          { status: 500 }
+        );
+      }
+
+      accounts = data || [];
+    }
+
+    const people = filteredRecords.map((record) => {
+      const account = accounts.find(
+        (item) => item.user_id === record.profile_id
+      );
+
+      return {
+        ...record,
+        has_login: Boolean(account),
+        username: account?.username || null,
+      };
+    });
+
+    return NextResponse.json({ people });
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to load login accounts." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  let createdUserId: string | null = null;
+  let createdProfile = false;
+  let createdAccount = false;
+  let linkedRecord = false;
+
+  let table: "teachers" | "students" | null = null;
+  let recordId = "";
+  let originalProfileId: string | null = null;
+
+  try {
+    if (!supabaseUrl || !serviceRoleKey) {
+      return NextResponse.json(
+        { error: "Login Accounts service is not configured." },
+        { status: 500 }
+      );
+    }
+
+    const auth = await authorize();
+
+    if ("error" in auth) return auth.error;
+
+    const body = await request.json();
+
+    recordId =
+      typeof body.record_id === "string" ? body.record_id : "";
+
+    const username =
+      typeof body.username === "string"
+        ? body.username.trim().toLowerCase()
+        : "";
+
+    const password =
+      typeof body.password === "string" ? body.password : "";
+
+    const accountType = body.account_type;
+
+    if (!recordId || !username || !password) {
+      return NextResponse.json(
+        { error: "Please provide the required account details." },
+        { status: 400 }
+      );
+    }
+
+    if (!validAccountType(accountType)) {
+      return NextResponse.json(
+        { error: "Invalid account type." },
+        { status: 400 }
+      );
+    }
+
+    if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+      return NextResponse.json(
+        {
+          error:
+            "Username must be 3–30 characters and use only letters, numbers, dots, underscores or hyphens.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (password.length < 8) {
+      return NextResponse.json(
+        { error: "Password must contain at least 8 characters." },
+        { status: 400 }
+      );
+    }
+
+    table = accountType === "teacher" ? "teachers" : "students";
+
+    const { data: person, error: personError } = await adminClient
+      .from(table)
+      .select("id, full_name, profile_id, institution_id")
+      .eq("id", recordId)
+      .maybeSingle();
+
+    if (personError || !person) {
+      return NextResponse.json(
+        { error: "Teacher or student record was not found." },
+        { status: 404 }
+      );
+    }
+
+    if (
+      auth.profile.institution_id &&
+      person.institution_id !== auth.profile.institution_id
+    ) {
+      return NextResponse.json(
+        { error: "You cannot manage this institution's account." },
+        { status: 403 }
+      );
+    }
+
+    originalProfileId = person.profile_id || null;
+
+    if (originalProfileId) {
+      const { data: existingAccount } = await adminClient
+        .from("user_login_accounts")
+        .select("id")
+        .eq("user_id", originalProfileId)
+        .maybeSingle();
+
+      if (existingAccount) {
+        return NextResponse.json(
+          { error: "This person already has a login account." },
+          { status: 409 }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          error:
+            "This record is already linked to a profile but has no login account. It needs account recovery before new credentials can be assigned.",
+        },
+        { status: 409 }
+      );
+    }
+
+    const { data: duplicateUsername, error: duplicateError } =
+      await adminClient
+        .from("user_login_accounts")
+        .select("id")
+        .ilike("username", username)
+        .maybeSingle();
+
+    if (duplicateError) {
+      return NextResponse.json(
+        { error: duplicateError.message },
+        { status: 500 }
+      );
+    }
+
+    if (duplicateUsername) {
+      return NextResponse.json(
+        { error: "This username is already in use." },
+        { status: 409 }
+      );
+    }
+
+    const internalEmail = `${username}@zamora-login.example.com`;
+
+    const { data: userData, error: userError } =
+      await adminClient.auth.admin.createUser({
+        email: internalEmail,
+        password,
+        email_confirm: true,
+        user_metadata: {
+          full_name: person.full_name,
+          username,
+          role: accountType,
+        },
+      });
+
+    if (userError || !userData.user) {
+      return NextResponse.json(
+        { error: userError?.message || "Unable to create login account." },
+        { status: 400 }
+      );
+    }
+
+    createdUserId = userData.user.id;
+
+    const profileData: {
+      id: string;
+      email: string;
+      full_name: string;
+      role: AccountType;
+      institution_id?: string;
+    } = {
+      id: createdUserId,
+      email: internalEmail,
+      full_name: person.full_name || "",
+      role: accountType,
+    };
+
+    if (person.institution_id) {
+      profileData.institution_id = person.institution_id;
+    }
+
+    const { error: profileError } = await adminClient
+      .from("profiles")
+      .upsert(profileData, { onConflict: "id" });
+
+    if (profileError) {
+      throw new Error(profileError.message);
+    }
+
+    createdProfile = true;
+
+    const { error: accountError } = await adminClient
+      .from("user_login_accounts")
+      .insert({
+        user_id: createdUserId,
+        username,
+        role: accountType,
+        institution_id: person.institution_id || null,
+      });
+
+    if (accountError) {
+      throw new Error(accountError.message);
+    }
+
+    createdAccount = true;
+
+    const { error: linkError } = await adminClient
+      .from(table)
+      .update({ profile_id: createdUserId })
+      .eq("id", recordId)
+      .is("profile_id", null);
+
+    if (linkError) {
+      throw new Error(linkError.message);
+    }
+
+    linkedRecord = true;
+
+    return NextResponse.json({
+      success: true,
+      message: "Login account created successfully.",
+      username,
+      user_id: createdUserId,
+    });
+  } catch (error) {
+    if (createdUserId) {
+      if (linkedRecord && table) {
+        await adminClient
+          .from(table)
+          .update({ profile_id: originalProfileId })
+          .eq("id", recordId);
+      }
+
+      if (createdAccount) {
+        await adminClient
+          .from("user_login_accounts")
+          .delete()
+          .eq("user_id", createdUserId);
+      }
+
+      if (createdProfile) {
+        await adminClient
+          .from("profiles")
+          .delete()
+          .eq("id", createdUserId);
+      }
+
+      await adminClient.auth.admin.deleteUser(createdUserId);
+    }
+
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unable to create login account.",
+      },
+      { status: 500 }
+    );
+  }
+}
