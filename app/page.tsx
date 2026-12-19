@@ -58,6 +58,7 @@ const nav: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Students", icon: GraduationCap, href: "/students" },
   { label: "Teachers", icon: Users, href: "/teachers" },
+  { label: "Login Accounts", icon: UserCog, href: "/login-accounts" },
   { label: "Classes & Subjects", icon: BookOpen, href: "/classes" },
   { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
   { label: "Fees", icon: Wallet, href: "/fees" },
