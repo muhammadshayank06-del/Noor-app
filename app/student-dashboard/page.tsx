@@ -71,7 +71,10 @@ export default function StudentDashboard() {
           throw profileError;
         }
 
-        if (profile?.role === "admin" || profile?.role === "platform_owner") {
+        if (
+          profile?.role === "admin" ||
+          profile?.role === "platform_owner"
+        ) {
           router.replace("/");
           return;
         }
@@ -184,7 +187,7 @@ export default function StudentDashboard() {
       title: "Homework",
       description: "View homework assigned by your teachers.",
       icon: BookOpen,
-      href: null,
+      href: "/student-dashboard/homework",
       color: "#c17a20",
       background: "#fff5e6",
     },
