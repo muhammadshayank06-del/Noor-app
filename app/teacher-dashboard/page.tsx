@@ -60,6 +60,43 @@ const DAYS = [
   "Sunday",
 ];
 
+// Extract useful messages from JavaScript and Supabase errors.
+function getErrorMessage(err: unknown): string {
+  if (err instanceof Error) {
+    return err.message;
+  }
+
+  if (typeof err === "string") {
+    return err;
+  }
+
+  if (typeof err === "object" && err !== null) {
+    const details = err as Record<string, unknown>;
+
+    const parts = [
+      details.message,
+      details.details,
+      details.hint,
+      details.code,
+    ].filter(
+      (value) =>
+        typeof value === "string" && value.trim().length > 0
+    );
+
+    if (parts.length > 0) {
+      return parts.join(" | ");
+    }
+
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return "An unknown database error occurred.";
+    }
+  }
+
+  return String(err || "An unknown error occurred.");
+}
+
 export default function TeacherDashboard() {
   const router = useRouter();
 
@@ -85,7 +122,11 @@ export default function TeacherDashboard() {
           error: authError,
         } = await client.auth.getUser();
 
-        if (authError || !user) {
+        if (authError) {
+          throw authError;
+        }
+
+        if (!user) {
           router.replace("/login");
           return;
         }
@@ -210,15 +251,11 @@ export default function TeacherDashboard() {
         if (active) {
           setLessons(formattedLessons);
         }
-      } catch (err) {
+      } catch (err: unknown) {
         console.error("Teacher dashboard error:", err);
 
         if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Unable to load your teacher dashboard."
-          );
+          setError(getErrorMessage(err));
         }
       } finally {
         if (active) {
@@ -373,6 +410,7 @@ export default function TeacherDashboard() {
             color: #718078;
             line-height: 1.6;
             font-size: 14px;
+            overflow-wrap: anywhere;
           }
 
           button {
