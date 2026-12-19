@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -146,6 +145,42 @@ const MODULES: ModuleItem[] = [
   },
 ];
 
+function getErrorMessage(err: unknown): string {
+  if (err instanceof Error) {
+    return err.message;
+  }
+
+  if (typeof err === "string") {
+    return err;
+  }
+
+  if (typeof err === "object" && err !== null) {
+    const details = err as Record<string, unknown>;
+
+    const parts = [
+      details.message,
+      details.details,
+      details.hint,
+      details.code,
+    ].filter(
+      (value) =>
+        typeof value === "string" && value.trim().length > 0
+    );
+
+    if (parts.length > 0) {
+      return parts.join(" | ");
+    }
+
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return "An unknown database error occurred.";
+    }
+  }
+
+  return String(err || "An unknown error occurred.");
+}
+
 function formatDate(value: string | null | undefined) {
   if (!value) return "Not scheduled";
 
@@ -233,7 +268,9 @@ export default function StudentDashboard() {
         error: authError,
       } = await supabase.auth.getUser();
 
-      if (authError || !user) {
+      if (authError) throw authError;
+
+      if (!user) {
         router.replace("/login");
         return;
       }
@@ -274,7 +311,9 @@ export default function StudentDashboard() {
       if (studentError) throw studentError;
 
       if (!studentData) {
-        throw new Error("Your student profile could not be found.");
+        throw new Error(
+          "Your student profile could not be found. Check that this login account is linked to the correct student record."
+        );
       }
 
       const currentStudent = studentData as StudentData;
@@ -493,14 +532,9 @@ export default function StudentDashboard() {
         setFees((feesResult.data || []) as FeeItem[]);
         setFeesAvailable(true);
       }
-    } catch (err) {
+    } catch (err: unknown) {
       console.error("Student dashboard error:", err);
-
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load your dashboard."
-      );
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -622,6 +656,7 @@ export default function StudentDashboard() {
             color: #718078;
             line-height: 1.6;
             font-size: 14px;
+            overflow-wrap: anywhere;
           }
 
           button {
