@@ -5,8 +5,9 @@ import { createClient as createServerSupabase } from "../../../lib/supabase/serv
 type CreateTeacherBody = {
   employee_no?: string;
   full_name?: string;
-  email?: string;
+  username?: string;
   password?: string;
+  email?: string;
   phone?: string | null;
   gender?: string | null;
   designation?: string | null;
@@ -19,33 +20,28 @@ type CreateTeacherBody = {
 
 const ADMIN_ROLES = new Set(["admin", "platform_owner"]);
 
-function normalizeNullableString(value: unknown): string | null {
+function normalizeString(value: unknown): string | null {
   if (typeof value !== "string") return null;
-
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  const result = value.trim();
+  return result || null;
 }
 
-function normalizeNullableNumber(value: unknown): number | null {
+function normalizeNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") {
     return null;
   }
 
-  const parsed =
-    typeof value === "number" ? value : Number(String(value).trim());
-
-  return Number.isFinite(parsed) ? parsed : null;
+  const result = Number(value);
+  return Number.isFinite(result) ? result : null;
 }
 
 function getServiceRoleClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!url || !serviceKey) {
-    return null;
-  }
+  if (!url || !key) return null;
 
-  return createClient(url, serviceKey, {
+  return createClient(url, key, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -54,8 +50,10 @@ function getServiceRoleClient() {
 }
 
 export async function POST(request: NextRequest) {
+  let adminClient: ReturnType<typeof getServiceRoleClient> = null;
+  let newUserId: string | null = null;
+
   try {
-    // Verify the signed-in user.
     const supabaseServer = await createServerSupabase();
 
     const {
@@ -65,76 +63,81 @@ export async function POST(request: NextRequest) {
 
     if (authError || !caller) {
       return NextResponse.json(
-        { error: "Unauthorized." },
+        { error: "Please sign in again." },
         { status: 401 }
       );
     }
 
-    // Verify the admin profile.
-    const { data: callerProfile, error: callerProfileError } =
+    const { data: callerProfile, error: profileCheckError } =
       await supabaseServer
         .from("profiles")
         .select("role, institution_id")
         .eq("id", caller.id)
         .maybeSingle();
 
-    if (callerProfileError || !callerProfile) {
+    if (profileCheckError || !callerProfile) {
       return NextResponse.json(
-        { error: "Unable to verify the signed-in user's profile." },
+        { error: "Unable to verify admin profile." },
         { status: 403 }
       );
     }
 
-    const callerRole = String(callerProfile.role ?? "").toLowerCase();
+    const role = String(callerProfile.role ?? "").toLowerCase();
 
-    if (!ADMIN_ROLES.has(callerRole)) {
+    if (!ADMIN_ROLES.has(role)) {
       return NextResponse.json(
-        { error: "Forbidden: admin privileges are required." },
+        { error: "Admin privileges are required." },
         { status: 403 }
       );
     }
 
-    // Use the institution belonging to the signed-in admin.
     const institutionId = callerProfile.institution_id
       ? String(callerProfile.institution_id)
       : null;
 
-    // Create secure server-side Supabase admin client.
-    const adminClient = getServiceRoleClient();
+    adminClient = getServiceRoleClient();
 
     if (!adminClient) {
       return NextResponse.json(
         {
           error:
-            "Server Supabase configuration is missing. Check Vercel environment variables.",
+            "Server configuration is missing. Check SUPABASE_SERVICE_ROLE_KEY in Vercel.",
         },
         { status: 500 }
       );
     }
 
-    // Read request data.
     let body: CreateTeacherBody;
 
     try {
-      body = (await request.json()) as CreateTeacherBody;
+      body = await request.json();
     } catch {
       return NextResponse.json(
-        { error: "Invalid JSON payload." },
+        { error: "Invalid request data." },
         { status: 400 }
       );
     }
 
-    const employeeNo = body.employee_no?.trim() ?? "";
-    const fullName = body.full_name?.trim() ?? "";
-    const email = body.email?.trim().toLowerCase() ?? "";
+    const employeeNo = normalizeString(body.employee_no);
+    const fullName = normalizeString(body.full_name);
+    const username = normalizeString(body.username)?.toLowerCase() ?? "";
     const password = body.password ?? "";
 
-    // Validate required fields.
-    if (!employeeNo || !fullName || !email || !password) {
+    if (!employeeNo || !fullName || !username || !password) {
       return NextResponse.json(
         {
           error:
-            "Employee number, full name, email, and password are required.",
+            "Employee number, full name, username, and password are required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+      return NextResponse.json(
+        {
+          error:
+            "Username must be 3–30 characters and contain only letters, numbers, dots, underscores, or hyphens.",
         },
         { status: 400 }
       );
@@ -142,12 +145,12 @@ export async function POST(request: NextRequest) {
 
     if (password.length < 8) {
       return NextResponse.json(
-        { error: "Password must be at least 8 characters long." },
+        { error: "Password must contain at least 8 characters." },
         { status: 400 }
       );
     }
 
-    // Check for duplicate employee number.
+    // Check duplicate employee number.
     let duplicateQuery = adminClient
       .from("teachers")
       .select("id")
@@ -162,9 +165,7 @@ export async function POST(request: NextRequest) {
 
     if (duplicateError) {
       return NextResponse.json(
-        {
-          error: `Could not check employee number: ${duplicateError.message}`,
-        },
+        { error: duplicateError.message },
         { status: 500 }
       );
     }
@@ -176,35 +177,62 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // STEP 1: Create Supabase Authentication account.
-    const { data: createdAuth, error: createUserError } =
+    // Check username availability.
+    const { data: existingUsername, error: usernameError } =
+      await adminClient
+        .from("user_login_accounts")
+        .select("id")
+        .ilike("username", username)
+        .maybeSingle();
+
+    if (usernameError) {
+      return NextResponse.json(
+        { error: `Username check failed: ${usernameError.message}` },
+        { status: 500 }
+      );
+    }
+
+    if (existingUsername) {
+      return NextResponse.json(
+        { error: "This username is already taken." },
+        { status: 409 }
+      );
+    }
+
+    // Internal email used by Supabase Auth.
+    // Teachers will use their username, not this email, to log in.
+    const internalEmail = `${username}@zamora-login.example.com`;
+
+    // Create Auth account.
+    const { data: authData, error: authCreateError } =
       await adminClient.auth.admin.createUser({
-        email,
+        email: internalEmail,
         password,
         email_confirm: true,
         user_metadata: {
           full_name: fullName,
+          username,
           role: "teacher",
         },
       });
 
-    if (createUserError || !createdAuth.user) {
+    if (authCreateError || !authData.user) {
       return NextResponse.json(
         {
           error:
-            createUserError?.message ??
-            "Failed to create the teacher's login account.",
+            authCreateError?.message ??
+            "Could not create teacher login account.",
         },
         { status: 400 }
       );
     }
 
-    const newUserId = createdAuth.user.id;
+    newUserId = authData.user.id;
 
-    // STEP 2: Create teacher profile.
+    // Create profile.
     const profilePayload: Record<string, unknown> = {
       id: newUserId,
-      email,
+      email: internalEmail,
       full_name: fullName,
       role: "teacher",
     };
@@ -218,74 +246,91 @@ export async function POST(request: NextRequest) {
       .upsert(profilePayload, { onConflict: "id" });
 
     if (profileError) {
-      await adminClient.auth.admin.deleteUser(newUserId);
-
-      return NextResponse.json(
-        {
-          error: `Teacher profile setup failed: ${profileError.message}`,
-        },
-        { status: 500 }
-      );
+      throw new Error(`Profile creation failed: ${profileError.message}`);
     }
 
-    // STEP 3: Create teacher record.
+    // Save username and account link.
+    const loginPayload: Record<string, unknown> = {
+      user_id: newUserId,
+      username,
+      role: "teacher",
+    };
+
+    if (institutionId) {
+      loginPayload.institution_id = institutionId;
+    }
+
+    const { error: loginError } = await adminClient
+      .from("user_login_accounts")
+      .insert(loginPayload);
+
+    if (loginError) {
+      throw new Error(`Username setup failed: ${loginError.message}`);
+    }
+
+    // Create teacher record.
     const teacherPayload: Record<string, unknown> = {
       profile_id: newUserId,
       employee_no: employeeNo,
       full_name: fullName,
-      email,
-      phone: normalizeNullableString(body.phone),
-      gender: normalizeNullableString(body.gender),
-      designation: normalizeNullableString(body.designation),
-      qualification: normalizeNullableString(body.qualification),
-      address: normalizeNullableString(body.address),
-      joining_date: normalizeNullableString(body.joining_date),
-      salary: normalizeNullableNumber(body.salary),
-      status: normalizeNullableString(body.status) ?? "active",
+      email: normalizeString(body.email),
+      phone: normalizeString(body.phone),
+      gender: normalizeString(body.gender),
+      designation: normalizeString(body.designation),
+      qualification: normalizeString(body.qualification),
+      address: normalizeString(body.address),
+      joining_date: normalizeString(body.joining_date),
+      salary: normalizeNumber(body.salary),
+      status: normalizeString(body.status) ?? "active",
     };
 
     if (institutionId) {
       teacherPayload.institution_id = institutionId;
     }
 
-    const { data: teacherRow, error: teacherError } = await adminClient
-      .from("teachers")
-      .insert(teacherPayload)
-      .select("*")
-      .single();
+    const { data: teacherRow, error: teacherError } =
+      await adminClient
+        .from("teachers")
+        .insert(teacherPayload)
+        .select("*")
+        .single();
 
     if (teacherError) {
-      // Roll back profile and Auth account if teacher creation fails.
+      throw new Error(`Teacher record creation failed: ${teacherError.message}`);
+    }
+
+    return NextResponse.json(
+      {
+        message: "Teacher and login account created successfully.",
+        teacher: teacherRow,
+        user_id: newUserId,
+        username,
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Unexpected server error.";
+
+    // Clean up partially created accounts.
+    if (adminClient && newUserId) {
+      await adminClient
+        .from("user_login_accounts")
+        .delete()
+        .eq("user_id", newUserId);
+
+      await adminClient
+        .from("teachers")
+        .delete()
+        .eq("profile_id", newUserId);
+
       await adminClient
         .from("profiles")
         .delete()
         .eq("id", newUserId);
 
       await adminClient.auth.admin.deleteUser(newUserId);
-
-      return NextResponse.json(
-        {
-          error: `Teacher record creation failed: ${teacherError.message}`,
-        },
-        { status: 400 }
-      );
     }
-
-    // SUCCESS.
-    return NextResponse.json(
-      {
-        message: "Teacher account and record created successfully.",
-        teacher: teacherRow,
-        user_id: newUserId,
-      },
-      { status: 201 }
-    );
-
-  } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Unexpected server error.";
 
     return NextResponse.json(
       { error: message },
