@@ -1,7 +1,3 @@
-?variant="standard" id="63821"}
-**File:** `app/student-dashboard/page.tsx`
-
-```tsx
 "use client";
 
 import { useEffect, useState } from "react";
@@ -66,7 +62,9 @@ export default function StudentDashboard() {
           .maybeSingle();
 
         if (profileError || !profile) {
-          setError("Your account profile could not be found.");
+          if (active) {
+            setError("Your account profile could not be found.");
+          }
           return;
         }
 
@@ -79,7 +77,6 @@ export default function StudentDashboard() {
             await supabase.auth.signOut();
             router.replace("/login");
           }
-
           return;
         }
 
@@ -90,7 +87,11 @@ export default function StudentDashboard() {
           .maybeSingle();
 
         if (studentError || !studentData) {
-          setError("Your student record could not be found. Please contact your ZAMORA administrator.");
+          if (active) {
+            setError(
+              "Your student record could not be found. Please contact your ZAMORA administrator."
+            );
+          }
           return;
         }
 
@@ -109,7 +110,9 @@ export default function StudentDashboard() {
             setClassInfo(classData);
           }
         }
-      } catch {
+      } catch (err) {
+        console.error("Student dashboard error:", err);
+
         if (active) {
           setError("Unable to load your dashboard. Please try again.");
         }
@@ -131,13 +134,13 @@ export default function StudentDashboard() {
     if (!supabase) return;
 
     await supabase.auth.signOut();
-    router.replace("/login");
+    window.location.href = "/login";
   }
 
   if (loading) {
     return (
       <main style={styles.loading}>
-        <Loader2 size={35} className="spin" />
+        <Loader2 size={35} />
         <p>Loading your ZAMORA dashboard...</p>
       </main>
     );
@@ -177,6 +180,7 @@ export default function StudentDashboard() {
           <div style={styles.logo}>
             <GraduationCap size={27} />
           </div>
+
           <div>
             <h2 style={styles.brandName}>ZAMORA</h2>
             <small style={styles.tagline}>LEARN • GROW • SUCCEED</small>
@@ -221,7 +225,9 @@ export default function StudentDashboard() {
             <small>Class</small>
             <strong>
               {classInfo
-                ? `${classInfo.name}${classInfo.section ? ` - ${classInfo.section}` : ""}`
+                ? `${classInfo.name}${
+                    classInfo.section ? ` - ${classInfo.section}` : ""
+                  }`
                 : "Not assigned"}
             </strong>
           </div>
@@ -272,7 +278,9 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "24px",
     color: "#173c34",
     fontFamily: "Arial, sans-serif",
+    boxSizing: "border-box",
   },
+
   loading: {
     minHeight: "100vh",
     display: "flex",
@@ -285,6 +293,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "20px",
     textAlign: "center",
   },
+
   errorBox: {
     background: "#fff",
     padding: "30px",
@@ -293,6 +302,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: "100%",
     boxShadow: "0 8px 30px rgba(0,0,0,0.06)",
   },
+
   header: {
     maxWidth: "1200px",
     margin: "0 auto 35px",
@@ -301,11 +311,13 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "space-between",
     gap: "15px",
   },
+
   brand: {
     display: "flex",
     alignItems: "center",
     gap: "12px",
   },
+
   logo: {
     width: "48px",
     height: "48px",
@@ -315,16 +327,19 @@ const styles: Record<string, React.CSSProperties> = {
     display: "grid",
     placeItems: "center",
   },
+
   brandName: {
     margin: 0,
     fontSize: "23px",
     letterSpacing: "2px",
   },
+
   tagline: {
     fontSize: "9px",
     letterSpacing: "1px",
     color: "#78918a",
   },
+
   logout: {
     display: "flex",
     alignItems: "center",
@@ -337,6 +352,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
     cursor: "pointer",
   },
+
   welcome: {
     maxWidth: "1200px",
     margin: "0 auto 25px",
@@ -349,12 +365,14 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "space-between",
     gap: "20px",
   },
+
   eyebrow: {
     fontSize: "11px",
     letterSpacing: "2px",
     color: "#c6e8d8",
     fontWeight: 700,
   },
+
   welcomeIcon: {
     width: "85px",
     height: "85px",
@@ -363,6 +381,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "grid",
     placeItems: "center",
   },
+
   profileCard: {
     maxWidth: "1200px",
     margin: "0 auto 35px",
@@ -375,6 +394,7 @@ const styles: Record<string, React.CSSProperties> = {
     gap: "18px",
     flexWrap: "wrap",
   },
+
   profileIcon: {
     width: "55px",
     height: "55px",
@@ -383,23 +403,28 @@ const styles: Record<string, React.CSSProperties> = {
     display: "grid",
     placeItems: "center",
   },
+
   profileDetails: {
     display: "flex",
     gap: "30px",
     flexWrap: "wrap",
   },
+
   section: {
     maxWidth: "1200px",
     margin: "0 auto",
   },
+
   sectionHeading: {
     marginBottom: "20px",
   },
+
   grid: {
     display: "grid",
     gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
     gap: "17px",
   },
+
   moduleCard: {
     background: "#fff",
     border: "1px solid #e7eee9",
@@ -407,6 +432,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "22px",
     minHeight: "145px",
   },
+
   moduleIcon: {
     width: "48px",
     height: "48px",
@@ -414,10 +440,12 @@ const styles: Record<string, React.CSSProperties> = {
     display: "grid",
     placeItems: "center",
   },
+
   comingSoon: {
     color: "#82958d",
     fontSize: "12px",
   },
+
   button: {
     background: "#123c35",
     color: "#fff",
@@ -426,6 +454,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "12px 18px",
     cursor: "pointer",
   },
+
   footer: {
     maxWidth: "1200px",
     margin: "55px auto 0",
@@ -434,4 +463,3 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: "12px",
   },
 };
-```
