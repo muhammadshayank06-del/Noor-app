@@ -1,8 +1,16 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "../../lib/supabase";
 
 type AccountType = "student" | "teacher";
+
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
 
 type Person = {
   id: string;
@@ -116,6 +124,46 @@ const ZAMORA_ACCOUNTS_CSS = `
     color: #7d798a;
     font-size: 13px;
     line-height: 1.55;
+  }
+
+  /* Tenant Context Bar */
+  .za-tenant-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+    border: 1px solid #e3d5ba;
+    border-radius: 14px;
+    background: #fffdf7;
+  }
+
+  @media (min-width: 640px) {
+    .za-tenant-bar {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+
+  .za-tenant-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: #6b4f26;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .za-tenant-select {
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid #d9c6a3;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #30344b;
+    font-size: 13.5px;
+    font-weight: 700;
+    outline: none;
   }
 
   /* Panels */
@@ -544,7 +592,13 @@ const ZAMORA_ACCOUNTS_CSS = `
 `;
 
 export default function LoginAccountsPage() {
+  const router = useRouter();
+
   const [accountType, setAccountType] = useState<AccountType>("student");
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [authorized, setAuthorized] = useState(false);
 
   const [people, setPeople] = useState<Person[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -558,42 +612,141 @@ export default function LoginAccountsPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  async function loadPeople(type: AccountType) {
-    setLoading(true);
-    setError("");
-    setSelectedId("");
+  const loadPeople = useCallback(
+    async (type: AccountType, targetInstitutionId?: string) => {
+      setLoading(true);
+      setError("");
+      setSelectedId("");
 
-    try {
-      const response = await fetch(`/api/login-accounts?type=${type}`, {
-        method: "GET",
-        credentials: "same-origin",
-        cache: "no-store",
-      });
+      try {
+        const params = new URLSearchParams({ type });
+        if (targetInstitutionId) {
+          params.set("institution_id", targetInstitutionId);
+        }
 
-      const data = await response.json();
+        const response = await fetch(`/api/login-accounts?${params.toString()}`, {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        });
 
-      if (!response.ok) {
-        throw new Error(data?.error || "Unable to load account records.");
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data?.error || "Unable to load account records.");
+        }
+
+        setPeople(data.people || []);
+      } catch (err) {
+        setPeople([]);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load account records."
+        );
+      } finally {
+        setLoading(false);
       }
-
-      setPeople(data.people || []);
-    } catch (err) {
-      setPeople([]);
-
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load account records."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
+    },
+    []
+  );
 
   useEffect(() => {
-    loadPeople(accountType);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountType]);
+    let active = true;
+
+    async function init() {
+      if (!supabase) {
+        setError("Supabase client is not configured.");
+        return;
+      }
+
+      const { data: userData, error: userError } = await supabase.auth.getUser();
+      if (userError || !userData.user) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role, institution_id")
+        .eq("id", userData.user.id)
+        .maybeSingle();
+
+      if (
+        profileError ||
+        !profile ||
+        !["admin", "platform_owner"].includes(profile.role)
+      ) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      if (!active) return;
+
+      const role = profile.role as "platform_owner" | "admin";
+      setUserRole(role);
+      setAuthorized(true);
+
+      if (role === "admin") {
+        const instId = profile.institution_id || "";
+        setSelectedInstitutionId(instId);
+        await loadPeople("student", instId);
+        return;
+      }
+
+      // Platform Owner: load institutions for campus switcher
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
+      if (!active) return;
+
+      if (instError) {
+        setError(instError.message);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInstId = available[0]?.id || "";
+      setSelectedInstitutionId(defaultInstId);
+
+      if (defaultInstId) {
+        await loadPeople("student", defaultInstId);
+      }
+    }
+
+    void init();
+
+    return () => {
+      active = false;
+    };
+  }, [router, loadPeople]);
+
+  async function handleAccountTypeSwitch(type: AccountType) {
+    setAccountType(type);
+    setMessage("");
+    setError("");
+    setUsername("");
+    setPassword("");
+    setShowPassword(false);
+    await loadPeople(type, selectedInstitutionId);
+  }
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    setMessage("");
+    setError("");
+    setUsername("");
+    setPassword("");
+    setShowPassword(false);
+    await loadPeople(accountType, newInstitutionId);
+  }
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -619,6 +772,7 @@ export default function LoginAccountsPage() {
           username: username.trim().toLowerCase(),
           password,
           account_type: accountType,
+          institution_id: selectedInstitutionId || undefined,
         }),
       });
 
@@ -637,7 +791,7 @@ export default function LoginAccountsPage() {
       setSelectedId("");
       setShowPassword(false);
 
-      await loadPeople(accountType);
+      await loadPeople(accountType, selectedInstitutionId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -652,6 +806,24 @@ export default function LoginAccountsPage() {
   const accountsCreated = people.filter((person) => person.has_login);
 
   const selectedPerson = people.find((person) => person.id === selectedId);
+
+  if (!authorized) {
+    return (
+      <main className="zamora-accounts-page">
+        <style dangerouslySetInnerHTML={{ __html: ZAMORA_ACCOUNTS_CSS }} />
+        <section className="za-hero">
+          <div>
+            <div className="za-badge">
+              <span className="za-badge-dot" />
+              ZAMORA Management
+            </div>
+            <h1 className="za-title">Login Accounts</h1>
+            <p className="za-subtitle">Verifying administrator access...</p>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="zamora-accounts-page">
@@ -671,6 +843,25 @@ export default function LoginAccountsPage() {
         </div>
       </section>
 
+      {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
+      {userRole === "platform_owner" && institutions.length > 0 && (
+        <section className="za-tenant-bar">
+          <span className="za-tenant-label">Viewing Institution Campus</span>
+          <select
+            className="za-tenant-select"
+            value={selectedInstitutionId}
+            onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+          >
+            {institutions.map((inst) => (
+              <option key={inst.id} value={inst.id}>
+                {inst.name}
+                {inst.code ? ` (${inst.code})` : ""}
+              </option>
+            ))}
+          </select>
+        </section>
+      )}
+
       {/* ACCOUNT TYPE SELECTOR */}
       <section className="za-panel">
         <h2 className="za-panel-title">Select Account Type</h2>
@@ -683,14 +874,7 @@ export default function LoginAccountsPage() {
             <button
               key={type}
               type="button"
-              onClick={() => {
-                setAccountType(type);
-                setMessage("");
-                setError("");
-                setUsername("");
-                setPassword("");
-                setShowPassword(false);
-              }}
+              onClick={() => void handleAccountTypeSwitch(type)}
               className={`za-type-btn ${accountType === type ? "active" : ""}`}
             >
               {type === "student" ? (
@@ -962,7 +1146,7 @@ export default function LoginAccountsPage() {
       {/* REFRESH BUTTON */}
       <button
         type="button"
-        onClick={() => loadPeople(accountType)}
+        onClick={() => void loadPeople(accountType, selectedInstitutionId)}
         disabled={loading || saving}
         className="za-btn-secondary"
       >
