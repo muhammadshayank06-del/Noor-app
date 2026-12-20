@@ -4,6 +4,18 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+type AuthContext = {
+  userId: string;
+  role: "platform_owner" | "admin";
+  institutionId: string | null;
+};
+
 type Announcement = {
   id: string;
   title: string;
@@ -11,6 +23,7 @@ type Announcement = {
   audience: string;
   published: boolean;
   created_at: string;
+  institution_id?: string | null;
 };
 
 const ZAMORA_ANNOUNCEMENTS_CSS = `
@@ -106,6 +119,25 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     color: #7d798a;
     font-size: 13px;
     line-height: 1.55;
+  }
+
+  .za-campus-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    border: 1px solid #dfc99f;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.85);
+    min-width: 240px;
+  }
+
+  .za-campus-label {
+    color: #8c682b;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.9px;
+    text-transform: uppercase;
   }
 
   /* Notice Banner */
@@ -532,6 +564,11 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
 export default function AnnouncementsPage() {
   const router = useRouter();
 
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [institutionName, setInstitutionName] = useState<string>("ZAMORA");
+
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -541,10 +578,10 @@ export default function AnnouncementsPage() {
   const [saving, setSaving] = useState(false);
   const [authorized, setAuthorized] = useState(false);
 
-  async function verifyAdmin() {
+  async function verifyAdmin(): Promise<AuthContext | null> {
     if (!supabase) {
       setNotice("Supabase is not configured.");
-      return false;
+      return null;
     }
 
     const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -552,12 +589,12 @@ export default function AnnouncementsPage() {
     if (userError || !userData.user) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, institution_id")
       .eq("id", userData.user.id)
       .maybeSingle();
 
@@ -568,44 +605,119 @@ export default function AnnouncementsPage() {
     ) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
+    const role = profile.role as "platform_owner" | "admin";
+    setUserRole(role);
     setAuthorized(true);
-    return true;
+
+    return {
+      userId: userData.user.id,
+      role,
+      institutionId: profile.institution_id ?? null,
+    };
   }
 
-  async function loadAnnouncements() {
-    if (!supabase) {
-      setNotice("Supabase is not configured.");
+  async function loadAnnouncements(targetInstitutionId: string) {
+    if (!supabase || !targetInstitutionId) {
+      setAnnouncements([]);
       setLoading(false);
       return;
     }
 
-    const isAdmin = await verifyAdmin();
-
-    if (!isAdmin) {
-      setLoading(false);
-      return;
-    }
+    setLoading(true);
 
     const { data, error } = await supabase
       .from("announcements")
-      .select("id, title, body, audience, published, created_at")
+      .select("id, title, body, audience, published, created_at, institution_id")
+      .eq("institution_id", targetInstitutionId)
       .order("created_at", { ascending: false });
 
     if (error) {
       setNotice(error.message);
     } else {
-      setAnnouncements(data || []);
+      setAnnouncements((data as Announcement[]) || []);
     }
 
     setLoading(false);
   }
 
   useEffect(() => {
-    loadAnnouncements();
+    let active = true;
+
+    async function initialize() {
+      const auth = await verifyAdmin();
+      if (!active || !auth || !supabase) {
+        setLoading(false);
+        return;
+      }
+
+      if (auth.role === "admin") {
+        if (!auth.institutionId) {
+          setNotice("Your administrator account has no institution assigned.");
+          setLoading(false);
+          return;
+        }
+
+        const { data: inst } = await supabase
+          .from("institutions")
+          .select("name")
+          .eq("id", auth.institutionId)
+          .maybeSingle();
+
+        if (!active) return;
+
+        setSelectedInstitutionId(auth.institutionId);
+        setInstitutionName(inst?.name || "ZAMORA");
+        await loadAnnouncements(auth.institutionId);
+        return;
+      }
+
+      // Platform Owner: load institutions for campus switcher
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
+      if (!active) return;
+
+      if (instError) {
+        setNotice(instError.message);
+        setLoading(false);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInst = available[0];
+      if (defaultInst) {
+        setSelectedInstitutionId(defaultInst.id);
+        setInstitutionName(defaultInst.name);
+        await loadAnnouncements(defaultInst.id);
+      } else {
+        setNotice(
+          "No institutions registered yet. Create an institution in the Platform Owner Console first."
+        );
+        setLoading(false);
+      }
+    }
+
+    void initialize();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    const chosen = institutions.find((i) => i.id === newInstitutionId);
+    setInstitutionName(chosen?.name || "ZAMORA");
+    setNotice("");
+    await loadAnnouncements(newInstitutionId);
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -618,17 +730,18 @@ export default function AnnouncementsPage() {
     setSaving(true);
     setNotice("");
 
-    const isAdmin = await verifyAdmin();
+    const auth = await verifyAdmin();
 
-    if (!isAdmin) {
+    if (!auth) {
       setSaving(false);
       return;
     }
 
-    const { data: userData, error: userError } = await supabase.auth.getUser();
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
 
-    if (userError || !userData.user) {
-      setNotice(userError?.message || "Please log in again.");
+    if (!activeInstitutionId) {
+      setNotice("Please select an institution first.");
       setSaving(false);
       return;
     }
@@ -638,7 +751,8 @@ export default function AnnouncementsPage() {
       body: body.trim(),
       audience,
       published: false,
-      created_by: userData.user.id,
+      created_by: auth.userId,
+      institution_id: activeInstitutionId,
     });
 
     if (error) {
@@ -648,7 +762,7 @@ export default function AnnouncementsPage() {
       setTitle("");
       setBody("");
       setAudience("all");
-      await loadAnnouncements();
+      await loadAnnouncements(activeInstitutionId);
     }
 
     setSaving(false);
@@ -657,14 +771,20 @@ export default function AnnouncementsPage() {
   async function togglePublished(item: Announcement) {
     if (!supabase) return;
 
-    const isAdmin = await verifyAdmin();
+    const auth = await verifyAdmin();
 
-    if (!isAdmin) return;
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) return;
 
     const { error } = await supabase
       .from("announcements")
       .update({ published: !item.published })
-      .eq("id", item.id);
+      .eq("id", item.id)
+      .eq("institution_id", activeInstitutionId);
 
     if (error) {
       setNotice(error.message);
@@ -674,7 +794,7 @@ export default function AnnouncementsPage() {
           ? "Announcement moved to draft."
           : "Announcement published."
       );
-      await loadAnnouncements();
+      await loadAnnouncements(activeInstitutionId);
     }
   }
 
@@ -696,7 +816,7 @@ export default function AnnouncementsPage() {
           <div>
             <div className="za-badge">
               <span className="za-badge-dot" />
-              ZAMORA Management
+              {institutionName} Management
             </div>
             <h1 className="za-title">Announcements</h1>
             <p className="za-subtitle">Verifying administrator access...</p>
@@ -715,7 +835,7 @@ export default function AnnouncementsPage() {
         <div>
           <div className="za-badge">
             <span className="za-badge-dot" />
-            ZAMORA Management
+            {institutionName} Management
           </div>
           <h1 className="za-title">Announcements</h1>
           <p className="za-subtitle">
@@ -723,6 +843,27 @@ export default function AnnouncementsPage() {
             teachers, and parents.
           </p>
         </div>
+
+        {userRole === "platform_owner" && institutions.length > 0 && (
+          <div className="za-campus-box">
+            <label htmlFor="za-campus-select" className="za-campus-label">
+              Viewing Institution Campus
+            </label>
+            <select
+              id="za-campus-select"
+              value={selectedInstitutionId}
+              onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+              className="za-select"
+            >
+              {institutions.map((inst) => (
+                <option key={inst.id} value={inst.id}>
+                  {inst.name}
+                  {inst.code ? ` (${inst.code})` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </section>
 
       {/* NOTICE BANNER */}
@@ -854,7 +995,11 @@ export default function AnnouncementsPage() {
           </div>
 
           <div className="za-full-span">
-            <button type="submit" disabled={saving} className="za-btn-primary">
+            <button
+              type="submit"
+              disabled={saving || !selectedInstitutionId}
+              className="za-btn-primary"
+            >
               <svg
                 width="17"
                 height="17"
@@ -878,7 +1023,7 @@ export default function AnnouncementsPage() {
         <div className="za-list-head">
           <h2 className="za-panel-title">Announcement List</h2>
           <p className="za-panel-subtitle">
-            All drafted and published announcements in ZAMORA.
+            All drafted and published announcements in {institutionName}.
           </p>
         </div>
 
@@ -919,7 +1064,7 @@ export default function AnnouncementsPage() {
                     className={
                       item.published ? "za-btn-draft" : "za-btn-publish"
                     }
-                    onClick={() => togglePublished(item)}
+                    onClick={() => void togglePublished(item)}
                   >
                     {item.published ? "Move to Draft" : "Publish"}
                   </button>
