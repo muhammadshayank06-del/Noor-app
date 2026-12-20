@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Building2,
   Calendar,
   CheckCircle2,
   Download,
@@ -30,6 +31,17 @@ type SchoolClass = {
   name: string;
   section: string | null;
   institution_id: string | null;
+};
+
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+type AuthContext = {
+  role: "platform_owner" | "admin";
+  institutionId: string | null;
 };
 
 type Student = {
@@ -83,7 +95,10 @@ export default function StudentsManagementPage() {
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [availableCols, setAvailableCols] = useState<Set<string>>(new Set());
-  const [institutionId, setInstitutionId] = useState<string | null>(null);
+
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
 
   // Filters
   const [selectedClassId, setSelectedClassId] = useState("");
@@ -121,7 +136,7 @@ export default function StudentsManagementPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState(false);
 
-  async function verifyAdmin() {
+  async function verifyAdmin(): Promise<AuthContext | null> {
     if (!supabase) {
       setNotice({ type: "err", text: "Supabase is not configured." });
       setLoading(false);
@@ -151,21 +166,48 @@ export default function StudentsManagementPage() {
       return null;
     }
 
-    setInstitutionId(profile.institution_id || null);
-    return profile;
+    const role = profile.role as "platform_owner" | "admin";
+    setUserRole(role);
+    setAuthorized(true);
+
+    return {
+      role,
+      institutionId: profile.institution_id ?? null,
+    };
   }
 
-  async function loadData(profileInstId?: string | null) {
+  async function loadData(targetInstitutionId: string) {
     if (!supabase) {
       setNotice({ type: "err", text: "Supabase is not configured." });
       setLoading(false);
       return;
     }
 
+    if (!targetInstitutionId) {
+      setClasses([]);
+      setStudents([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+
     const [classRes, studentRes, profilesRes] = await Promise.all([
-      supabase.from("classes").select("id, name, section, institution_id").order("name"),
-      supabase.from("students").select("*").order("full_name", { ascending: true }),
-      supabase.from("profiles").select("id, username, email").eq("role", "student"),
+      supabase
+        .from("classes")
+        .select("id, name, section, institution_id")
+        .eq("institution_id", targetInstitutionId)
+        .order("name"),
+      supabase
+        .from("students")
+        .select("*")
+        .eq("institution_id", targetInstitutionId)
+        .order("full_name", { ascending: true }),
+      supabase
+        .from("profiles")
+        .select("id, username, email")
+        .eq("role", "student")
+        .eq("institution_id", targetInstitutionId),
     ]);
 
     if (classRes.error || studentRes.error) {
@@ -177,14 +219,11 @@ export default function StudentsManagementPage() {
           "Could not load student records.",
       });
     } else {
-      const activeInst = profileInstId !== undefined ? profileInstId : institutionId;
-      const loadedClasses = ((classRes.data || []) as SchoolClass[])
-        .filter((c) => !activeInst || !c.institution_id || c.institution_id === activeInst)
-        .sort((a, b) => {
-          const idxA = CLASS_ORDER.indexOf(a.name);
-          const idxB = CLASS_ORDER.indexOf(b.name);
-          return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
-        });
+      const loadedClasses = ((classRes.data || []) as SchoolClass[]).sort((a, b) => {
+        const idxA = CLASS_ORDER.indexOf(a.name);
+        const idxB = CLASS_ORDER.indexOf(b.name);
+        return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
+      });
 
       const profileMap = new Map<string, { username?: string | null; email?: string | null }>();
       if (!profilesRes.error && Array.isArray(profilesRes.data)) {
@@ -291,20 +330,84 @@ export default function StudentsManagementPage() {
 
   useEffect(() => {
     let active = true;
+
     async function initialize() {
-      const profile = await verifyAdmin();
+      if (!supabase) {
+        setNotice({ type: "err", text: "Supabase is not configured." });
+        setLoading(false);
+        return;
+      }
+
+      const auth = await verifyAdmin();
+      if (!active || !auth) return;
+
+      if (auth.role === "admin") {
+        if (!auth.institutionId) {
+          setNotice({
+            type: "err",
+            text: "Your admin account is not linked to an institution. Please contact the Platform Owner.",
+          });
+          setLoading(false);
+          return;
+        }
+
+        setSelectedInstitutionId(auth.institutionId);
+        await loadData(auth.institutionId);
+        return;
+      }
+
+      // Platform Owner: load all institutions for campus switcher
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
       if (!active) return;
-      if (profile) {
-        setAuthorized(true);
-        await loadData(profile.institution_id || null);
+
+      if (instError) {
+        setNotice({ type: "err", text: instError.message });
+        setLoading(false);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInstId = available[0]?.id || "";
+      setSelectedInstitutionId(defaultInstId);
+
+      if (defaultInstId) {
+        await loadData(defaultInstId);
+      } else {
+        setNotice({
+          type: "err",
+          text: "No institutions found yet. Create an institution in the Platform Owner Console first.",
+        });
+        setLoading(false);
       }
     }
+
     void initialize();
+
     return () => {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    setSelectedClassId("");
+    setShowForm(false);
+    setEditingStudentId(null);
+    setNotice(null);
+    await loadData(newInstitutionId);
+  }
+
+  function activeInstitutionName(): string {
+    const found = institutions.find((i) => i.id === selectedInstitutionId);
+    return found ? found.name.toUpperCase() : "ZAMORA INSTITUTE OF EXCELLENCE";
+  }
 
   function generateNextAdmissionNo(offset = 1) {
     const year = new Date().getFullYear();
@@ -380,12 +483,12 @@ export default function StudentsManagementPage() {
     setShowForm(false);
   }
 
-  function buildSafeStudentPayload(targetClass: SchoolClass | null) {
+  function buildSafeStudentPayload(targetInstitutionId: string) {
     const basePayload: Record<string, unknown> = {
       admission_no: admissionNo.trim(),
       full_name: fullName.trim(),
       class_id: classId || null,
-      institution_id: targetClass?.institution_id || institutionId || null,
+      institution_id: targetInstitutionId,
       guardian_name: fatherName.trim() || null,
       guardian_phone: guardianPhone.trim() || null,
       date_of_birth: dateOfBirth || null,
@@ -452,22 +555,32 @@ export default function StudentsManagementPage() {
       }
     }
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({
+        type: "err",
+        text: "Please select an institution before saving a student.",
+      });
+      return;
+    }
 
     setSaving(true);
     setNotice(null);
 
-    const selectedClass = classes.find((c) => c.id === classId) || null;
-
     try {
-      const payload = buildSafeStudentPayload(selectedClass);
+      const payload = buildSafeStudentPayload(activeInstitutionId);
 
       if (editingStudentId) {
         const { error } = await supabase
           .from("students")
           .update(payload)
-          .eq("id", editingStudentId);
+          .eq("id", editingStudentId)
+          .eq("institution_id", activeInstitutionId);
 
         if (error) {
           if (error.message.includes("column")) {
@@ -477,7 +590,7 @@ export default function StudentsManagementPage() {
                 admission_no: admissionNo.trim(),
                 full_name: fullName.trim(),
                 class_id: classId || null,
-                institution_id: selectedClass?.institution_id || institutionId || null,
+                institution_id: activeInstitutionId,
                 guardian_name: fatherName.trim() || null,
                 guardian_phone: guardianPhone.trim() || null,
                 date_of_birth: dateOfBirth || null,
@@ -487,7 +600,8 @@ export default function StudentsManagementPage() {
                 address: address.trim() || null,
                 status: status || "active",
               })
-              .eq("id", editingStudentId);
+              .eq("id", editingStudentId)
+              .eq("institution_id", activeInstitutionId);
             if (retryErr) throw retryErr;
           } else {
             throw error;
@@ -509,6 +623,7 @@ export default function StudentsManagementPage() {
               username: cleanUsername,
               password: portalPassword.trim(),
               account_type: "student",
+              institution_id: activeInstitutionId,
             }),
           }).catch(() => null);
         }
@@ -534,7 +649,7 @@ export default function StudentsManagementPage() {
                 admission_no: admissionNo.trim(),
                 full_name: fullName.trim(),
                 class_id: classId || null,
-                institution_id: selectedClass?.institution_id || institutionId || null,
+                institution_id: activeInstitutionId,
                 guardian_name: fatherName.trim() || null,
                 guardian_phone: guardianPhone.trim() || null,
                 date_of_birth: dateOfBirth || null,
@@ -565,12 +680,17 @@ export default function StudentsManagementPage() {
               username: cleanUsername,
               password: portalPassword.trim(),
               account_type: "student",
+              institution_id: activeInstitutionId,
             }),
           });
 
           const result = await response.json();
           if (!response.ok) {
-            await supabase.from("students").delete().eq("id", insertedStudentId);
+            await supabase
+              .from("students")
+              .delete()
+              .eq("id", insertedStudentId)
+              .eq("institution_id", activeInstitutionId);
             throw new Error(
               result.error || "Login account creation failed. Student admission was cancelled."
             );
@@ -589,7 +709,7 @@ export default function StudentsManagementPage() {
       }
 
       resetForm();
-      await loadData();
+      await loadData(activeInstitutionId);
     } catch (err: unknown) {
       setNotice({
         type: "err",
@@ -607,13 +727,26 @@ export default function StudentsManagementPage() {
     );
     if (!confirmed) return;
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({ type: "err", text: "Institution context missing." });
+      return;
+    }
 
     setDeletingId(st.id);
     setNotice(null);
 
-    const { error } = await supabase.from("students").delete().eq("id", st.id);
+    const { error } = await supabase
+      .from("students")
+      .delete()
+      .eq("id", st.id)
+      .eq("institution_id", activeInstitutionId);
+
     if (error) {
       setNotice({ type: "err", text: error.message });
     } else {
@@ -622,7 +755,7 @@ export default function StudentsManagementPage() {
         text: `Removed student ${st.full_name || st.admission_no}.`,
       });
       if (editingStudentId === st.id) resetForm();
-      await loadData();
+      await loadData(activeInstitutionId);
     }
     setDeletingId(null);
   }
@@ -785,7 +918,7 @@ export default function StudentsManagementPage() {
         '"student@zamora.edu.pk"',
         '"adm2026001"',
         '"Zamora@123"',
-        '"Timergara, Dir Lower"',
+        '"Campus Address"',
         '"ACTIVE"',
       ]);
     }
@@ -838,8 +971,20 @@ export default function StudentsManagementPage() {
     const file = e.target.files?.[0];
     if (!file || !supabase) return;
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) {
+    const auth = await verifyAdmin();
+    if (!auth) {
+      e.target.value = "";
+      return;
+    }
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({
+        type: "err",
+        text: "Please select an institution before uploading students.",
+      });
       e.target.value = "";
       return;
     }
@@ -926,11 +1071,7 @@ export default function StudentsManagementPage() {
           admission_no: adm,
           full_name: sName,
           class_id: matchedClass ? matchedClass.id : existing?.class_id || null,
-          institution_id:
-            matchedClass?.institution_id ||
-            existing?.institution_id ||
-            institutionId ||
-            null,
+          institution_id: activeInstitutionId,
           guardian_name: fName || null,
           date_of_birth: dobVal,
           gender: genVal || null,
@@ -959,7 +1100,8 @@ export default function StudentsManagementPage() {
           const { error } = await supabase
             .from("students")
             .update(recordPayload)
-            .eq("id", existing.id);
+            .eq("id", existing.id)
+            .eq("institution_id", activeInstitutionId);
 
           if (error) {
             if (error.message.includes("column")) {
@@ -969,6 +1111,7 @@ export default function StudentsManagementPage() {
                   admission_no: adm,
                   full_name: sName,
                   class_id: matchedClass ? matchedClass.id : existing.class_id || null,
+                  institution_id: activeInstitutionId,
                   guardian_name: fName || null,
                   date_of_birth: dobVal,
                   gender: genVal || null,
@@ -977,7 +1120,8 @@ export default function StudentsManagementPage() {
                   address: addrVal || null,
                   status: resolvedStatus,
                 })
-                .eq("id", existing.id);
+                .eq("id", existing.id)
+                .eq("institution_id", activeInstitutionId);
               if (retryErr) throw retryErr;
             } else {
               throw error;
@@ -997,6 +1141,7 @@ export default function StudentsManagementPage() {
                 username: loginUserVal,
                 password: loginPassVal,
                 account_type: "student",
+                institution_id: activeInstitutionId,
               }),
             }).catch(() => null);
           }
@@ -1018,8 +1163,7 @@ export default function StudentsManagementPage() {
                   admission_no: adm,
                   full_name: sName,
                   class_id: matchedClass ? matchedClass.id : null,
-                  institution_id:
-                    matchedClass?.institution_id || institutionId || null,
+                  institution_id: activeInstitutionId,
                   guardian_name: fName || null,
                   date_of_birth: dobVal,
                   gender: genVal || null,
@@ -1052,6 +1196,7 @@ export default function StudentsManagementPage() {
                 username: loginUserVal,
                 password: loginPassVal,
                 account_type: "student",
+                institution_id: activeInstitutionId,
               }),
             }).catch(() => null);
           }
@@ -1071,7 +1216,7 @@ export default function StudentsManagementPage() {
         type: "ok",
         text: `Excel upload complete from "${file.name}"! Updated ${updatedCount} existing student(s) and added ${insertedCount} new student(s) directly in the app.`,
       });
-      await loadData();
+      await loadData(activeInstitutionId);
     } catch (err: unknown) {
       setNotice({
         type: "err",
@@ -1192,7 +1337,7 @@ export default function StudentsManagementPage() {
     ctx.fillStyle = "#9c752b";
     ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      "ZAMORA INSTITUTE OF EXCELLENCE  •  STUDENT PORTAL ACCESS & LOGIN CREDENTIALS",
+      `${activeInstitutionName()}  •  STUDENT PORTAL ACCESS & LOGIN CREDENTIALS`,
       width / 2,
       34
     );
@@ -1350,7 +1495,7 @@ export default function StudentsManagementPage() {
     ctx.fillStyle = "#9c752b";
     ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      "ZAMORA INSTITUTE OF EXCELLENCE  •  REGISTRAR & ADMISSIONS OFFICE",
+      `${activeInstitutionName()}  •  REGISTRAR & ADMISSIONS OFFICE`,
       width / 2,
       34
     );
@@ -1616,6 +1761,7 @@ export default function StudentsManagementPage() {
               <button
                 type="button"
                 onClick={openNewAdmissionForm}
+                disabled={!selectedInstitutionId}
                 style={goldPrimaryBtn}
               >
                 <Plus size={16} /> New Student Admission
@@ -1649,6 +1795,29 @@ export default function StudentsManagementPage() {
             </div>
           </div>
         </header>
+
+        {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
+        {userRole === "platform_owner" && institutions.length > 0 && (
+          <section style={tenantBarStyle} className="no-print">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Building2 size={16} color="#8f6922" />
+              <span style={{ fontSize: 12, fontWeight: 800, color: "#6b4f26", letterSpacing: 0.4, textTransform: "uppercase" }}>
+                Viewing Institution Campus
+              </span>
+            </div>
+            <select
+              value={selectedInstitutionId}
+              onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+              style={{ ...inputStyle, marginTop: 0, width: "auto", minWidth: 240, fontWeight: 700 }}
+            >
+              {institutions.map((inst) => (
+                <option key={inst.id} value={inst.id}>
+                  {inst.name} {inst.code ? `(${inst.code})` : ""}
+                </option>
+              ))}
+            </select>
+          </section>
+        )}
 
         {notice && (
           <div
@@ -1935,6 +2104,7 @@ export default function StudentsManagementPage() {
               <button
                 type="button"
                 onClick={handleDownloadClassExcel}
+                disabled={!selectedInstitutionId}
                 style={excelBtn}
               >
                 <Download size={16} />
@@ -1944,7 +2114,7 @@ export default function StudentsManagementPage() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingExcel}
+                disabled={uploadingExcel || !selectedInstitutionId}
                 style={goldPrimaryBtn}
               >
                 <Upload size={16} />
@@ -2396,6 +2566,20 @@ const headerCard: React.CSSProperties = {
   borderRadius: 18,
   padding: "20px 16px",
   boxShadow: "0 10px 30px rgba(84, 63, 30, 0.06)",
+};
+
+const tenantBarStyle: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
+  background: "#fffdf7",
+  border: "1px solid #e3d5ba",
+  borderRadius: 14,
+  padding: "12px 16px",
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 10,
 };
 
 const eyebrowBadge: React.CSSProperties = {
