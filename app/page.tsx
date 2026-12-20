@@ -27,7 +27,7 @@ import {
   UserCog,
   CalendarDays,
   Grid2X2,
-  Home as HomeIcon
+  Home as HomeIcon,
 } from "lucide-react";
 
 type NavItem = {
@@ -61,7 +61,7 @@ const nav: NavItem[] = [
   { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
   { label: "Fees", icon: Wallet, href: "/fees" },
   { label: "Fee Reports", icon: FileText, href: "/fees/reports" },
-  { label: "Examinations", icon: ClipboardList, href: "/exams" },
+  { label: "Examinations", icon: ClipboardList, href: "/examinations" },
   { label: "Exam Results", icon: ClipboardList, href: "/results" },
   { label: "Announcements", icon: Bell, href: "/announcements" },
   { label: "Homework", icon: FileText, href: "/homework" },
@@ -71,9 +71,1431 @@ const nav: NavItem[] = [
     label: "User Management",
     icon: UserCog,
     href: "/users",
-    ownerOnly: true
-  }
+    ownerOnly: true,
+  },
 ];
+
+const ZAMORA_DASHBOARD_CSS = `
+  .zamora-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    display: flex;
+    background: #f8f5ee;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .zamora-shell *,
+  .zamora-shell *::before,
+  .zamora-shell *::after {
+    box-sizing: border-box;
+  }
+
+  /* Sidebar */
+  .zamora-shell .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 60;
+    width: 274px;
+    max-width: 84vw;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 16px;
+    border-right: 1px solid #e6dccb;
+    background: linear-gradient(180deg, #fffdf9 0%, #f8f2e7 100%);
+    box-shadow: 12px 0 36px rgba(69, 55, 29, 0.14);
+    transform: translateX(-105%);
+    transition: transform 0.24s ease;
+    overflow-y: auto;
+  }
+
+  .zamora-shell .sidebar.open {
+    transform: translateX(0);
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      transform: none;
+      box-shadow: none;
+    }
+  }
+
+  .zamora-shell .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    border: 0;
+    background: rgba(34, 30, 46, 0.42);
+    backdrop-filter: blur(2px);
+    cursor: pointer;
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .scrim {
+      display: none;
+    }
+  }
+
+  .zamora-shell .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding-bottom: 14px;
+  }
+
+  .zamora-shell .brand-mark {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    overflow: hidden;
+    border: 1px solid #dfc99f;
+    border-radius: 13px;
+    background: #fffdf7;
+    display: grid;
+    place-items: center;
+  }
+
+  .zamora-shell .brand-logo-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .zamora-shell .brand-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .brand-title {
+    display: block;
+    color: #454258;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+  }
+
+  .zamora-shell .brand-copy small {
+    display: block;
+    margin-top: 2px;
+    color: #9e7b3f;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 1px;
+  }
+
+  .zamora-shell .close-menu {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e6dccb;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #5c576b;
+    cursor: pointer;
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .close-menu {
+      display: none;
+    }
+  }
+
+  .zamora-shell .school-switch {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    border: 1px solid #e6dccb;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #454258;
+  }
+
+  .zamora-shell .school-avatar {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .school-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .school-copy b {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #3d3a4f;
+  }
+
+  .zamora-shell .school-copy small {
+    display: block;
+    font-size: 11px;
+    color: #85899b;
+  }
+
+  .zamora-shell .nav-caption {
+    margin: 0 0 8px 8px;
+    color: #9b97a6;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+  }
+
+  .zamora-shell nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .zamora-shell .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: transparent;
+    color: #5c576b;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+
+  .zamora-shell .nav-item:hover {
+    background: #f5eee0;
+    color: #3d3a4f;
+  }
+
+  .zamora-shell .nav-item.selected {
+    border-color: #dfc99f;
+    background: linear-gradient(135deg, #f8ecd1, #efe0be);
+    color: #6b4f26;
+    font-weight: 800;
+  }
+
+  .zamora-shell .nav-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .nav-item i {
+    font-style: normal;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #be4b68;
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .sidebar-bottom {
+    margin-top: auto;
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .zamora-shell .help-card {
+    padding: 14px;
+    border: 1px solid #dfc99f;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #fffdf7, #f6ebd4);
+  }
+
+  .zamora-shell .help-icon {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 8px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: #f1dfbb;
+    color: #8f6d34;
+  }
+
+  .zamora-shell .help-card b {
+    display: block;
+    color: #454258;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .help-card p {
+    margin: 4px 0 8px;
+    color: #7d798a;
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+
+  .zamora-shell .help-card a {
+    color: #8f6d34;
+    font-size: 12px;
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  .zamora-shell .profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid #e6dccb;
+    border-radius: 14px;
+    background: #ffffff;
+  }
+
+  .zamora-shell .profile-avatar {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .profile-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .profile-copy b {
+    display: block;
+    color: #3d3a4f;
+    font-size: 12.5px;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .profile-copy small {
+    display: block;
+    color: #85899b;
+    font-size: 11px;
+  }
+
+  /* Main Area & Topbar */
+  .zamora-shell .main-area {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 84px;
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .main-area {
+      padding-bottom: 32px;
+    }
+  }
+
+  .zamora-shell .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid #ebe2d2;
+    background: rgba(255, 253, 248, 0.92);
+    backdrop-filter: blur(8px);
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .topbar {
+      padding: 14px 26px;
+    }
+  }
+
+  .zamora-shell .top-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .zamora-shell .menu-button {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 11px;
+    background: #fffdf7;
+    color: #5c576b;
+    cursor: pointer;
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .menu-button {
+      display: none;
+    }
+  }
+
+  .zamora-shell .crumb {
+    color: #85899b;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .zamora-shell .crumb span {
+    margin: 0 5px;
+    color: #c5b9a3;
+  }
+
+  .zamora-shell .crumb b {
+    color: #454258;
+    font-weight: 800;
+  }
+
+  .zamora-shell .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .zamora-shell .searchbox {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    width: 220px;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid #e3d8c5;
+    border-radius: 11px;
+    background: #ffffff;
+    color: #85899b;
+  }
+
+  @media (min-width: 720px) {
+    .zamora-shell .searchbox {
+      display: flex;
+    }
+  }
+
+  .zamora-shell .searchbox input {
+    width: 100%;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: #30344b;
+    font-size: 13px;
+  }
+
+  .zamora-shell .icon-button {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e6dccb;
+    border-radius: 11px;
+    background: #ffffff;
+    color: #5c576b;
+    cursor: pointer;
+  }
+
+  .zamora-shell .icon-button.notification i {
+    position: absolute;
+    top: 8px;
+    right: 9px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #be4b68;
+  }
+
+  .zamora-shell .top-user {
+    display: none;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 10px 4px 4px;
+    border: 1px solid #e6dccb;
+    border-radius: 999px;
+    background: #ffffff;
+  }
+
+  @media (min-width: 860px) {
+    .zamora-shell .top-user {
+      display: flex;
+    }
+  }
+
+  .zamora-shell .top-user b {
+    display: block;
+    font-size: 12px;
+    font-weight: 800;
+    color: #3d3a4f;
+    line-height: 1.1;
+  }
+
+  .zamora-shell .top-user small {
+    display: block;
+    font-size: 10.5px;
+    color: #85899b;
+  }
+
+  /* Content Container */
+  .zamora-shell .content {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 18px 16px 28px;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .content {
+      padding: 24px 26px 36px;
+    }
+  }
+
+  /* Welcome Hero Card */
+  .zamora-shell .hero-banner {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 24px 22px;
+    margin-bottom: 22px;
+    border: 1px solid #dfc99f;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 90% 15%, #f0deb8 0%, transparent 46%),
+      radial-gradient(ellipse at 12% 95%, #ebe8f4 0%, transparent 48%),
+      linear-gradient(125deg, #fffdf8 0%, #f6efe1 58%, #f4ede8 100%);
+    box-shadow: 0 10px 28px rgba(128, 107, 66, 0.08), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .hero-banner {
+      padding: 30px 34px;
+    }
+  }
+
+  .zamora-shell .hero-decoration {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+
+  .zamora-shell .hero-decoration-one {
+    top: -50px;
+    right: -30px;
+    width: 210px;
+    height: 210px;
+    border: 1px solid rgba(197, 160, 93, 0.24);
+  }
+
+  .zamora-shell .hero-decoration-two {
+    bottom: -70px;
+    right: 60px;
+    width: 170px;
+    height: 170px;
+    border: 1px solid rgba(197, 160, 93, 0.18);
+  }
+
+  .zamora-shell .hero-content {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .hero-script {
+    margin: 0;
+    color: #9e7b3f;
+    font-family: Georgia, "Times New Roman", serif;
+    font-style: italic;
+    font-size: 21px;
+    font-weight: 700;
+  }
+
+  .zamora-shell .hero-name {
+    margin: 4px 0 10px;
+    color: #3d3a4f;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .hero-name {
+      font-size: 27px;
+    }
+  }
+
+  .zamora-shell .hero-role {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid #dfc99f;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.88);
+    color: #6b4f26;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .zamora-shell .hero-tagline {
+    margin: 12px 0 3px;
+    color: #7d798a;
+    font-size: 13px;
+  }
+
+  .zamora-shell .hero-date {
+    margin: 0;
+    color: #9b97a6;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zamora-shell .hero-emblem {
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+    width: 82px;
+    height: 82px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 50%;
+    background: rgba(255, 253, 247, 0.72);
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .hero-emblem {
+      width: 102px;
+      height: 102px;
+    }
+  }
+
+  .zamora-shell .hero-emblem-inner {
+    width: 64px;
+    height: 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #c9a768;
+    border-radius: 50%;
+    background: #fffdf7;
+    color: #9e7b3f;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .hero-emblem-inner {
+      width: 80px;
+      height: 80px;
+    }
+  }
+
+  .zamora-shell .hero-emblem-inner span {
+    margin-top: -2px;
+    font-family: Georgia, serif;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  /* Overview Header & Action Buttons */
+  .zamora-shell .welcome-row {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 760px) {
+    .zamora-shell .welcome-row {
+      flex-direction: row;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+  }
+
+  .zamora-shell .eyebrow {
+    margin: 0 0 6px;
+    color: #92713f;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zamora-shell .welcome-row h1 {
+    margin: 0;
+    color: #454258;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .welcome-row h1 {
+      font-size: 28px;
+    }
+  }
+
+  .zamora-shell .subheading {
+    margin: 5px 0 0;
+    color: #7d798a;
+    font-size: 13.5px;
+  }
+
+  .zamora-shell .welcome-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .welcome-buttons {
+      display: flex;
+      align-items: center;
+    }
+  }
+
+  .zamora-shell .outline-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 15px;
+    border: 1px solid #dfc99f;
+    border-radius: 12px;
+    background: #fffdf8;
+    color: #454258;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease;
+  }
+
+  .zamora-shell .outline-btn:hover {
+    background: #faf3e4;
+    border-color: #c5a05d;
+  }
+
+  .zamora-shell .logout-btn {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  .zamora-shell .primary-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 17px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 5px 14px rgba(167, 134, 75, 0.24);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zamora-shell .primary-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 7px 18px rgba(167, 134, 75, 0.34);
+  }
+
+  .zamora-shell .notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #dfc99f;
+    border-radius: 13px;
+    background: #fdf8ee;
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .zamora-shell .notice button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+
+  /* KPI Stats Grid */
+  .zamora-shell .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 960px) {
+    .zamora-shell .stats-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zamora-shell .stat-card {
+    position: relative;
+    overflow: hidden;
+    padding: 16px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .stat-card {
+      padding: 18px 20px;
+    }
+  }
+
+  .zamora-shell .stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zamora-shell .stat-card.green::before {
+    background: linear-gradient(90deg, #70b99a, #31866a);
+  }
+
+  .zamora-shell .stat-card.gold::before {
+    background: linear-gradient(90deg, #efd18f, #bf934c);
+  }
+
+  .zamora-shell .stat-card.blue::before {
+    background: linear-gradient(90deg, #8aaee6, #4b74b8);
+  }
+
+  .zamora-shell .stat-card.rose::before {
+    background: linear-gradient(90deg, #e59ab0, #be4b68);
+  }
+
+  .zamora-shell .stat-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: #5c576b;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .zamora-shell .stat-icon {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+  }
+
+  .zamora-shell .stat-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .zamora-shell .stat-icon.green {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  .zamora-shell .stat-icon.gold {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zamora-shell .stat-icon.blue {
+    background: #e4ecfa;
+    color: #4b74b8;
+  }
+
+  .zamora-shell .stat-icon.rose {
+    background: #f8e4ea;
+    color: #be4b68;
+  }
+
+  .zamora-shell .stat-value {
+    margin: 12px 0 6px;
+    color: #3d3a4f;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .stat-value {
+      font-size: 25px;
+    }
+  }
+
+  .zamora-shell .stat-foot {
+    color: #85899b;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  /* Panels & Charts */
+  .zamora-shell .dashboard-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+
+  @media (min-width: 960px) {
+    .zamora-shell .dashboard-grid {
+      grid-template-columns: 1.35fr 1fr;
+      gap: 20px;
+    }
+  }
+
+  .zamora-shell .panel {
+    padding: 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 8px 24px rgba(89, 72, 39, 0.06);
+  }
+
+  .zamora-shell .panel-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .zamora-shell .panel-head h2 {
+    margin: 0;
+    color: #454258;
+    font-size: 17px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .panel-head p {
+    margin: 4px 0 0;
+    color: #85899b;
+    font-size: 12.5px;
+  }
+
+  .zamora-shell .panel-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 11px;
+    border: 1px solid #dfc99f;
+    border-radius: 999px;
+    background: #fffdf7;
+    color: #7c5e2c;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  .zamora-shell .chart-legend {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 14px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #5c576b;
+  }
+
+  .zamora-shell .chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .zamora-shell .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .zamora-shell .dot.present {
+    background: #32866a;
+  }
+
+  .zamora-shell .dot.absent {
+    background: #d9bd83;
+  }
+
+  .zamora-shell .chart {
+    display: flex;
+    gap: 10px;
+    height: 190px;
+  }
+
+  .zamora-shell .y-labels {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding-bottom: 22px;
+    color: #9b97a6;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .zamora-shell .chart-main {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .zamora-shell .grid-lines {
+    position: absolute;
+    inset: 0 0 22px 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+
+  .zamora-shell .grid-lines i {
+    display: block;
+    border-top: 1px dashed #e6dccb;
+  }
+
+  .zamora-shell .bars {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+    align-items: end;
+  }
+
+  .zamora-shell .bar-group {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .zamora-shell .bar-stack {
+    width: 100%;
+    max-width: 24px;
+    height: calc(100% - 22px);
+    display: flex;
+    flex-direction: column-reverse;
+    overflow: hidden;
+    border-radius: 8px;
+    background: #f2ece0;
+  }
+
+  .zamora-shell .bar-stack i:first-child {
+    display: block;
+    width: 100%;
+    background: linear-gradient(180deg, #54a889, #32866a);
+  }
+
+  .zamora-shell .bar-stack i:last-child {
+    display: block;
+    width: 100%;
+    background: #e5c98b;
+  }
+
+  .zamora-shell .bar-group small {
+    color: #7d798a;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* Quick Actions Grid */
+  .zamora-shell .quick-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .zamora-shell .quick-action {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    min-height: 104px;
+    padding: 15px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: #ffffff;
+    color: #3d3a4f;
+    text-align: left;
+    cursor: pointer;
+    transition: transform 0.16s ease, border-color 0.16s ease;
+  }
+
+  .zamora-shell .quick-action:hover {
+    transform: translateY(-2px);
+    border-color: #c5a05d;
+  }
+
+  .zamora-shell .quick-action span {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+  }
+
+  .zamora-shell .quick-action.mint span {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  .zamora-shell .quick-action.blue span {
+    background: #e4ecfa;
+    color: #4b74b8;
+  }
+
+  .zamora-shell .quick-action.gold span {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zamora-shell .quick-action.rose span {
+    background: #f8e4ea;
+    color: #be4b68;
+  }
+
+  .zamora-shell .quick-action b {
+    margin-top: 14px;
+    font-size: 13.5px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .quick-action > svg {
+    position: absolute;
+    top: 15px;
+    right: 15px;
+    color: #9b97a6;
+  }
+
+  /* Recent Activity */
+  .zamora-shell .activity-panel {
+    margin-bottom: 18px;
+  }
+
+  .zamora-shell .text-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    color: #92713f;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .zamora-shell .activity-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .zamora-shell .activity-empty {
+    padding: 20px 0;
+    text-align: center;
+    color: #85899b;
+    font-size: 13px;
+  }
+
+  .zamora-shell .activity-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 0;
+    border-bottom: 1px solid #efe7d8;
+  }
+
+  .zamora-shell .activity-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .zamora-shell .activity-icon {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+  }
+
+  .zamora-shell .activity-icon.mint {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  .zamora-shell .activity-icon.blue {
+    background: #e4ecfa;
+    color: #4b74b8;
+  }
+
+  .zamora-shell .activity-icon.gold {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zamora-shell .activity-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .activity-copy b {
+    display: block;
+    color: #3d3a4f;
+    font-size: 13.5px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .activity-copy small {
+    display: block;
+    margin-top: 2px;
+    color: #85899b;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .tag {
+    display: none;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .tag {
+      display: inline-flex;
+    }
+  }
+
+  .zamora-shell .tag.mint {
+    background: #dff0e7;
+    color: #276e56;
+  }
+
+  .zamora-shell .tag.blue {
+    background: #e4ecfa;
+    color: #3b5f9c;
+  }
+
+  .zamora-shell .tag.gold {
+    background: #f8ecd1;
+    color: #7c5e2c;
+  }
+
+  .zamora-shell .activity-row time {
+    color: #85899b;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .muted {
+    display: none;
+    color: #b0abb8;
+  }
+
+  @media (min-width: 760px) {
+    .zamora-shell .muted {
+      display: block;
+    }
+  }
+
+  /* Footer Brand Card */
+  .zamora-shell .dashboard-footer-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 26px 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    text-align: center;
+  }
+
+  .zamora-shell .footer-mark {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 12px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 50%;
+    background: #faf3e4;
+    color: #9e7b3f;
+  }
+
+  .zamora-shell .dashboard-footer-card b {
+    color: #8f6d34;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 2.2px;
+  }
+
+  .zamora-shell .dashboard-footer-card p {
+    margin: 6px 0 0;
+    color: #85899b;
+    font-size: 12px;
+  }
+
+  /* Empty State */
+  .zamora-shell .empty-state {
+    padding: 40px 20px;
+    text-align: center;
+  }
+
+  .zamora-shell .empty-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 14px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 16px;
+    background: #f8ecd1;
+    color: #9e7b3f;
+  }
+
+  .zamora-shell .empty-state h2 {
+    margin: 0 0 8px;
+    color: #454258;
+    font-size: 20px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .empty-state p {
+    margin: 0 auto 20px;
+    max-width: 380px;
+    color: #7d798a;
+    font-size: 13.5px;
+  }
+
+  /* Fixed Mobile Bottom Nav */
+  .zamora-shell .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid #e6dccb;
+    background: rgba(255, 253, 248, 0.96);
+    backdrop-filter: blur(8px);
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .mobile-bottom-nav {
+      display: none;
+    }
+  }
+
+  .zamora-shell .bottom-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 7px 4px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #7d798a;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zamora-shell .bottom-nav-item.active {
+    background: #f8ecd1;
+    color: #7c5e2c;
+    font-weight: 800;
+  }
+
+  .zamora-shell .bottom-message-icon {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .zamora-shell .bottom-message-icon i {
+    position: absolute;
+    top: -5px;
+    right: -8px;
+    font-style: normal;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #be4b68;
+    color: #ffffff;
+    font-size: 9.5px;
+    font-weight: 800;
+  }
+`;
 
 function getDateKey(date: Date) {
   const year = date.getFullYear();
@@ -103,7 +1525,7 @@ function formatActivityTime(value: string) {
 
   return date.toLocaleString("en-PK", {
     dateStyle: "medium",
-    timeStyle: "short"
+    timeStyle: "short",
   });
 }
 
@@ -113,6 +1535,7 @@ export default function Home() {
   const [active, setActive] = useState("Overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
   const [userRole, setUserRole] = useState<string | null>(null);
   const [userName, setUserName] = useState("ZAMORA Admin");
 
@@ -121,7 +1544,10 @@ export default function Home() {
   const [attendanceToday, setAttendanceToday] = useState("Loading...");
   const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
   const [feesCollected, setFeesCollected] = useState("Loading...");
-  const [recentActivities, setRecentActivities] = useState<RecentActivity[]>([]);
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const [recentActivities, setRecentActivities] = useState<RecentActivity[]>(
+    []
+  );
   const [activityLoading, setActivityLoading] = useState(true);
 
   useEffect(() => {
@@ -137,7 +1563,7 @@ export default function Home() {
       left: body.style.left,
       right: body.style.right,
       width: body.style.width,
-      overflow: body.style.overflow
+      overflow: body.style.overflow,
     };
 
     const previousHtmlOverflow = html.style.overflow;
@@ -173,7 +1599,7 @@ export default function Home() {
 
       const {
         data: { user },
-        error: authError
+        error: authError,
       } = await supabase.auth.getUser();
 
       if (authError || !user) {
@@ -188,26 +1614,22 @@ export default function Home() {
         .eq("id", user.id)
         .maybeSingle();
 
-      // Invalid or missing profile
       if (profileError || !profile) {
         await supabase.auth.signOut();
         router.replace("/login");
         return;
       }
 
-      // Student accounts go to the student dashboard
       if (profile.role === "student") {
         router.replace("/student-dashboard");
         return;
       }
 
-      // Teacher accounts go to the teacher dashboard
       if (profile.role === "teacher") {
         router.replace("/teacher-dashboard");
         return;
       }
 
-      // Only admin and platform_owner can access this dashboard
       if (!["admin", "platform_owner"].includes(profile.role)) {
         await supabase.auth.signOut();
         router.replace("/login");
@@ -226,12 +1648,7 @@ export default function Home() {
       const startDate = getDateKey(weekDays[0]);
       const endDate = getDateKey(weekDays[6]);
 
-      const monthStart = new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        1
-      );
-
+      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
       const nextMonthStart = new Date(
         today.getFullYear(),
         today.getMonth() + 1,
@@ -243,18 +1660,15 @@ export default function Home() {
         teachersResult,
         attendanceResult,
         feesResult,
+        unreadResult,
         recentStudents,
         recentTeachers,
         recentAttendance,
-        recentFees
+        recentFees,
       ] = await Promise.all([
-        supabase
-          .from("students")
-          .select("*", { count: "exact", head: true }),
+        supabase.from("students").select("*", { count: "exact", head: true }),
 
-        supabase
-          .from("teachers")
-          .select("*", { count: "exact", head: true }),
+        supabase.from("teachers").select("*", { count: "exact", head: true }),
 
         supabase
           .from("attendance")
@@ -268,6 +1682,12 @@ export default function Home() {
           .eq("status", "paid")
           .gte("paid_at", monthStart.toISOString())
           .lt("paid_at", nextMonthStart.toISOString()),
+
+        supabase
+          .from("messages")
+          .select("*", { count: "exact", head: true })
+          .eq("receiver_id", user.id)
+          .eq("is_read", false),
 
         supabase
           .from("students")
@@ -291,25 +1711,24 @@ export default function Home() {
           .from("fee_records")
           .select("amount, status, created_at")
           .order("created_at", { ascending: false })
-          .limit(5)
+          .limit(5),
       ]);
 
       if (!activeRequest) return;
 
-      if (studentsResult.error) {
-        console.error("Student count error:", studentsResult.error.message);
-      } else {
+      if (!studentsResult.error) {
         setTotalStudents(studentsResult.count ?? 0);
       }
 
-      if (teachersResult.error) {
-        console.error("Teacher count error:", teachersResult.error.message);
-      } else {
+      if (!teachersResult.error) {
         setTotalTeachers(teachersResult.count ?? 0);
       }
 
+      if (!unreadResult.error) {
+        setUnreadMessages(unreadResult.count ?? 0);
+      }
+
       if (feesResult.error) {
-        console.error("Fees error:", feesResult.error.message);
         setFeesCollected("Unavailable");
       } else {
         const totalFees = (feesResult.data ?? []).reduce(
@@ -321,7 +1740,6 @@ export default function Home() {
       }
 
       if (attendanceResult.error) {
-        console.error("Attendance error:", attendanceResult.error.message);
         setAttendanceToday("Unavailable");
       } else {
         const records = attendanceResult.data ?? [];
@@ -364,7 +1782,7 @@ export default function Home() {
           return {
             day: date.toLocaleDateString("en-US", { weekday: "short" }),
             present: percentage,
-            other: dayRecords.length > 0 ? 100 - percentage : 0
+            other: dayRecords.length > 0 ? 100 - percentage : 0,
           };
         });
 
@@ -373,9 +1791,7 @@ export default function Home() {
 
       const combinedActivities: RecentActivity[] = [];
 
-      if (recentStudents.error) {
-        console.error("Recent students error:", recentStudents.error.message);
-      } else {
+      if (!recentStudents.error) {
         (recentStudents.data ?? []).forEach((record) => {
           if (!record.created_at) return;
 
@@ -385,14 +1801,12 @@ export default function Home() {
             time: formatActivityTime(record.created_at),
             tag: "Admission",
             color: "mint",
-            createdAt: record.created_at
+            createdAt: record.created_at,
           });
         });
       }
 
-      if (recentTeachers.error) {
-        console.error("Recent teachers error:", recentTeachers.error.message);
-      } else {
+      if (!recentTeachers.error) {
         (recentTeachers.data ?? []).forEach((record) => {
           if (!record.created_at) return;
 
@@ -402,14 +1816,12 @@ export default function Home() {
             time: formatActivityTime(record.created_at),
             tag: "Teacher",
             color: "blue",
-            createdAt: record.created_at
+            createdAt: record.created_at,
           });
         });
       }
 
-      if (recentAttendance.error) {
-        console.error("Recent attendance error:", recentAttendance.error.message);
-      } else {
+      if (!recentAttendance.error) {
         (recentAttendance.data ?? []).forEach((record) => {
           if (!record.created_at) return;
 
@@ -419,32 +1831,31 @@ export default function Home() {
             time: formatActivityTime(record.created_at),
             tag: "Attendance",
             color: "blue",
-            createdAt: record.created_at
+            createdAt: record.created_at,
           });
         });
       }
 
-      if (recentFees.error) {
-        console.error("Recent fees error:", recentFees.error.message);
-      } else {
+      if (!recentFees.error) {
         (recentFees.data ?? []).forEach((record) => {
           if (!record.created_at) return;
 
           combinedActivities.push({
             title: "Fee record added",
-            detail: `Rs. ${Number(record.amount || 0).toLocaleString("en-PK")} · ${record.status}`,
+            detail: `Rs. ${Number(record.amount || 0).toLocaleString(
+              "en-PK"
+            )} · ${record.status}`,
             time: formatActivityTime(record.created_at),
             tag: "Fees",
             color: "gold",
-            createdAt: record.created_at
+            createdAt: record.created_at,
           });
         });
       }
 
       combinedActivities.sort(
         (a, b) =>
-          new Date(b.createdAt).getTime() -
-          new Date(a.createdAt).getTime()
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
 
       setRecentActivities(combinedActivities.slice(0, 5));
@@ -474,13 +1885,40 @@ export default function Home() {
     window.location.href = "/login";
   }
 
+  function handleExportReport() {
+    const rows = [
+      ["Metric", "Value"],
+      ["Administrator", userName],
+      ["Total Students", String(totalStudents ?? 0)],
+      ["Teaching Staff", String(totalTeachers ?? 0)],
+      ["Attendance Today", attendanceToday],
+      ["Fees Collected (This Month)", feesCollected],
+      [],
+      ["Recent Activity", "Details", "Category", "Timestamp"],
+      ...recentActivities.map((a) => [a.title, a.detail, a.tag, a.time]),
+    ];
+
+    const csv = rows
+      .map((row) =>
+        row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")
+      )
+      .join("\n");
+
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `zamora-dashboard-report-${getDateKey(new Date())}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setNotice("Dashboard summary report exported.");
+  }
+
   function select(label: string) {
     setActive(label);
     setMobileOpen(false);
 
-    const destination = nav.find(
-      (item) => item.label === label
-    )?.href;
+    const destination = nav.find((item) => item.label === label)?.href;
 
     if (destination) {
       router.push(destination);
@@ -495,11 +1933,20 @@ export default function Home() {
     (item) => !item.ownerOnly || userRole === "platform_owner"
   );
 
+  const filteredActivities = searchTerm.trim()
+    ? recentActivities.filter(
+        (item) =>
+          item.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          item.detail.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          item.tag.toLowerCase().includes(searchTerm.toLowerCase())
+      )
+    : recentActivities;
+
   const todayLabel = new Date().toLocaleDateString("en-PK", {
     weekday: "long",
     day: "numeric",
     month: "long",
-    year: "numeric"
+    year: "numeric",
   });
 
   const firstName = userName.trim().split(/\s+/)[0] || "Admin";
@@ -509,6 +1956,8 @@ export default function Home() {
 
   return (
     <main className="shell zamora-shell">
+      <style dangerouslySetInnerHTML={{ __html: ZAMORA_DASHBOARD_CSS }} />
+
       <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">
@@ -532,7 +1981,7 @@ export default function Home() {
             onClick={() => setMobileOpen(false)}
             aria-label="Close menu"
           >
-            <X size={22} />
+            <X size={20} />
           </button>
         </div>
 
@@ -561,7 +2010,9 @@ export default function Home() {
               >
                 <Icon size={18} />
                 <span className="nav-title">{item.label}</span>
-                {item.label === "Messages" && <i>3</i>}
+                {item.label === "Messages" && unreadMessages > 0 && (
+                  <i>{unreadMessages}</i>
+                )}
               </button>
             );
           })}
@@ -585,9 +2036,7 @@ export default function Home() {
             </div>
             <b>Need help?</b>
             <p>Contact your ZAMORA administrator for support.</p>
-            <a href="mailto:muhammadshayank06@gmail.com">
-              Get support ↗
-            </a>
+            <a href="mailto:muhammadshayank06@gmail.com">Get support ↗</a>
           </div>
 
           <div className="profile">
@@ -619,7 +2068,7 @@ export default function Home() {
               onClick={() => setMobileOpen(true)}
               aria-label="Open menu"
             >
-              <Menu size={23} />
+              <Menu size={21} />
             </button>
 
             <div className="crumb">
@@ -629,15 +2078,20 @@ export default function Home() {
 
           <div className="top-actions">
             <label className="searchbox">
-              <Search size={17} />
-              <input placeholder="Search anything..." />
+              <Search size={16} />
+              <input
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Filter recent activity..."
+              />
             </label>
 
             <button
               className="icon-button notification"
+              onClick={() => router.push("/announcements")}
               aria-label="Notifications"
             >
-              <Bell size={19} />
+              <Bell size={18} />
               <i />
             </button>
 
@@ -679,7 +2133,7 @@ export default function Home() {
 
                 <div className="hero-emblem">
                   <div className="hero-emblem-inner">
-                    <GraduationCap size={47} />
+                    <GraduationCap size={36} />
                     <span>Z</span>
                   </div>
                 </div>
@@ -690,18 +2144,14 @@ export default function Home() {
                   <p className="eyebrow">YOUR SCHOOL AT A GLANCE</p>
                   <h1>Dashboard Overview</h1>
                   <p className="subheading">
-                    Here's what's happening in your workspace today.
+                    Here&apos;s what&apos;s happening in your workspace today.
                   </p>
                 </div>
 
                 <div className="welcome-buttons">
                   <button
                     className="outline-btn"
-                    onClick={() =>
-                      setNotice(
-                        "Report export will be enabled in a future update."
-                      )
-                    }
+                    onClick={handleExportReport}
                   >
                     <Download size={16} /> Export report
                   </button>
@@ -718,10 +2168,7 @@ export default function Home() {
               {notice && (
                 <div className="notice">
                   <span>{notice}</span>
-                  <button
-                    onClick={() => setNotice("")}
-                    aria-label="Dismiss"
-                  >
+                  <button onClick={() => setNotice("")} aria-label="Dismiss">
                     <X size={16} />
                   </button>
                 </div>
@@ -802,7 +2249,11 @@ export default function Home() {
 
                     <div className="chart-main">
                       <div className="grid-lines">
-                        <i /><i /><i /><i /><i />
+                        <i />
+                        <i />
+                        <i />
+                        <i />
+                        <i />
                       </div>
 
                       <div className="bars">
@@ -880,12 +2331,12 @@ export default function Home() {
                     <p className="activity-empty">
                       Loading recent activities...
                     </p>
-                  ) : recentActivities.length === 0 ? (
+                  ) : filteredActivities.length === 0 ? (
                     <p className="activity-empty">
                       No recent activities found.
                     </p>
                   ) : (
-                    recentActivities.map((activity, index) => (
+                    filteredActivities.map((activity, index) => (
                       <div
                         className="activity-row"
                         key={`${activity.tag}-${activity.createdAt}-${index}`}
@@ -938,7 +2389,7 @@ export default function Home() {
 
                 <p>
                   Open this module using the navigation menu to manage your
-                  institution's records.
+                  institution&apos;s records.
                 </p>
 
                 <button
@@ -979,7 +2430,7 @@ export default function Home() {
           >
             <span className="bottom-message-icon">
               <MessageSquare size={21} />
-              <i>3</i>
+              {unreadMessages > 0 && <i>{unreadMessages}</i>}
             </span>
             <span>Messages</span>
           </button>
@@ -1002,7 +2453,7 @@ function Stat({
   value,
   note,
   icon,
-  tone
+  tone,
 }: {
   title: string;
   value: string;
@@ -1030,7 +2481,7 @@ function Quick({
   icon,
   label,
   onClick,
-  tone
+  tone,
 }: {
   icon: React.ReactNode;
   label: string;
