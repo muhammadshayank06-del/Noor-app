@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -6,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   Calendar,
   Clock,
@@ -16,6 +16,7 @@ import {
   ClipboardList,
   AlertCircle,
   CheckCircle2,
+  Sparkles,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
@@ -35,6 +36,549 @@ type Homework = {
   created_at: string;
   assigned_by: string | null;
 };
+
+const ZAMORA_TEACHER_HOMEWORK_CSS = `
+  .zth-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zth-shell *,
+  .zth-shell *::before,
+  .zth-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zth-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zth-container {
+    width: 100%;
+    max-width: 1150px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zth-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zth-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zth-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zth-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  /* HERO HEADER */
+  .zth-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zth-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 36px;
+    }
+  }
+
+  .zth-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zth-hero-title {
+    margin: 11px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 31px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zth-hero-subtitle {
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .zth-hero-emblem {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .zth-hero-emblem {
+      width: 84px;
+      height: 84px;
+      flex-shrink: 0;
+      border-radius: 24px;
+      border: 1px solid #e2cfa8;
+      background: linear-gradient(145deg, #fffdf9, #f5e6c8);
+      color: #a67f3e;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 20px rgba(166, 127, 62, 0.14);
+    }
+  }
+
+  /* ALERTS */
+  .zth-alert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border-radius: 13px;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .zth-alert.error {
+    border: 1px solid #f4cfd6;
+    background: #fff2f4;
+    color: #a83850;
+  }
+
+  .zth-alert.success {
+    border: 1px solid #c5e6d5;
+    background: #eefaf4;
+    color: #236b4c;
+  }
+
+  /* FORM CARD */
+  .zth-card {
+    padding: 20px 18px;
+    margin-bottom: 24px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zth-card {
+      padding: 26px;
+      margin-bottom: 28px;
+    }
+  }
+
+  .zth-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .zth-section-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .zth-section-icon {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zth-section-head h2 {
+    margin: 0;
+    color: #3a374c;
+    font-size: 18.5px;
+    font-weight: 800;
+  }
+
+  .zth-section-head p {
+    margin: 3px 0 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  .zth-form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+
+  @media (min-width: 680px) {
+    .zth-form-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 17px;
+    }
+  }
+
+  .zth-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    color: #555266;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zth-field.full {
+    grid-column: 1 / -1;
+  }
+
+  .zth-input {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 14px;
+    border: 1px solid #e2d7c3;
+    border-radius: 12px;
+    background: #fffefb;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zth-input:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  .zth-textarea {
+    resize: vertical;
+    line-height: 1.6;
+  }
+
+  .zth-submit-btn {
+    margin-top: 20px;
+    min-height: 44px;
+    padding: 0 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(167, 134, 75, 0.24);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zth-submit-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(167, 134, 75, 0.34);
+  }
+
+  .zth-submit-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+
+  /* FILTERS BAR */
+  .zth-filters {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  @media (min-width: 680px) {
+    .zth-filters {
+      grid-template-columns: 1fr 250px;
+    }
+  }
+
+  .zth-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border: 1px solid #e2d7c3;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #8f6d37;
+  }
+
+  .zth-search-wrap input {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 0;
+    border: 0;
+    background: transparent;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+  }
+
+  /* HOMEWORK CARDS GRID */
+  .zth-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  @media (min-width: 680px) {
+    .zth-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zth-hw-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+    padding: 20px;
+    border: 1px solid #e7decb;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #ffffff, #fcf9f2);
+    box-shadow: 0 6px 20px rgba(96, 78, 44, 0.04);
+    transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zth-hw-card:hover {
+    transform: translateY(-2px);
+    border-color: #cfb074;
+    box-shadow: 0 10px 26px rgba(150, 120, 66, 0.1);
+  }
+
+  .zth-hw-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .zth-subject-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 11px;
+    border: 1px solid #e4cfa3;
+    border-radius: 8px;
+    background: #f8edd5;
+    color: #8b672e;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  .zth-delete-btn {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border: 1px solid #f4cfd6;
+    border-radius: 10px;
+    background: #fff4f6;
+    color: #b84258;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+
+  .zth-delete-btn:hover:not(:disabled) {
+    background: #ffe4e9;
+    border-color: #e8a8b5;
+  }
+
+  .zth-delete-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+
+  .zth-hw-title {
+    margin: 14px 0 8px;
+    color: #363447;
+    font-size: 16.5px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  .zth-hw-desc {
+    margin: 0;
+    min-height: 38px;
+    color: #787b8d;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .zth-hw-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #f0e8d8;
+  }
+
+  .zth-hw-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #6d6a7d;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zth-submissions-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 13px;
+    border-top: 1px solid #f0e8d8;
+    color: #8f6b32;
+    font-size: 12px;
+    font-weight: 800;
+    text-decoration: none !important;
+    transition: color 0.16s ease;
+  }
+
+  .zth-submissions-link:hover {
+    color: #694c1f;
+  }
+
+  /* EMPTY & LOADING STATES */
+  .zth-empty {
+    padding: 38px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 16px;
+    background: #fcfaf4;
+    text-align: center;
+    color: #9b7435;
+  }
+
+  .zth-empty h2,
+  .zth-empty h3 {
+    margin: 12px 0 6px;
+    color: #3a374c;
+    font-size: 16.5px;
+  }
+
+  .zth-empty p {
+    max-width: 440px;
+    margin: 0 auto;
+    color: #848799;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .zth-loading {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #faf8f3;
+    color: #4b485c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .zth-spin {
+    animation: zthSpin 1s linear infinite;
+  }
+
+  @keyframes zthSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .zth-footer {
+    margin-top: 34px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    color: #848799;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+`;
 
 export default function TeacherHomeworkPage() {
   const router = useRouter();
@@ -162,9 +706,7 @@ export default function TeacherHomeworkPage() {
       console.error("Teacher homework error:", err);
 
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load homework."
+        err instanceof Error ? err.message : "Unable to load homework."
       );
     } finally {
       setLoading(false);
@@ -229,7 +771,6 @@ export default function TeacherHomeworkPage() {
         throw new Error("Teacher account verification failed.");
       }
 
-      // Verify that the selected class is still assigned to this teacher.
       const { data: assignment, error: assignmentError } = await client
         .from("timetable")
         .select("id")
@@ -244,16 +785,14 @@ export default function TeacherHomeworkPage() {
         throw new Error("You are not assigned to this class.");
       }
 
-      const { error: insertError } = await client
-        .from("homework")
-        .insert({
-          title: title.trim(),
-          description: description.trim() || null,
-          subject: subject.trim(),
-          class_id: classId,
-          due_date: dueDate || null,
-          assigned_by: user.id,
-        });
+      const { error: insertError } = await client.from("homework").insert({
+        title: title.trim(),
+        description: description.trim() || null,
+        subject: subject.trim(),
+        class_id: classId,
+        due_date: dueDate || null,
+        assigned_by: user.id,
+      });
 
       if (insertError) throw insertError;
 
@@ -269,9 +808,7 @@ export default function TeacherHomeworkPage() {
       console.error("Create homework error:", err);
 
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to create homework."
+        err instanceof Error ? err.message : "Unable to create homework."
       );
     } finally {
       setSaving(false);
@@ -361,18 +898,14 @@ export default function TeacherHomeworkPage() {
 
       if (deleteError) throw deleteError;
 
-      setHomework((current) =>
-        current.filter((item) => item.id !== id)
-      );
+      setHomework((current) => current.filter((item) => item.id !== id));
 
       setSuccess("Homework deleted successfully.");
     } catch (err) {
       console.error("Delete homework error:", err);
 
       setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to delete homework."
+        err instanceof Error ? err.message : "Unable to delete homework."
       );
     } finally {
       setDeleting(null);
@@ -400,764 +933,308 @@ export default function TeacherHomeworkPage() {
 
   if (loading) {
     return (
-      <main className="loading">
-        <Loader2 size={38} className="spinner" />
-        <p>Loading homework...</p>
-
-        <style jsx>{`
-          .loading {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 12px;
-            background: #f4f8f6;
-            color: #31574c;
-            font-family: Arial, sans-serif;
-          }
-
-          .spinner {
-            animation: spin 1s linear infinite;
-          }
-
-          @keyframes spin {
-            to { transform: rotate(360deg); }
-          }
-        `}</style>
+      <main className="zth-loading">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_HOMEWORK_CSS }}
+        />
+        <Loader2 size={36} className="zth-spin" color="#b99250" />
+        <p style={{ fontSize: 14, fontWeight: 600 }}>Loading homework...</p>
       </main>
     );
   }
 
   return (
-    <main className="page">
-      <header className="topbar">
-        <Link href="/teacher-dashboard" className="back-button">
-          <ArrowLeft size={18} />
-          Dashboard
-        </Link>
+    <main className="zth-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_HOMEWORK_CSS }}
+      />
 
-        <div className="brand">
-          <BookOpen size={24} />
-          <strong>ZAMORA</strong>
-        </div>
-      </header>
+      <div className="zth-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zth-nav">
+          <Link href="/teacher-dashboard" className="zth-back-link">
+            <ArrowLeft size={15} />
+            <span>Back to Teacher Portal</span>
+          </Link>
 
-      <section className="hero">
-        <div>
-          <span className="eyebrow">TEACHER SERVICES</span>
-          <h1>Homework & Assignments</h1>
-          <p>
-            Create homework and assignments for your assigned classes.
-          </p>
-        </div>
+          <div className="zth-nav-brand">
+            <BookOpen size={17} />
+            <span>ZAMORA</span>
+          </div>
+        </nav>
 
-        <div className="hero-icon">
-          <ClipboardList size={48} />
-        </div>
-      </section>
+        {/* HERO HEADER */}
+        <section className="zth-hero">
+          <div>
+            <span className="zth-pill">
+              <Sparkles size={12} />
+              TEACHER SERVICES
+            </span>
+            <h1 className="zth-hero-title">Homework &amp; Assignments</h1>
+            <p className="zth-hero-subtitle">
+              Create, organize, and manage homework assignments for your
+              assigned classes.
+            </p>
+          </div>
 
-      {error && (
-        <div className="message error">
-          <AlertCircle size={18} />
-          {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="message success">
-          <CheckCircle2 size={18} />
-          {success}
-        </div>
-      )}
-
-      {classes.length === 0 ? (
-        <section className="empty">
-          <AlertCircle size={35} />
-          <h2>No assigned classes</h2>
-          <p>
-            Your administrator must assign at least one class through
-            the timetable before you can create homework.
-          </p>
+          <div className="zth-hero-emblem" aria-hidden="true">
+            <ClipboardList size={42} strokeWidth={1.6} />
+          </div>
         </section>
-      ) : (
-        <>
-          <section className="form-card">
-            <div className="section-title">
-              <div className="section-icon">
-                <Plus size={21} />
-              </div>
-              <div>
-                <h2>Create Homework</h2>
-                <p>Prepare a new assignment for your students.</p>
-              </div>
-            </div>
 
-            <form onSubmit={createHomework}>
-              <div className="form-grid">
-                <label>
-                  Homework Title *
-                  <input
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
-                    placeholder="e.g. Chapter 3 Exercise"
-                    required
-                    maxLength={150}
-                  />
-                </label>
+        {/* STATUS MESSAGES */}
+        {error && (
+          <div className="zth-alert error" role="alert">
+            <AlertCircle size={18} />
+            <span>{error}</span>
+          </div>
+        )}
 
-                <label>
-                  Subject *
-                  <input
-                    value={subject}
-                    onChange={(event) => setSubject(event.target.value)}
-                    placeholder="e.g. English"
-                    required
-                    maxLength={100}
-                  />
-                </label>
+        {success && (
+          <div className="zth-alert success" role="status">
+            <CheckCircle2 size={18} />
+            <span>{success}</span>
+          </div>
+        )}
 
-                <label>
-                  Assigned Class *
-                  <select
-                    value={classId}
-                    onChange={(event) => setClassId(event.target.value)}
-                    required
-                  >
-                    <option value="">Select assigned class</option>
-                    {classes.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                        {item.section ? ` - ${item.section}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  Due Date
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(event) => setDueDate(event.target.value)}
-                  />
-                </label>
-
-                <label className="full">
-                  Instructions / Description
-                  <textarea
-                    value={description}
-                    onChange={(event) =>
-                      setDescription(event.target.value)
-                    }
-                    placeholder="Write homework instructions for students..."
-                    rows={4}
-                  />
-                </label>
-              </div>
-
-              <button className="submit-button" type="submit" disabled={saving}>
-                {saving ? (
-                  <>
-                    <Loader2 size={17} className="spinner" />
-                    Creating...
-                  </>
-                ) : (
-                  <>
-                    <Plus size={18} />
-                    Create Homework
-                  </>
-                )}
-              </button>
-            </form>
+        {classes.length === 0 ? (
+          <section className="zth-empty">
+            <AlertCircle size={35} style={{ margin: "0 auto" }} />
+            <h2>No assigned classes</h2>
+            <p>
+              Your administrator must assign at least one class through the
+              timetable before you can create homework.
+            </p>
           </section>
-
-          <section className="list-section">
-            <div className="section-title list-heading">
-              <div>
-                <h2>My Homework</h2>
-                <p>
-                  {homework.length} assignment
-                  {homework.length === 1 ? "" : "s"} in your assigned classes
-                </p>
-              </div>
-              <div className="list-icon">
-                <BookOpen size={22} />
-              </div>
-            </div>
-
-            <div className="filters">
-              <div className="search-box">
-                <Search size={18} />
-                <input
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search homework or subject..."
-                />
+        ) : (
+          <>
+            {/* CREATE HOMEWORK FORM */}
+            <section className="zth-card">
+              <div className="zth-section-head">
+                <div className="zth-section-title-group">
+                  <div className="zth-section-icon">
+                    <Plus size={20} />
+                  </div>
+                  <div>
+                    <h2>Create Homework</h2>
+                    <p>Prepare a new assignment for your students</p>
+                  </div>
+                </div>
               </div>
 
-              <select
-                value={selectedClass}
-                onChange={(event) => setSelectedClass(event.target.value)}
-              >
-                <option value="all">All assigned classes</option>
-                {classes.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                    {item.section ? ` - ${item.section}` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
+              <form onSubmit={createHomework}>
+                <div className="zth-form-grid">
+                  <label className="zth-field">
+                    <span>Homework Title *</span>
+                    <input
+                      className="zth-input"
+                      value={title}
+                      onChange={(event) => setTitle(event.target.value)}
+                      placeholder="e.g. Chapter 3 Exercise"
+                      required
+                      maxLength={150}
+                    />
+                  </label>
 
-            {filteredHomework.length === 0 ? (
-              <div className="empty-list">
-                <ClipboardList size={35} />
-                <h3>No homework found</h3>
-                <p>
-                  Create a homework assignment or change your search filters.
-                </p>
-              </div>
-            ) : (
-              <div className="homework-grid">
-                {filteredHomework.map((item) => (
-                  <article className="homework-card" key={item.id}>
-                    <div className="card-top">
-                      <span className="subject-badge">
-                        {item.subject}
-                      </span>
+                  <label className="zth-field">
+                    <span>Subject *</span>
+                    <input
+                      className="zth-input"
+                      value={subject}
+                      onChange={(event) => setSubject(event.target.value)}
+                      placeholder="e.g. English"
+                      required
+                      maxLength={100}
+                    />
+                  </label>
 
-                      <button
-                        className="delete-button"
-                        onClick={() => void deleteHomework(item.id)}
-                        disabled={deleting === item.id}
-                        title="Delete homework"
-                        aria-label={`Delete ${item.title}`}
-                      >
-                        {deleting === item.id ? (
-                          <Loader2 size={17} className="spinner" />
-                        ) : (
-                          <Trash2 size={17} />
-                        )}
-                      </button>
-                    </div>
-
-                    <h3>{item.title}</h3>
-
-                    <p className="description">
-                      {item.description || "No additional instructions."}
-                    </p>
-
-                    <div className="meta">
-                      <span>
-                        <BookOpen size={15} />
-                        {getClassName(item.class_id)}
-                      </span>
-
-                      <span>
-                        <Calendar size={15} />
-                        {item.due_date
-                          ? new Date(
-                              `${item.due_date}T00:00:00`
-                            ).toLocaleDateString()
-                          : "No due date"}
-                      </span>
-
-                      <span>
-                        <Clock size={15} />
-                        Created{" "}
-                        {new Date(item.created_at).toLocaleDateString()}
-                      </span>
-                    </div>
-
-                    <Link
-                      href="/teacher-submissions"
-                      className="submissions-link"
+                  <label className="zth-field">
+                    <span>Assigned Class *</span>
+                    <select
+                      className="zth-input"
+                      value={classId}
+                      onChange={(event) => setClassId(event.target.value)}
+                      required
                     >
-                      View student submissions
-                      <ArrowLeft size={15} className="arrow-right" />
-                    </Link>
-                  </article>
-                ))}
+                      <option value="">Select assigned class</option>
+                      {classes.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                          {item.section ? ` - ${item.section}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="zth-field">
+                    <span>Due Date</span>
+                    <input
+                      type="date"
+                      className="zth-input"
+                      value={dueDate}
+                      onChange={(event) => setDueDate(event.target.value)}
+                    />
+                  </label>
+
+                  <label className="zth-field full">
+                    <span>Instructions / Description</span>
+                    <textarea
+                      className="zth-input zth-textarea"
+                      value={description}
+                      onChange={(event) => setDescription(event.target.value)}
+                      placeholder="Write homework instructions for students..."
+                      rows={4}
+                    />
+                  </label>
+                </div>
+
+                <button
+                  className="zth-submit-btn"
+                  type="submit"
+                  disabled={saving}
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 size={17} className="zth-spin" />
+                      <span>Creating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Plus size={18} />
+                      <span>Create Homework</span>
+                    </>
+                  )}
+                </button>
+              </form>
+            </section>
+
+            {/* HOMEWORK LIST */}
+            <section style={{ marginBottom: 32 }}>
+              <div className="zth-section-head">
+                <div className="zth-section-title-group">
+                  <div className="zth-section-icon">
+                    <BookOpen size={20} />
+                  </div>
+                  <div>
+                    <h2>My Homework</h2>
+                    <p>
+                      {homework.length} assignment
+                      {homework.length === 1 ? "" : "s"} in your assigned
+                      classes
+                    </p>
+                  </div>
+                </div>
               </div>
-            )}
-          </section>
-        </>
-      )}
 
-      <footer>
-        © 2026 ZAMORA · School & College Management
-      </footer>
-
-      <style jsx>{`
-        * {
-          box-sizing: border-box;
-        }
-
-        .page {
-          min-height: 100vh;
-          padding: 24px;
-          background: #f4f8f6;
-          color: #193d32;
-          font-family: Arial, Helvetica, sans-serif;
-        }
-
-        .topbar {
-          max-width: 1150px;
-          margin: 0 auto 25px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-        }
-
-        .back-button {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 10px 14px;
-          border: 1px solid #dce7e1;
-          border-radius: 10px;
-          background: white;
-          color: #31574c;
-          font-size: 13px;
-          font-weight: 700;
-          text-decoration: none;
-        }
-
-        .brand {
-          display: flex;
-          align-items: center;
-          gap: 9px;
-          color: #174c3d;
-          letter-spacing: 1.5px;
-        }
-
-        .hero {
-          max-width: 1150px;
-          min-height: 170px;
-          margin: 0 auto 23px;
-          padding: 30px 35px;
-          border-radius: 20px;
-          background: linear-gradient(115deg, #174c3d, #28765d);
-          color: white;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 15px;
-        }
-
-        .eyebrow {
-          font-size: 10px;
-          font-weight: 800;
-          letter-spacing: 1.5px;
-          color: #d3e9dd;
-        }
-
-        .hero h1 {
-          margin: 12px 0 8px;
-          font-size: clamp(23px, 4vw, 32px);
-        }
-
-        .hero p {
-          margin: 0;
-          color: #e0eee8;
-          font-size: 13px;
-          line-height: 1.6;
-        }
-
-        .hero-icon {
-          width: 85px;
-          height: 85px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 50%;
-          background: rgba(255,255,255,0.12);
-        }
-
-        .form-card,
-        .list-section,
-        .message,
-        .empty {
-          max-width: 1150px;
-          margin-left: auto;
-          margin-right: auto;
-        }
-
-        .form-card {
-          margin-bottom: 28px;
-          padding: 25px;
-          border: 1px solid #e5eee8;
-          border-radius: 18px;
-          background: white;
-          box-shadow: 0 5px 20px rgba(24,65,48,0.035);
-        }
-
-        .section-title {
-          display: flex;
-          align-items: center;
-          gap: 13px;
-          margin-bottom: 22px;
-        }
-
-        .section-icon,
-        .list-icon {
-          width: 44px;
-          height: 44px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 13px;
-          background: #e9f8ef;
-          color: #16794b;
-        }
-
-        .section-title h2 {
-          margin: 0;
-          font-size: 19px;
-        }
-
-        .section-title p {
-          margin: 6px 0 0;
-          color: #87958e;
-          font-size: 12px;
-        }
-
-        .form-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 17px;
-        }
-
-        label {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          color: #456356;
-          font-size: 12px;
-          font-weight: 700;
-        }
-
-        input,
-        select,
-        textarea {
-          width: 100%;
-          min-width: 0;
-          padding: 12px 13px;
-          border: 1px solid #dfe9e3;
-          border-radius: 10px;
-          outline: none;
-          background: #fbfdfb;
-          color: #244c3e;
-          font-family: inherit;
-          font-size: 13px;
-        }
-
-        input:focus,
-        select:focus,
-        textarea:focus {
-          border-color: #28765d;
-          box-shadow: 0 0 0 3px rgba(40,118,93,0.09);
-        }
-
-        textarea {
-          resize: vertical;
-          line-height: 1.6;
-        }
-
-        .full {
-          grid-column: 1 / -1;
-        }
-
-        .submit-button {
-          margin-top: 20px;
-          padding: 12px 19px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 9px;
-          border: 0;
-          border-radius: 10px;
-          background: #174c3d;
-          color: white;
-          font-size: 13px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-
-        .submit-button:disabled {
-          opacity: 0.65;
-          cursor: wait;
-        }
-
-        .list-section {
-          margin-bottom: 35px;
-        }
-
-        .list-heading {
-          justify-content: space-between;
-        }
-
-        .list-heading h2 {
-          margin: 0;
-          font-size: 21px;
-        }
-
-        .list-heading p {
-          margin: 6px 0 0;
-          color: #87958e;
-          font-size: 12px;
-        }
-
-        .filters {
-          display: grid;
-          grid-template-columns: 1fr 240px;
-          gap: 12px;
-          margin-bottom: 17px;
-        }
-
-        .search-box {
-          display: flex;
-          align-items: center;
-          gap: 9px;
-          padding-left: 12px;
-          border: 1px solid #dfe9e3;
-          border-radius: 10px;
-          background: white;
-          color: #87958e;
-        }
-
-        .search-box input {
-          border: 0;
-          background: transparent;
-          box-shadow: none;
-        }
-
-        .homework-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 15px;
-        }
-
-        .homework-card {
-          min-width: 0;
-          padding: 20px;
-          border: 1px solid #e5eee8;
-          border-radius: 16px;
-          background: white;
-        }
-
-        .card-top {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-        }
-
-        .subject-badge {
-          padding: 7px 10px;
-          border-radius: 8px;
-          background: #eaf5ef;
-          color: #28765d;
-          font-size: 11px;
-          font-weight: 700;
-        }
-
-        .delete-button {
-          width: 35px;
-          height: 35px;
-          border: 0;
-          border-radius: 9px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          background: #fff0f0;
-          color: #c34d4d;
-          cursor: pointer;
-        }
-
-        .delete-button:disabled {
-          opacity: 0.6;
-        }
-
-        .homework-card h3 {
-          margin: 17px 0 9px;
-          color: #244c3e;
-          font-size: 16px;
-          overflow-wrap: anywhere;
-        }
-
-        .description {
-          min-height: 38px;
-          margin: 0;
-          color: #829088;
-          font-size: 12px;
-          line-height: 1.7;
-          white-space: pre-wrap;
-          overflow-wrap: anywhere;
-        }
-
-        .meta {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-          margin-top: 18px;
-          padding-top: 15px;
-          border-top: 1px solid #edf2ee;
-        }
-
-        .meta span {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          color: #718078;
-          font-size: 11px;
-        }
-
-        .submissions-link {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          margin-top: 17px;
-          padding-top: 13px;
-          border-top: 1px solid #edf2ee;
-          color: #28765d;
-          font-size: 12px;
-          font-weight: 700;
-          text-decoration: none;
-        }
-
-        .arrow-right {
-          transform: rotate(180deg);
-        }
-
-        .submissions-link:hover {
-          color: #174c3d;
-        }
-
-        .empty,
-        .empty-list {
-          padding: 38px 20px;
-          border: 1px dashed #d8e6dd;
-          border-radius: 16px;
-          background: white;
-          text-align: center;
-          color: #28765d;
-        }
-
-        .empty h2,
-        .empty-list h3 {
-          margin: 12px 0 8px;
-          color: #244c3e;
-        }
-
-        .empty p,
-        .empty-list p {
-          max-width: 440px;
-          margin: 0 auto;
-          color: #87958e;
-          font-size: 13px;
-          line-height: 1.7;
-        }
-
-        .message {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          padding: 13px 16px;
-          margin-bottom: 16px;
-          border-radius: 10px;
-          font-size: 13px;
-          line-height: 1.5;
-        }
-
-        .error {
-          background: #fff0f0;
-          color: #b83e3e;
-        }
-
-        .success {
-          background: #eaf8ef;
-          color: #16794b;
-        }
-
-        .spinner {
-          animation: spin 1s linear infinite;
-        }
-
-        footer {
-          max-width: 1150px;
-          margin: 35px auto 0;
-          padding: 20px 0;
-          border-top: 1px solid #e2ebe5;
-          color: #829088;
-          text-align: center;
-          font-size: 11px;
-        }
-
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-
-        @media (max-width: 700px) {
-          .page {
-            padding: 15px;
-          }
-
-          .hero {
-            padding: 24px 19px;
-          }
-
-          .hero-icon {
-            width: 58px;
-            height: 58px;
-          }
-
-          .hero-icon :global(svg) {
-            width: 34px;
-            height: 34px;
-          }
-
-          .form-card {
-            padding: 18px;
-          }
-
-          .form-grid {
-            grid-template-columns: 1fr;
-            gap: 14px;
-          }
-
-          .full {
-            grid-column: auto;
-          }
-
-          .filters {
-            grid-template-columns: 1fr;
-          }
-
-          .homework-grid {
-            grid-template-columns: 1fr;
-          }
-        }
-
-        @media (max-width: 380px) {
-          .brand {
-            font-size: 13px;
-          }
-
-          .back-button {
-            padding: 9px 10px;
-            font-size: 11px;
-          }
-
-          .hero h1 {
-            font-size: 21px;
-          }
-        }
-      `}</style>
+              <div className="zth-filters">
+                <div className="zth-search-wrap">
+                  <Search size={17} />
+                  <input
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search homework or subject..."
+                  />
+                </div>
+
+                <select
+                  className="zth-input"
+                  value={selectedClass}
+                  onChange={(event) => setSelectedClass(event.target.value)}
+                >
+                  <option value="all">All assigned classes</option>
+                  {classes.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                      {item.section ? ` - ${item.section}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {filteredHomework.length === 0 ? (
+                <div className="zth-empty">
+                  <ClipboardList size={35} style={{ margin: "0 auto" }} />
+                  <h3>No homework found</h3>
+                  <p>
+                    Create a homework assignment or adjust your search filters.
+                  </p>
+                </div>
+              ) : (
+                <div className="zth-grid">
+                  {filteredHomework.map((item) => (
+                    <article className="zth-hw-card" key={item.id}>
+                      <div>
+                        <div className="zth-hw-top">
+                          <span className="zth-subject-badge">
+                            {item.subject}
+                          </span>
+
+                          <button
+                            type="button"
+                            className="zth-delete-btn"
+                            onClick={() => void deleteHomework(item.id)}
+                            disabled={deleting === item.id}
+                            title="Delete homework"
+                            aria-label={`Delete ${item.title}`}
+                          >
+                            {deleting === item.id ? (
+                              <Loader2 size={16} className="zth-spin" />
+                            ) : (
+                              <Trash2 size={16} />
+                            )}
+                          </button>
+                        </div>
+
+                        <h3 className="zth-hw-title">{item.title}</h3>
+
+                        <p className="zth-hw-desc">
+                          {item.description || "No additional instructions."}
+                        </p>
+                      </div>
+
+                      <div>
+                        <div className="zth-hw-meta">
+                          <span>
+                            <BookOpen size={14} />
+                            {getClassName(item.class_id)}
+                          </span>
+
+                          <span>
+                            <Calendar size={14} />
+                            {item.due_date
+                              ? new Date(
+                                  `${item.due_date}T00:00:00`
+                                ).toLocaleDateString()
+                              : "No due date"}
+                          </span>
+
+                          <span>
+                            <Clock size={14} />
+                            Created{" "}
+                            {new Date(item.created_at).toLocaleDateString()}
+                          </span>
+                        </div>
+
+                        <Link
+                          href="/teacher-submissions"
+                          className="zth-submissions-link"
+                        >
+                          <span>View student submissions</span>
+                          <ArrowRight size={15} />
+                        </Link>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
+        <footer className="zth-footer">
+          © 2026 ZAMORA · School &amp; College Management
+        </footer>
+      </div>
     </main>
   );
 }
