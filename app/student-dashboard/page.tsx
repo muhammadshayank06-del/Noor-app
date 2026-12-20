@@ -21,6 +21,7 @@ import {
   FileText,
   RefreshCw,
   Sparkles,
+  Send,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
@@ -143,6 +144,14 @@ const MODULES: ModuleItem[] = [
     href: "/student-dashboard/timetable",
     color: "#1b7c82",
     background: "#e6f6f7",
+  },
+  {
+    title: "Applications to Admin",
+    description: "Submit leave, certificate, or fee requests and track status.",
+    icon: Send,
+    href: "/student-dashboard/applications",
+    color: "#8f6b32",
+    background: "#fcf4e3",
   },
 ];
 
@@ -390,7 +399,7 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
 
   .zsd-hero-content {
     min-width: 0;
-    max-width: 620px;
+    max-width: 640px;
   }
 
   .zsd-pill {
@@ -424,18 +433,46 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
     line-height: 1.65;
   }
 
+  .zsd-hero-meta-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 15px;
+  }
+
   .zsd-hero-date {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    margin-top: 14px;
-    padding: 5px 12px;
+    padding: 6px 12px;
     border: 1px solid #e6d7b8;
     border-radius: 999px;
     background: rgba(255, 253, 248, 0.85);
     color: #7c653a;
     font-size: 12px;
     font-weight: 600;
+  }
+
+  .zsd-hero-apply-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border: 1px solid #b9985d;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(185, 146, 80, 0.22);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zsd-hero-apply-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 7px 16px rgba(185, 146, 80, 0.28);
   }
 
   .zsd-hero-emblem {
@@ -1612,16 +1649,27 @@ export default function StudentDashboard() {
               Your learning journey starts here. Stay informed, stay organized,
               and keep progressing across your classes.
             </p>
-            <div className="zsd-hero-date">
-              <CalendarDays size={14} />
-              <span>
-                {new Date().toLocaleDateString("en-GB", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                })}
-              </span>
+            <div className="zsd-hero-meta-row">
+              <div className="zsd-hero-date">
+                <CalendarDays size={14} />
+                <span>
+                  {new Date().toLocaleDateString("en-GB", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                className="zsd-hero-apply-btn"
+                onClick={() => router.push("/student-dashboard/applications")}
+              >
+                <Send size={13} />
+                <span>Send Application to Admin</span>
+              </button>
             </div>
           </div>
 
