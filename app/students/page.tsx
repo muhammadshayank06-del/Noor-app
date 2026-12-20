@@ -179,7 +179,7 @@ export default function StudentsManagementPage() {
     } else {
       const activeInst = profileInstId !== undefined ? profileInstId : institutionId;
       const loadedClasses = ((classRes.data || []) as SchoolClass[])
-        .filter((c) => !activeInst || c.institution_id === activeInst)
+        .filter((c) => !activeInst || !c.institution_id || c.institution_id === activeInst)
         .sort((a, b) => {
           const idxA = CLASS_ORDER.indexOf(a.name);
           const idxB = CLASS_ORDER.indexOf(b.name);
