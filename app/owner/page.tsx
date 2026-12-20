@@ -68,11 +68,16 @@ export default function PlatformOwnerInstitutionsPage() {
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, institution_id")
       .eq("id", authData.user.id)
       .maybeSingle();
 
-    if (profileError || !profile || profile.role !== "platform_owner") {
+    if (
+      profileError ||
+      !profile ||
+      profile.role !== "platform_owner" ||
+      profile.institution_id !== null
+    ) {
       router.replace("/");
       return false;
     }
@@ -198,6 +203,14 @@ export default function PlatformOwnerInstitutionsPage() {
     setNotice(null);
 
     try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) {
+        throw new Error("Your platform owner session expired. Please log in again.");
+      }
+
       const { data: newInst, error: instError } = await supabase
         .from("institutions")
         .insert({
@@ -219,7 +232,10 @@ export default function PlatformOwnerInstitutionsPage() {
 
       const response = await fetch("/api/login-accounts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
         body: JSON.stringify({
           institution_id: newInst.id,
           full_name: adminFullName.trim() || `${cleanName} Admin`,
@@ -283,8 +299,20 @@ export default function PlatformOwnerInstitutionsPage() {
 
   async function deleteInstitution(inst: Institution) {
     if (!supabase) return;
+
+    const existingClasses = classCounts[inst.id] || 0;
+    const existingStudents = studentCounts[inst.id] || 0;
+
+    if (existingClasses > 0 || existingStudents > 0) {
+      setNotice({
+        type: "err",
+        text: `Cannot delete "${inst.name}" while it still has ${existingClasses} classes and ${existingStudents} students. Clear them first or suspend the campus instead.`,
+      });
+      return;
+    }
+
     const confirmed = window.confirm(
-      `Delete institution "${inst.name}" (${inst.code || ""})? Make sure all its classes and students are cleared first.`
+      `Delete institution "${inst.name}" (${inst.code || ""})? This action cannot be undone.`
     );
     if (!confirmed) return;
 
