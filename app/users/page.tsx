@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
-import ManagementLayout from "../components/ManagementLayout";
 
 type Institution = {
   id: string;
@@ -318,8 +318,8 @@ export default function UsersPage() {
   const surfaceCardStyle = {
     background: "#FCFBF7",
     border: "1px solid #E6DEC8",
-    borderRadius: "18px",
-    padding: "20px",
+    borderRadius: "20px",
+    padding: "22px",
     marginBottom: "20px",
     boxShadow: "0 4px 18px rgba(24, 34, 29, 0.04)",
   } as const;
@@ -380,573 +380,651 @@ export default function UsersPage() {
   } as const;
 
   return (
-    <ManagementLayout
-      title="User & Access Console"
-      description="Issue instant username & password logins and manage role-based access scoped strictly to each ZAMORA campus."
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "#F6F2E9",
+        padding: "16px",
+        boxSizing: "border-box",
+      }}
     >
-      {loading ? (
-        <div style={surfaceCardStyle}>
-          <p style={{ margin: 0, color: "#5C471C", fontWeight: 600 }}>
-            Loading ZAMORA access directory...
-          </p>
-        </div>
-      ) : error && institutions.length === 0 && users.length === 0 ? (
-        <div
+      <div style={{ maxWidth: "1040px", margin: "0 auto" }}>
+        {/* Clean Top Navigation Bar (matching Institutions Console) */}
+        <header
           style={{
-            ...surfaceCardStyle,
-            color: "#991B1B",
-            background: "#FEF2F2",
-            borderColor: "#FECACA",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            marginBottom: "18px",
+            padding: "4px 2px",
           }}
         >
-          {error}
-        </div>
-      ) : (
-        <>
-          {/* Overview Metrics Banner */}
-          <section style={surfaceCardStyle}>
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "5px 12px",
-                borderRadius: "999px",
-                background: "#F5EFE0",
-                border: "1px solid #E3D6B6",
-                color: "#7C5A18",
-                fontSize: "11px",
-                fontWeight: 700,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
-                marginBottom: "14px",
-              }}
-            >
-              ZAMORA IDENTITY &amp; ACCESS CONTROL
+          <Link
+            href="/dashboard"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "9px 16px",
+              borderRadius: "999px",
+              background: "#FAF7F0",
+              border: "1px solid #DFD5BC",
+              color: "#2C3530",
+              fontSize: "13px",
+              fontWeight: 600,
+              textDecoration: "none",
+              boxShadow: "0 2px 6px rgba(0,0,0,0.03)",
+            }}
+          >
+            <span>←</span>
+            <span>Back to Sidebar</span>
+          </Link>
+
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              color: "#5C471C",
+              fontSize: "12px",
+              fontWeight: 800,
+              letterSpacing: "0.14em",
+              textTransform: "uppercase",
+            }}
+          >
+            <span>⊞</span>
+            <span>ZAMORA</span>
+          </div>
+        </header>
+
+        {/* Hero Console Header Card */}
+        <section style={surfaceCardStyle}>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "5px 12px",
+              borderRadius: "999px",
+              background: "#F5EFE0",
+              border: "1px solid #E3D6B6",
+              color: "#7C5A18",
+              fontSize: "11px",
+              fontWeight: 700,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              marginBottom: "12px",
+            }}
+          >
+            ZAMORA IDENTITY &amp; ACCESS CONSOLE
+          </div>
+
+          <h1
+            style={{
+              margin: 0,
+              fontSize: "26px",
+              fontWeight: 800,
+              color: "#18332B",
+              lineHeight: 1.25,
+            }}
+          >
+            User Management &amp; Access Control
+          </h1>
+
+          <p
+            style={{
+              margin: "8px 0 18px",
+              color: "#5A554A",
+              fontSize: "14px",
+              lineHeight: 1.55,
+            }}
+          >
+            Issue instant username &amp; password credentials and manage role-based accounts scoped strictly to each ZAMORA institution.
+          </p>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            <div style={statTileStyle}>
+              <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                Total Accounts
+              </div>
+              <div
+                style={{
+                  fontSize: "24px",
+                  fontWeight: 800,
+                  color: "#18332B",
+                  marginTop: "4px",
+                }}
+              >
+                {roleCounts.total}
+              </div>
             </div>
 
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
-                gap: "12px",
-              }}
-            >
-              <div style={statTileStyle}>
-                <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
-                  Total Accounts
-                </div>
-                <div
-                  style={{
-                    fontSize: "24px",
-                    fontWeight: 800,
-                    color: "#18332B",
-                    marginTop: "4px",
-                  }}
-                >
-                  {roleCounts.total}
-                </div>
+            <div style={statTileStyle}>
+              <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                Campus Admins
               </div>
-
-              <div style={statTileStyle}>
-                <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
-                  Campus Admins
-                </div>
-                <div
-                  style={{
-                    fontSize: "24px",
-                    fontWeight: 800,
-                    color: "#166534",
-                    marginTop: "4px",
-                  }}
-                >
-                  {roleCounts.admins}
-                </div>
-              </div>
-
-              <div style={statTileStyle}>
-                <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
-                  Teachers
-                </div>
-                <div
-                  style={{
-                    fontSize: "24px",
-                    fontWeight: 800,
-                    color: "#0C4A6E",
-                    marginTop: "4px",
-                  }}
-                >
-                  {roleCounts.teachers}
-                </div>
-              </div>
-
-              <div style={statTileStyle}>
-                <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
-                  Students
-                </div>
-                <div
-                  style={{
-                    fontSize: "24px",
-                    fontWeight: 800,
-                    color: "#6B21A8",
-                    marginTop: "4px",
-                  }}
-                >
-                  {roleCounts.students}
-                </div>
+              <div
+                style={{
+                  fontSize: "24px",
+                  fontWeight: 800,
+                  color: "#166534",
+                  marginTop: "4px",
+                }}
+              >
+                {roleCounts.admins}
               </div>
             </div>
-          </section>
 
-          {error && (
-            <div
-              style={{
-                ...surfaceCardStyle,
-                color: "#991B1B",
-                background: "#FEF2F2",
-                borderColor: "#FECACA",
-              }}
-            >
-              {error}
+            <div style={statTileStyle}>
+              <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                Teachers
+              </div>
+              <div
+                style={{
+                  fontSize: "24px",
+                  fontWeight: 800,
+                  color: "#0C4A6E",
+                  marginTop: "4px",
+                }}
+              >
+                {roleCounts.teachers}
+              </div>
             </div>
-          )}
 
-          {message && (
-            <div
-              style={{
-                ...surfaceCardStyle,
-                color: "#14532D",
-                background: "#F3FAF5",
-                borderColor: "#BCE3C8",
-              }}
-            >
+            <div style={statTileStyle}>
+              <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                Students
+              </div>
+              <div
+                style={{
+                  fontSize: "24px",
+                  fontWeight: 800,
+                  color: "#6B21A8",
+                  marginTop: "4px",
+                }}
+              >
+                {roleCounts.students}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {loading ? (
+          <div style={surfaceCardStyle}>
+            <p style={{ margin: 0, color: "#5C471C", fontWeight: 600 }}>
+              Loading ZAMORA access directory...
+            </p>
+          </div>
+        ) : error && institutions.length === 0 && users.length === 0 ? (
+          <div
+            style={{
+              ...surfaceCardStyle,
+              color: "#991B1B",
+              background: "#FEF2F2",
+              borderColor: "#FECACA",
+            }}
+          >
+            {error}
+          </div>
+        ) : (
+          <>
+            {error && (
+              <div
+                style={{
+                  ...surfaceCardStyle,
+                  color: "#991B1B",
+                  background: "#FEF2F2",
+                  borderColor: "#FECACA",
+                }}
+              >
+                {error}
+              </div>
+            )}
+
+            {message && (
+              <div
+                style={{
+                  ...surfaceCardStyle,
+                  color: "#14532D",
+                  background: "#F3FAF5",
+                  borderColor: "#BCE3C8",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "10px",
+                  }}
+                >
+                  <strong style={{ fontSize: "14px" }}>{message}</strong>
+                  {issuedCredentials && (
+                    <button
+                      type="button"
+                      onClick={copyCredentials}
+                      style={{
+                        padding: "7px 12px",
+                        borderRadius: "8px",
+                        border: "1px solid #86EFAC",
+                        background: "#FFFFFF",
+                        color: "#14532D",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {copied ? "Copied!" : "Copy Credentials"}
+                    </button>
+                  )}
+                </div>
+
+                {issuedCredentials && (
+                  <div
+                    style={{
+                      marginTop: "12px",
+                      padding: "14px",
+                      background: "#FFFFFF",
+                      border: "1px solid #D1EBD9",
+                      borderRadius: "12px",
+                      fontSize: "13px",
+                      color: "#1C2520",
+                      lineHeight: 1.75,
+                    }}
+                  >
+                    <div>
+                      <strong>Full Name:</strong> {issuedCredentials.fullName} (
+                      {issuedCredentials.role.toUpperCase()})
+                    </div>
+                    <div>
+                      <strong>Institution:</strong> {issuedCredentials.institutionName}
+                    </div>
+                    <div>
+                      <strong>Login Username:</strong>{" "}
+                      <code
+                        style={{
+                          background: "#FAF7F0",
+                          padding: "2px 6px",
+                          borderRadius: "6px",
+                          border: "1px solid #E6DEC8",
+                        }}
+                      >
+                        {issuedCredentials.username}
+                      </code>
+                    </div>
+                    <div>
+                      <strong>Access Password:</strong>{" "}
+                      <code
+                        style={{
+                          background: "#FAF7F0",
+                          padding: "2px 6px",
+                          borderRadius: "6px",
+                          border: "1px solid #E6DEC8",
+                        }}
+                      >
+                        {issuedCredentials.password}
+                      </code>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Create User Card */}
+            <section style={surfaceCardStyle}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  flexWrap: "wrap",
+                  gap: "12px",
+                  marginBottom: "18px",
+                }}
+              >
+                <div>
+                  <h2
+                    style={{
+                      margin: 0,
+                      fontSize: "20px",
+                      color: "#18332B",
+                      fontWeight: 800,
+                    }}
+                  >
+                    Issue New User Login
+                  </h2>
+                  <p
+                    style={{
+                      margin: "5px 0 0",
+                      color: "#6B665B",
+                      fontSize: "13px",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    Assign a username and password so staff, students, or campus admins can sign in immediately.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setPassword(generatePassword())}
+                  style={secondaryButtonStyle}
+                >
+                  Auto-Generate Password
+                </button>
+              </div>
+
+              {institutions.length === 0 ? (
+                <p style={{ color: "#92400E", fontSize: "14px" }}>
+                  No institutions found. Register an institution before creating user accounts.
+                </p>
+              ) : (
+                <form onSubmit={createUser}>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                      gap: "14px",
+                    }}
+                  >
+                    <div>
+                      <label style={labelStyle}>Full Name *</label>
+                      <input
+                        style={fieldStyle}
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="e.g., Principal Ahmad Khan"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label style={labelStyle}>Login Username *</label>
+                      <input
+                        style={fieldStyle}
+                        value={username}
+                        onChange={(e) =>
+                          setUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))
+                        }
+                        placeholder="e.g., ahmad_khan01"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label style={labelStyle}>Access Code / Password *</label>
+                      <input
+                        style={fieldStyle}
+                        type="text"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 8 characters"
+                        minLength={8}
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label style={labelStyle}>Account Role *</label>
+                      <select
+                        style={fieldStyle}
+                        value={role}
+                        onChange={(e) => setRole(e.target.value)}
+                      >
+                        {ROLES.map((item) => (
+                          <option key={item} value={item}>
+                            {item.charAt(0).toUpperCase() + item.slice(1)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {callerRole === "platform_owner" && (
+                      <div>
+                        <label style={labelStyle}>Institution / Campus *</label>
+                        <select
+                          style={fieldStyle}
+                          value={institutionId}
+                          onChange={(e) => setInstitutionId(e.target.value)}
+                          required
+                        >
+                          {institutions.map((institution) => (
+                            <option key={institution.id} value={institution.id}>
+                              {institution.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={saving || institutions.length === 0}
+                    style={goldButtonStyle}
+                  >
+                    {saving ? "Provisioning Account..." : "+ Create User & Issue Login"}
+                  </button>
+                </form>
+              )}
+            </section>
+
+            {/* Directory Card */}
+            <section style={surfaceCardStyle}>
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
                   flexWrap: "wrap",
-                  gap: "10px",
+                  gap: "12px",
+                  marginBottom: "16px",
                 }}
               >
-                <strong style={{ fontSize: "14px" }}>{message}</strong>
-                {issuedCredentials && (
-                  <button
-                    type="button"
-                    onClick={copyCredentials}
+                <div>
+                  <h2
                     style={{
-                      padding: "7px 12px",
-                      borderRadius: "8px",
-                      border: "1px solid #86EFAC",
-                      background: "#FFFFFF",
-                      color: "#14532D",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                      cursor: "pointer",
+                      margin: 0,
+                      fontSize: "20px",
+                      color: "#18332B",
+                      fontWeight: 800,
                     }}
                   >
-                    {copied ? "Copied!" : "Copy Credentials"}
-                  </button>
-                )}
-              </div>
-
-              {issuedCredentials && (
-                <div
-                  style={{
-                    marginTop: "12px",
-                    padding: "14px",
-                    background: "#FFFFFF",
-                    border: "1px solid #D1EBD9",
-                    borderRadius: "12px",
-                    fontSize: "13px",
-                    color: "#1C2520",
-                    lineHeight: 1.75,
-                  }}
-                >
-                  <div>
-                    <strong>Full Name:</strong> {issuedCredentials.fullName} (
-                    {issuedCredentials.role.toUpperCase()})
-                  </div>
-                  <div>
-                    <strong>Institution:</strong> {issuedCredentials.institutionName}
-                  </div>
-                  <div>
-                    <strong>Login Username:</strong>{" "}
-                    <code
-                      style={{
-                        background: "#FAF7F0",
-                        padding: "2px 6px",
-                        borderRadius: "6px",
-                        border: "1px solid #E6DEC8",
-                      }}
-                    >
-                      {issuedCredentials.username}
-                    </code>
-                  </div>
-                  <div>
-                    <strong>Access Password:</strong>{" "}
-                    <code
-                      style={{
-                        background: "#FAF7F0",
-                        padding: "2px 6px",
-                        borderRadius: "6px",
-                        border: "1px solid #E6DEC8",
-                      }}
-                    >
-                      {issuedCredentials.password}
-                    </code>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Create User Card */}
-          <section style={surfaceCardStyle}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                flexWrap: "wrap",
-                gap: "12px",
-                marginBottom: "18px",
-              }}
-            >
-              <div>
-                <h2
-                  style={{
-                    margin: 0,
-                    fontSize: "20px",
-                    color: "#18332B",
-                    fontWeight: 800,
-                  }}
-                >
-                  Issue New User Login
-                </h2>
-                <p
-                  style={{
-                    margin: "5px 0 0",
-                    color: "#6B665B",
-                    fontSize: "13px",
-                    lineHeight: 1.5,
-                  }}
-                >
-                  Assign a username and password so staff, students, or campus admins can sign in immediately.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setPassword(generatePassword())}
-                style={secondaryButtonStyle}
-              >
-                Auto-Generate Password
-              </button>
-            </div>
-
-            {institutions.length === 0 ? (
-              <p style={{ color: "#92400E", fontSize: "14px" }}>
-                No institutions found. Register an institution before creating user accounts.
-              </p>
-            ) : (
-              <form onSubmit={createUser}>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                    gap: "14px",
-                  }}
-                >
-                  <div>
-                    <label style={labelStyle}>Full Name *</label>
-                    <input
-                      style={fieldStyle}
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="e.g., Principal Ahmad Khan"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label style={labelStyle}>Login Username *</label>
-                    <input
-                      style={fieldStyle}
-                      value={username}
-                      onChange={(e) =>
-                        setUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))
-                      }
-                      placeholder="e.g., ahmad_khan01"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label style={labelStyle}>Access Code / Password *</label>
-                    <input
-                      style={fieldStyle}
-                      type="text"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 8 characters"
-                      minLength={8}
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label style={labelStyle}>Account Role *</label>
-                    <select
-                      style={fieldStyle}
-                      value={role}
-                      onChange={(e) => setRole(e.target.value)}
-                    >
-                      {ROLES.map((item) => (
-                        <option key={item} value={item}>
-                          {item.charAt(0).toUpperCase() + item.slice(1)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {callerRole === "platform_owner" && (
-                    <div>
-                      <label style={labelStyle}>Institution / Campus *</label>
-                      <select
-                        style={fieldStyle}
-                        value={institutionId}
-                        onChange={(e) => setInstitutionId(e.target.value)}
-                        required
-                      >
-                        {institutions.map((institution) => (
-                          <option key={institution.id} value={institution.id}>
-                            {institution.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
+                    Registered Campus Accounts ({filteredUsers.length})
+                  </h2>
+                  <p style={{ margin: "4px 0 0", color: "#6B665B", fontSize: "13px" }}>
+                    Every account below is strictly isolated to its assigned institution workspace.
+                  </p>
                 </div>
 
                 <button
-                  type="submit"
-                  disabled={saving || institutions.length === 0}
-                  style={goldButtonStyle}
+                  type="button"
+                  onClick={loadData}
+                  style={secondaryButtonStyle}
                 >
-                  {saving ? "Provisioning Account..." : "+ Create User & Issue Login"}
+                  Refresh Directory
                 </button>
-              </form>
-            )}
-          </section>
-
-          {/* Directory Card */}
-          <section style={surfaceCardStyle}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px",
-                marginBottom: "16px",
-              }}
-            >
-              <div>
-                <h2
-                  style={{
-                    margin: 0,
-                    fontSize: "20px",
-                    color: "#18332B",
-                    fontWeight: 800,
-                  }}
-                >
-                  Registered Campus Accounts ({filteredUsers.length})
-                </h2>
-                <p style={{ margin: "4px 0 0", color: "#6B665B", fontSize: "13px" }}>
-                  Every account below is strictly isolated to its assigned institution workspace.
-                </p>
               </div>
 
-              <button
-                type="button"
-                onClick={loadData}
-                style={secondaryButtonStyle}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                  gap: "10px",
+                  marginBottom: "16px",
+                }}
               >
-                Refresh Directory
-              </button>
-            </div>
+                <input
+                  style={fieldStyle}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search name, username, role..."
+                />
 
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: "10px",
-                marginBottom: "16px",
-              }}
-            >
-              <input
-                style={fieldStyle}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, username, role..."
-              />
-
-              <select
-                style={fieldStyle}
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-              >
-                <option value="all">All Roles</option>
-                {ROLES.map((item) => (
-                  <option key={item} value={item}>
-                    {item.charAt(0).toUpperCase() + item.slice(1)}
-                  </option>
-                ))}
-              </select>
-
-              {callerRole === "platform_owner" && (
                 <select
                   style={fieldStyle}
-                  value={institutionFilter}
-                  onChange={(e) => setInstitutionFilter(e.target.value)}
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
                 >
-                  <option value="all">All Institutions</option>
-                  {institutions.map((inst) => (
-                    <option key={inst.id} value={inst.id}>
-                      {inst.name}
+                  <option value="all">All Roles</option>
+                  {ROLES.map((item) => (
+                    <option key={item} value={item}>
+                      {item.charAt(0).toUpperCase() + item.slice(1)}
                     </option>
                   ))}
                 </select>
-              )}
-            </div>
 
-            {filteredUsers.length === 0 ? (
-              <p style={{ color: "#6B665B", fontSize: "14px", margin: "8px 0 0" }}>
-                {users.length === 0
-                  ? "No user accounts provisioned yet."
-                  : "No accounts match your current filter."}
-              </p>
-            ) : (
-              <div
-                style={{
-                  overflowX: "auto",
-                  border: "1px solid #EAE2CE",
-                  borderRadius: "12px",
-                }}
-              >
-                <table
+                {callerRole === "platform_owner" && (
+                  <select
+                    style={fieldStyle}
+                    value={institutionFilter}
+                    onChange={(e) => setInstitutionFilter(e.target.value)}
+                  >
+                    <option value="all">All Institutions</option>
+                    {institutions.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {filteredUsers.length === 0 ? (
+                <p style={{ color: "#6B665B", fontSize: "14px", margin: "8px 0 0" }}>
+                  {users.length === 0
+                    ? "No user accounts provisioned yet."
+                    : "No accounts match your current filter."}
+                </p>
+              ) : (
+                <div
                   style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    minWidth: "600px",
-                    fontSize: "13px",
-                    background: "#FFFFFF",
+                    overflowX: "auto",
+                    border: "1px solid #EAE2CE",
+                    borderRadius: "12px",
                   }}
                 >
-                  <thead>
-                    <tr style={{ background: "#F5F1E6", textAlign: "left" }}>
-                      {["Full Name", "Login Username", "Role", "Institution"].map(
-                        (heading) => (
-                          <th
-                            key={heading}
-                            style={{
-                              padding: "13px 12px",
-                              borderBottom: "1px solid #E6DEC8",
-                              color: "#4A4438",
-                              fontSize: "12px",
-                              fontWeight: 700,
-                              letterSpacing: "0.03em",
-                            }}
-                          >
-                            {heading}
-                          </th>
-                        )
-                      )}
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {filteredUsers.map((user) => {
-                      const institution = institutions.find(
-                        (item) => item.id === user.institution_id
-                      );
-                      const badge = getRoleBadgeStyle(user.role);
-
-                      return (
-                        <tr key={user.id}>
-                          <td
-                            style={{
-                              padding: "13px 12px",
-                              borderBottom: "1px solid #F1ECE0",
-                              fontWeight: 700,
-                              color: "#18332B",
-                            }}
-                          >
-                            {user.full_name || "—"}
-                          </td>
-                          <td
-                            style={{
-                              padding: "13px 12px",
-                              borderBottom: "1px solid #F1ECE0",
-                            }}
-                          >
-                            <span
+                  <table
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      minWidth: "600px",
+                      fontSize: "13px",
+                      background: "#FFFFFF",
+                    }}
+                  >
+                    <thead>
+                      <tr style={{ background: "#F5F1E6", textAlign: "left" }}>
+                        {["Full Name", "Login Username", "Role", "Institution"].map(
+                          (heading) => (
+                            <th
+                              key={heading}
                               style={{
-                                display: "inline-block",
-                                padding: "3px 10px",
-                                borderRadius: "999px",
-                                background: "#FAF7F0",
-                                border: "1px solid #E3D6B6",
-                                fontFamily: "monospace",
+                                padding: "13px 12px",
+                                borderBottom: "1px solid #E6DEC8",
+                                color: "#4A4438",
                                 fontSize: "12px",
-                                fontWeight: 600,
-                                color: "#5C471C",
-                              }}
-                            >
-                              {user.username || user.email || "—"}
-                            </span>
-                          </td>
-                          <td
-                            style={{
-                              padding: "13px 12px",
-                              borderBottom: "1px solid #F1ECE0",
-                            }}
-                          >
-                            <span
-                              style={{
-                                ...badge,
-                                display: "inline-block",
-                                padding: "3px 10px",
-                                borderRadius: "999px",
-                                fontSize: "11px",
                                 fontWeight: 700,
-                                textTransform: "capitalize",
+                                letterSpacing: "0.03em",
                               }}
                             >
-                              {user.role || "—"}
-                            </span>
-                          </td>
-                          <td
-                            style={{
-                              padding: "13px 12px",
-                              borderBottom: "1px solid #F1ECE0",
-                              color: "#3F4A44",
-                              fontWeight: 500,
-                            }}
-                          >
-                            {institution?.name || "Not assigned"}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
-      )}
-    </ManagementLayout>
+                              {heading}
+                            </th>
+                          )
+                        )}
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {filteredUsers.map((user) => {
+                        const institution = institutions.find(
+                          (item) => item.id === user.institution_id
+                        );
+                        const badge = getRoleBadgeStyle(user.role);
+
+                        return (
+                          <tr key={user.id}>
+                            <td
+                              style={{
+                                padding: "13px 12px",
+                                borderBottom: "1px solid #F1ECE0",
+                                fontWeight: 700,
+                                color: "#18332B",
+                              }}
+                            >
+                              {user.full_name || "—"}
+                            </td>
+                            <td
+                              style={{
+                                padding: "13px 12px",
+                                borderBottom: "1px solid #F1ECE0",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  padding: "3px 10px",
+                                  borderRadius: "999px",
+                                  background: "#FAF7F0",
+                                  border: "1px solid #E3D6B6",
+                                  fontFamily: "monospace",
+                                  fontSize: "12px",
+                                  fontWeight: 600,
+                                  color: "#5C471C",
+                                }}
+                              >
+                                {user.username || user.email || "—"}
+                              </span>
+                            </td>
+                            <td
+                              style={{
+                                padding: "13px 12px",
+                                borderBottom: "1px solid #F1ECE0",
+                              }}
+                            >
+                              <span
+                                style={{
+                                  ...badge,
+                                  display: "inline-block",
+                                  padding: "3px 10px",
+                                  borderRadius: "999px",
+                                  fontSize: "11px",
+                                  fontWeight: 700,
+                                  textTransform: "capitalize",
+                                }}
+                              >
+                                {user.role || "—"}
+                              </span>
+                            </td>
+                            <td
+                              style={{
+                                padding: "13px 12px",
+                                borderBottom: "1px solid #F1ECE0",
+                                color: "#3F4A44",
+                                fontWeight: 500,
+                              }}
+                            >
+                              {institution?.name || "Not assigned"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
