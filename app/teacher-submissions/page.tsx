@@ -665,6 +665,8 @@ export default function TeacherSubmissionsPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
+  const [institutionId, setInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [teacherId, setTeacherId] = useState("");
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [homework, setHomework] = useState<Homework[]>([]);
@@ -704,7 +706,7 @@ export default function TeacherSubmissionsPage() {
 
         const { data: profile, error: profileError } = await client
           .from("profiles")
-          .select("role")
+          .select("role, institution_id")
           .eq("id", user.id)
           .single();
 
@@ -713,19 +715,41 @@ export default function TeacherSubmissionsPage() {
           return;
         }
 
-        const { data: teacher, error: teacherError } = await client
+        let teacherQuery = client
           .from("teachers")
-          .select("id")
-          .eq("profile_id", user.id)
-          .single();
+          .select("id, institution_id")
+          .eq("profile_id", user.id);
+
+        if (profile.institution_id) {
+          teacherQuery = teacherQuery.eq("institution_id", profile.institution_id);
+        }
+
+        const { data: teacher, error: teacherError } =
+          await teacherQuery.single();
 
         if (teacherError || !teacher) {
           throw new Error("Your teacher profile could not be found.");
         }
 
+        const activeInstitutionId =
+          teacher.institution_id || profile.institution_id || "";
+
+        if (!activeInstitutionId) {
+          throw new Error(
+            "Your teacher profile is not linked to an institution."
+          );
+        }
+
+        const { data: inst } = await client
+          .from("institutions")
+          .select("name")
+          .eq("id", activeInstitutionId)
+          .maybeSingle();
+
         const { data: timetable, error: timetableError } = await client
           .from("timetable")
           .select("class_id")
+          .eq("institution_id", activeInstitutionId)
           .eq("teacher_id", teacher.id);
 
         if (timetableError) throw timetableError;
@@ -740,6 +764,8 @@ export default function TeacherSubmissionsPage() {
 
         if (classIds.length === 0) {
           if (active) {
+            setInstitutionId(activeInstitutionId);
+            if (inst?.name) setInstitutionName(inst.name);
             setTeacherId(teacher.id);
             setClasses([]);
             setHomework([]);
@@ -757,6 +783,7 @@ export default function TeacherSubmissionsPage() {
           client
             .from("classes")
             .select("id,name,section")
+            .eq("institution_id", activeInstitutionId)
             .in("id", classIds)
             .order("name"),
           client
@@ -764,6 +791,7 @@ export default function TeacherSubmissionsPage() {
             .select(
               "id,title,description,class_id,subject,due_date,created_at"
             )
+            .eq("institution_id", activeInstitutionId)
             .in("class_id", classIds)
             .order("created_at", { ascending: false }),
         ]);
@@ -772,6 +800,8 @@ export default function TeacherSubmissionsPage() {
         if (homeworkError) throw homeworkError;
 
         if (active) {
+          setInstitutionId(activeInstitutionId);
+          if (inst?.name) setInstitutionName(inst.name);
           setTeacherId(teacher.id);
           setClasses((classData || []) as SchoolClass[]);
           setHomework((homeworkData || []) as Homework[]);
@@ -795,7 +825,7 @@ export default function TeacherSubmissionsPage() {
     let active = true;
 
     async function loadDetails() {
-      if (!client || !selectedHomeworkId) {
+      if (!client || !institutionId || !selectedHomeworkId) {
         setStudents([]);
         setSubmissions([]);
         setDrafts({});
@@ -815,6 +845,7 @@ export default function TeacherSubmissionsPage() {
         const { data: studentData, error: studentError } = await client
           .from("students")
           .select("id,full_name,admission_no")
+          .eq("institution_id", institutionId)
           .eq("class_id", selected.class_id)
           .order("full_name");
 
@@ -832,6 +863,7 @@ export default function TeacherSubmissionsPage() {
               .select(
                 "id,homework_id,student_id,submission_text,status,feedback,marks"
               )
+              .eq("institution_id", institutionId)
               .eq("homework_id", selectedHomeworkId)
               .in("student_id", studentIds);
 
@@ -876,7 +908,7 @@ export default function TeacherSubmissionsPage() {
     return () => {
       active = false;
     };
-  }, [client, selectedHomeworkId, homework]);
+  }, [client, institutionId, selectedHomeworkId, homework]);
 
   const selectedHomework = homework.find(
     (item) => item.id === selectedHomeworkId
@@ -942,7 +974,13 @@ export default function TeacherSubmissionsPage() {
   }
 
   async function saveSubmission(student: Student) {
-    if (!client || !selectedHomeworkId || !selectedHomework?.class_id) return;
+    if (
+      !client ||
+      !institutionId ||
+      !selectedHomeworkId ||
+      !selectedHomework?.class_id
+    )
+      return;
 
     setSavingId(student.id);
     setError("");
@@ -970,6 +1008,7 @@ export default function TeacherSubmissionsPage() {
         .from("teachers")
         .select("id")
         .eq("profile_id", user.id)
+        .eq("institution_id", institutionId)
         .single();
 
       if (teacherError || !teacher || teacher.id !== teacherId) {
@@ -979,6 +1018,7 @@ export default function TeacherSubmissionsPage() {
       const { data: timetable, error: timetableError } = await client
         .from("timetable")
         .select("class_id")
+        .eq("institution_id", institutionId)
         .eq("teacher_id", teacher.id)
         .eq("class_id", selectedHomework.class_id);
 
@@ -992,6 +1032,7 @@ export default function TeacherSubmissionsPage() {
         .from("students")
         .select("id")
         .eq("id", student.id)
+        .eq("institution_id", institutionId)
         .eq("class_id", selectedHomework.class_id)
         .single();
 
@@ -1022,12 +1063,14 @@ export default function TeacherSubmissionsPage() {
           const { error: deleteError } = await client
             .from("homework_submissions")
             .delete()
-            .eq("id", existing.id);
+            .eq("id", existing.id)
+            .eq("institution_id", institutionId);
 
           if (deleteError) throw deleteError;
         }
       } else {
         const payload = {
+          institution_id: institutionId,
           homework_id: selectedHomeworkId,
           student_id: student.id,
           submission_text: draft.submission_text.trim() || null,
@@ -1042,7 +1085,8 @@ export default function TeacherSubmissionsPage() {
           const { error: updateError } = await client
             .from("homework_submissions")
             .update(payload)
-            .eq("id", existing.id);
+            .eq("id", existing.id)
+            .eq("institution_id", institutionId);
 
           if (updateError) throw updateError;
         } else {
@@ -1059,6 +1103,7 @@ export default function TeacherSubmissionsPage() {
         .select(
           "id,homework_id,student_id,submission_text,status,feedback,marks"
         )
+        .eq("institution_id", institutionId)
         .eq("homework_id", selectedHomeworkId)
         .eq("student_id", student.id);
 
@@ -1113,7 +1158,7 @@ export default function TeacherSubmissionsPage() {
 
           <div className="zts-nav-brand">
             <ClipboardCheck size={17} />
-            <span>ZAMORA</span>
+            <span>{institutionName}</span>
           </div>
         </nav>
 
