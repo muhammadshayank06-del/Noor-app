@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -731,7 +731,9 @@ export default function AdminStudentApplicationsPage() {
   const router = useRouter();
 
   const [applications, setApplications] = useState<StudentApplication[]>([]);
-  const [remarksDrafts, setRemarksDrafts] = useState<Record<string, string>>({});
+  const [remarksDrafts, setRemarksDrafts] = useState<Record<string, string>>(
+    {}
+  );
   const [activeTab, setActiveTab] = useState<"All" | ApplicationStatus>("All");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -742,84 +744,85 @@ export default function AdminStudentApplicationsPage() {
   const [toastMessage, setToastMessage] = useState("");
   const [actionError, setActionError] = useState("");
 
-  async function loadApplications(isRefresh = false) {
-    try {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
+  const loadApplications = useCallback(
+    async (isRefresh = false) => {
+      try {
+        if (isRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
+        setPageError("");
+
+        if (!supabase) {
+          throw new Error("Database connection is not configured.");
+        }
+
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+          router.replace("/login");
+          return;
+        }
+
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (profileError) throw profileError;
+
+        if (profile?.role === "student") {
+          router.replace("/student-dashboard");
+          return;
+        }
+
+        if (profile?.role === "teacher") {
+          router.replace("/teacher-dashboard");
+          return;
+        }
+
+        if (profile?.role !== "admin" && profile?.role !== "platform_owner") {
+          router.replace("/login");
+          return;
+        }
+
+        const { data, error: fetchError } = await supabase
+          .from("student_applications")
+          .select("*")
+          .order("created_at", { ascending: false });
+
+        if (fetchError) throw fetchError;
+
+        const list = (data || []) as StudentApplication[];
+        setApplications(list);
+
+        const initialDrafts: Record<string, string> = {};
+        list.forEach((item) => {
+          initialDrafts[item.id] = item.admin_remarks || "";
+        });
+        setRemarksDrafts(initialDrafts);
+      } catch (err) {
+        setPageError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load student applications."
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-      setPageError("");
-
-      if (!supabase) {
-        throw new Error("Database connection is not configured.");
-      }
-
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError || !user) {
-        router.replace("/login");
-        return;
-      }
-
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      if (profileError) throw profileError;
-
-      if (profile?.role === "student") {
-        router.replace("/student-dashboard");
-        return;
-      }
-
-      if (profile?.role === "teacher") {
-        router.replace("/teacher-dashboard");
-        return;
-      }
-
-      if (profile?.role !== "admin" && profile?.role !== "platform_owner") {
-        router.replace("/login");
-        return;
-      }
-
-      const { data, error: fetchError } = await supabase
-        .from("student_applications")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (fetchError) throw fetchError;
-
-      const list = (data || []) as StudentApplication[];
-      setApplications(list);
-
-      const initialDrafts: Record<string, string> = {};
-      list.forEach((item) => {
-        initialDrafts[item.id] = item.admin_remarks || "";
-      });
-      setRemarksDrafts(initialDrafts);
-    } catch (err) {
-      console.error("Admin applications load error:", err);
-      setPageError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load student applications."
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }
+    },
+    [router]
+  );
 
   useEffect(() => {
-    loadApplications();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void loadApplications();
+  }, [loadApplications]);
 
   async function handleStatusUpdate(
     appId: string,
@@ -855,7 +858,6 @@ export default function AdminStudentApplicationsPage() {
 
       setToastMessage(`Application marked as ${newStatus}.`);
     } catch (err) {
-      console.error("Application status update error:", err);
       setActionError(
         err instanceof Error
           ? err.message
@@ -923,7 +925,7 @@ export default function AdminStudentApplicationsPage() {
           <p>{pageError}</p>
           <button
             type="button"
-            onClick={() => loadApplications()}
+            onClick={() => void loadApplications()}
             className="zaap-btn-gold"
           >
             <RefreshCw size={15} />
@@ -952,7 +954,7 @@ export default function AdminStudentApplicationsPage() {
             <button
               type="button"
               className="zaap-refresh-btn"
-              onClick={() => loadApplications(true)}
+              onClick={() => void loadApplications(true)}
               disabled={refreshing}
               title="Refresh applications"
               aria-label="Refresh applications"
@@ -1118,7 +1120,10 @@ export default function AdminStudentApplicationsPage() {
 
                     <div className="zaap-action-area">
                       <div className="zaap-remarks-input-wrap">
-                        <MessageSquare size={14} className="zaap-remarks-icon" />
+                        <MessageSquare
+                          size={14}
+                          className="zaap-remarks-icon"
+                        />
                         <input
                           type="text"
                           className="zaap-remarks-input"
@@ -1139,7 +1144,9 @@ export default function AdminStudentApplicationsPage() {
                           type="button"
                           className="zaap-btn-approve"
                           disabled={isUpdating}
-                          onClick={() => handleStatusUpdate(app.id, "Approved")}
+                          onClick={() =>
+                            void handleStatusUpdate(app.id, "Approved")
+                          }
                         >
                           {isUpdating ? (
                             <Loader2 size={14} className="zaap-spin" />
@@ -1153,7 +1160,9 @@ export default function AdminStudentApplicationsPage() {
                           type="button"
                           className="zaap-btn-reject"
                           disabled={isUpdating}
-                          onClick={() => handleStatusUpdate(app.id, "Rejected")}
+                          onClick={() =>
+                            void handleStatusUpdate(app.id, "Rejected")
+                          }
                         >
                           {isUpdating ? (
                             <Loader2 size={14} className="zaap-spin" />
