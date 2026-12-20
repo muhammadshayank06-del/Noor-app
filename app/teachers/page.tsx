@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 type Teacher = {
@@ -24,6 +25,17 @@ type Teacher = {
   salary: number | null;
   status: string | null;
   institution_id?: string | null;
+};
+
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+type AuthContext = {
+  role: "platform_owner" | "admin";
+  institutionId: string | null;
 };
 
 type TeacherForm = {
@@ -188,6 +200,46 @@ const ZAMORA_TEACHERS_CSS = `
     color: #7d798a;
     font-size: 13px;
     line-height: 1.5;
+  }
+
+  /* Tenant Context Bar */
+  .zt-tenant-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+    border: 1px solid #e3d5ba;
+    border-radius: 14px;
+    background: #fffdf7;
+  }
+
+  @media (min-width: 640px) {
+    .zt-tenant-bar {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+
+  .zt-tenant-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: #6b4f26;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .zt-tenant-select {
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid #d9c6a3;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #30344b;
+    font-size: 13.5px;
+    font-weight: 600;
+    outline: none;
   }
 
   .zt-btn-primary {
@@ -907,7 +959,14 @@ const ZAMORA_TEACHERS_CSS = `
 `;
 
 export default function TeachersPage() {
+  const router = useRouter();
+
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+  const [authorized, setAuthorized] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -923,37 +982,160 @@ export default function TeachersPage() {
 
   const [form, setForm] = useState<TeacherForm>(EMPTY_FORM);
 
-  const fetchTeachers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-
+  const verifyAdmin = useCallback(async (): Promise<AuthContext | null> => {
     const client = supabase;
 
     if (!client) {
       setError(SUPABASE_UNAVAILABLE_ERROR);
-      setTeachers([]);
+      return null;
+    }
+
+    const { data: userData, error: userError } = await client.auth.getUser();
+
+    if (userError || !userData.user) {
+      await client.auth.signOut();
+      router.replace("/login");
+      return null;
+    }
+
+    const { data: profile, error: profileError } = await client
+      .from("profiles")
+      .select("role, institution_id")
+      .eq("id", userData.user.id)
+      .maybeSingle();
+
+    if (
+      profileError ||
+      !profile ||
+      !["admin", "platform_owner"].includes(profile.role)
+    ) {
+      await client.auth.signOut();
+      router.replace("/login");
+      return null;
+    }
+
+    const role = profile.role as "platform_owner" | "admin";
+    setUserRole(role);
+    setAuthorized(true);
+
+    return {
+      role,
+      institutionId: profile.institution_id ?? null,
+    };
+  }, [router]);
+
+  const fetchTeachersForInstitution = useCallback(
+    async (targetInstitutionId: string) => {
+      setLoading(true);
+      setError(null);
+
+      const client = supabase;
+
+      if (!client) {
+        setError(SUPABASE_UNAVAILABLE_ERROR);
+        setTeachers([]);
+        setLoading(false);
+        return;
+      }
+
+      if (!targetInstitutionId) {
+        setTeachers([]);
+        setLoading(false);
+        return;
+      }
+
+      const { data, error: fetchError } = await client
+        .from("teachers")
+        .select("*")
+        .eq("institution_id", targetInstitutionId)
+        .order("full_name", { ascending: true });
+
+      if (fetchError) {
+        setError(fetchError.message);
+        setTeachers([]);
+      } else {
+        setTeachers((data as Teacher[]) ?? []);
+      }
+
       setLoading(false);
-      return;
-    }
-
-    const { data, error: fetchError } = await client
-      .from("teachers")
-      .select("*")
-      .order("full_name", { ascending: true });
-
-    if (fetchError) {
-      setError(fetchError.message);
-      setTeachers([]);
-    } else {
-      setTeachers((data as Teacher[]) ?? []);
-    }
-
-    setLoading(false);
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
-    void fetchTeachers();
-  }, [fetchTeachers]);
+    let active = true;
+
+    async function init() {
+      const client = supabase;
+      if (!client) {
+        setError(SUPABASE_UNAVAILABLE_ERROR);
+        setLoading(false);
+        return;
+      }
+
+      const auth = await verifyAdmin();
+      if (!active || !auth) {
+        if (active) setLoading(false);
+        return;
+      }
+
+      if (auth.role === "admin") {
+        if (!auth.institutionId) {
+          setError(
+            "Your admin account is not linked to an institution. Please contact the Platform Owner."
+          );
+          setLoading(false);
+          return;
+        }
+
+        setSelectedInstitutionId(auth.institutionId);
+        await fetchTeachersForInstitution(auth.institutionId);
+        return;
+      }
+
+      // Platform Owner: load available institutions so they can manage any campus
+      const { data: instList, error: instError } = await client
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
+      if (!active) return;
+
+      if (instError) {
+        setError(instError.message);
+        setLoading(false);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInstId = available[0]?.id || "";
+      setSelectedInstitutionId(defaultInstId);
+
+      if (defaultInstId) {
+        await fetchTeachersForInstitution(defaultInstId);
+      } else {
+        setError(
+          "No institutions found yet. Create an institution in the Platform Owner Console first."
+        );
+        setLoading(false);
+      }
+    }
+
+    void init();
+
+    return () => {
+      active = false;
+    };
+  }, [verifyAdmin, fetchTeachersForInstitution]);
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    setSuccess(null);
+    setError(null);
+    await fetchTeachersForInstitution(newInstitutionId);
+  }
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -1086,6 +1268,21 @@ export default function TeachersPage() {
       return;
     }
 
+    const auth = await verifyAdmin();
+    if (!auth) {
+      setSaving(false);
+      return;
+    }
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setError("Please select an institution before saving a teacher.");
+      setSaving(false);
+      return;
+    }
+
     const username = form.username.trim().toLowerCase();
 
     if (!editingTeacher) {
@@ -1116,6 +1313,7 @@ export default function TeachersPage() {
       joining_date: nullableText(form.joining_date),
       salary: nullableNumber(form.salary),
       status: nullableText(form.status) ?? "active",
+      institution_id: activeInstitutionId,
     };
 
     if (!payload.employee_no || !payload.full_name) {
@@ -1128,7 +1326,8 @@ export default function TeachersPage() {
       const { error: updateError } = await client
         .from("teachers")
         .update(payload)
-        .eq("id", editingTeacher.id);
+        .eq("id", editingTeacher.id)
+        .eq("institution_id", activeInstitutionId);
 
       if (updateError) {
         setError(updateError.message);
@@ -1187,7 +1386,7 @@ export default function TeachersPage() {
     setEditingTeacher(null);
     setForm(EMPTY_FORM);
 
-    await fetchTeachers();
+    await fetchTeachersForInstitution(activeInstitutionId);
   };
 
   const handleDelete = async (teacher: Teacher) => {
@@ -1207,10 +1406,22 @@ export default function TeachersPage() {
       return;
     }
 
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setError("Institution context missing.");
+      return;
+    }
+
     const { error: deleteError } = await client
       .from("teachers")
       .delete()
-      .eq("id", teacher.id);
+      .eq("id", teacher.id)
+      .eq("institution_id", activeInstitutionId);
 
     if (deleteError) {
       setError(deleteError.message);
@@ -1218,7 +1429,7 @@ export default function TeachersPage() {
     }
 
     setSuccess(`Deleted ${teacher.full_name} from records.`);
-    await fetchTeachers();
+    await fetchTeachersForInstitution(activeInstitutionId);
   };
 
   const renderStatus = (status: string | null) => {
@@ -1230,6 +1441,24 @@ export default function TeachersPage() {
       </span>
     );
   };
+
+  if (!authorized && loading) {
+    return (
+      <main className="zamora-teachers-page">
+        <style dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHERS_CSS }} />
+        <section className="zt-hero">
+          <div>
+            <div className="zt-badge">
+              <span className="zt-badge-dot" />
+              ZAMORA MANAGEMENT
+            </div>
+            <h1 className="zt-title">Teachers Directory</h1>
+            <p className="zt-subtitle">Verifying administrator access...</p>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="zamora-teachers-page">
@@ -1252,6 +1481,7 @@ export default function TeachersPage() {
         <button
           type="button"
           onClick={openCreateModal}
+          disabled={!selectedInstitutionId}
           className="zt-btn-primary"
         >
           <svg
@@ -1268,6 +1498,25 @@ export default function TeachersPage() {
           Add New Teacher
         </button>
       </section>
+
+      {/* PLATFORM OWNER INSTITUTION SELECTOR */}
+      {userRole === "platform_owner" && institutions.length > 0 && (
+        <section className="zt-tenant-bar">
+          <span className="zt-tenant-label">Viewing Institution Campus</span>
+          <select
+            className="zt-tenant-select"
+            value={selectedInstitutionId}
+            onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+          >
+            {institutions.map((inst) => (
+              <option key={inst.id} value={inst.id}>
+                {inst.name}
+                {inst.code ? ` (${inst.code})` : ""}
+              </option>
+            ))}
+          </select>
+        </section>
+      )}
 
       {/* ALERTS */}
       {error && !modalOpen && (
