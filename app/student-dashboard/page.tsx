@@ -30,6 +30,7 @@ type StudentData = {
   full_name: string;
   admission_no: string;
   class_id: string | null;
+  institution_id?: string | null;
 };
 
 type HomeworkItem = {
@@ -1167,6 +1168,7 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
 export default function StudentDashboard() {
   const router = useRouter();
 
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [student, setStudent] = useState<StudentData | null>(null);
   const [className, setClassName] = useState("Not assigned");
   const [section, setSection] = useState("");
@@ -1251,7 +1253,7 @@ export default function StudentDashboard() {
 
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
-        .select("role")
+        .select("role, institution_id")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -1276,11 +1278,20 @@ export default function StudentDashboard() {
         return;
       }
 
-      const { data: studentData, error: studentError } = await supabase
+      let studentBaseQuery = supabase
         .from("students")
-        .select("id, full_name, admission_no, class_id")
-        .eq("profile_id", user.id)
-        .maybeSingle();
+        .select("id, full_name, admission_no, class_id, institution_id")
+        .eq("profile_id", user.id);
+
+      if (profile.institution_id) {
+        studentBaseQuery = studentBaseQuery.eq(
+          "institution_id",
+          profile.institution_id
+        );
+      }
+
+      const { data: studentData, error: studentError } =
+        await studentBaseQuery.maybeSingle();
 
       if (studentError) throw studentError;
 
@@ -1291,7 +1302,26 @@ export default function StudentDashboard() {
       }
 
       const currentStudent = studentData as StudentData;
+      const activeInstitutionId =
+        currentStudent.institution_id || profile.institution_id || null;
+
+      if (!activeInstitutionId) {
+        throw new Error(
+          "Your student record is not linked to an institution. Please contact your administrator."
+        );
+      }
+
       setStudent(currentStudent);
+
+      const { data: inst } = await supabase
+        .from("institutions")
+        .select("name")
+        .eq("id", activeInstitutionId)
+        .maybeSingle();
+
+      if (inst?.name) {
+        setInstitutionName(inst.name);
+      }
 
       let currentClassName = "Not assigned";
       let currentSection = "";
@@ -1301,6 +1331,7 @@ export default function StudentDashboard() {
           .from("classes")
           .select("name, section")
           .eq("id", currentStudent.class_id)
+          .eq("institution_id", activeInstitutionId)
           .maybeSingle();
 
         if (classError) {
@@ -1322,6 +1353,7 @@ export default function StudentDashboard() {
       const attendanceQuery = supabase
         .from("attendance")
         .select("status, attendance_date")
+        .eq("institution_id", activeInstitutionId)
         .eq("student_id", currentStudent.id)
         .order("attendance_date", { ascending: false });
 
@@ -1329,6 +1361,7 @@ export default function StudentDashboard() {
         ? supabase
             .from("homework")
             .select("id, title, subject, due_date")
+            .eq("institution_id", activeInstitutionId)
             .eq("class_id", currentStudent.class_id)
             .order("due_date", { ascending: true })
         : Promise.resolve({ data: [], error: null });
@@ -1336,18 +1369,21 @@ export default function StudentDashboard() {
       const submissionsQuery = supabase
         .from("homework_submissions")
         .select("homework_id, status")
+        .eq("institution_id", activeInstitutionId)
         .eq("student_id", currentStudent.id);
 
       const examsQuery = currentStudent.class_id
         ? supabase
             .from("examinations")
             .select("id, name, exam_date")
+            .eq("institution_id", activeInstitutionId)
             .or(`class_id.eq.${currentStudent.class_id},class_id.is.null`)
             .gte("exam_date", today)
             .order("exam_date", { ascending: true })
         : supabase
             .from("examinations")
             .select("id, name, exam_date")
+            .eq("institution_id", activeInstitutionId)
             .is("class_id", null)
             .gte("exam_date", today)
             .order("exam_date", { ascending: true });
@@ -1355,6 +1391,7 @@ export default function StudentDashboard() {
       const resultsQuery = supabase
         .from("exam_results")
         .select("id, subject, total_marks, obtained_marks, created_at")
+        .eq("institution_id", activeInstitutionId)
         .eq("student_id", currentStudent.id)
         .order("created_at", { ascending: false })
         .limit(5);
@@ -1362,6 +1399,7 @@ export default function StudentDashboard() {
       const announcementsQuery = supabase
         .from("announcements")
         .select("id, title, body, created_at")
+        .eq("institution_id", activeInstitutionId)
         .eq("published", true)
         .in("audience", ["all", "students"])
         .order("created_at", { ascending: false })
@@ -1371,6 +1409,7 @@ export default function StudentDashboard() {
         ? supabase
             .from("timetable")
             .select("id, subject, start_time, end_time, room, day_of_week")
+            .eq("institution_id", activeInstitutionId)
             .eq("class_id", currentStudent.class_id)
             .order("start_time", { ascending: true })
         : Promise.resolve({ data: [], error: null });
@@ -1378,6 +1417,7 @@ export default function StudentDashboard() {
       const feesQuery = supabase
         .from("fee_records")
         .select("id, amount, status, due_date, fee_month, receipt_no")
+        .eq("institution_id", activeInstitutionId)
         .eq("student_id", currentStudent.id)
         .order("due_date", { ascending: false })
         .limit(20);
@@ -1605,7 +1645,7 @@ export default function StudentDashboard() {
             </div>
 
             <div>
-              <h1 className="zsd-brand-title">ZAMORA</h1>
+              <h1 className="zsd-brand-title">{institutionName}</h1>
               <span className="zsd-brand-sub">LEARN • GROW • SUCCEED</span>
             </div>
           </div>
@@ -2269,8 +2309,8 @@ export default function StudentDashboard() {
         </section>
 
         <footer className="zsd-footer">
-          <p>© 2026 ZAMORA · School &amp; College Management</p>
-          <span>Contact your ZAMORA administrator for assistance.</span>
+          <p>© 2026 {institutionName} · School &amp; College Management</p>
+          <span>Contact your {institutionName} administrator for assistance.</span>
         </footer>
       </div>
     </main>
