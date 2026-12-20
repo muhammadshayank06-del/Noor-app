@@ -553,14 +553,14 @@ export default function ExaminationsPage() {
     }
   }
 
-  // --- EXACT-BORDER PDF DOWNLOAD (ZERO EXTRA BLANK PAGE SPACE) ---
+  // --- LANDSCAPE EXACT-BORDER PDF DOWNLOAD (ZERO EXTRA BLANK PAGE SPACE) ---
   function handleDownloadExactPdf() {
     const classLabel = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
       : "All Classes";
     const examTitle = selectedExam ? selectedExam.name.toUpperCase() : "EXAMINATION DATE SHEET";
     const academicSession = selectedExam?.academic_year || "2026-2027";
-    const cleanFilename = `${selectedExam ? selectedExam.name : "Examination"}_${classLabel}_DateSheet`
+    const cleanFilename = `${selectedExam ? selectedExam.name : "Examination"}_${classLabel}_DateSheet_Landscape`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -569,8 +569,10 @@ export default function ExaminationsPage() {
     const tableHeaderHeight = 34;
     const bodyRowsCount = Math.max(activeClassSchedules.length, 1);
     const footerBlockHeight = 76;
-    const width = 900;
-    const height = headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
+    const contentHeight = headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
+    // Enforce true Landscape dimensions (width always strictly wider than height)
+    const width = Math.max(1140, Math.round(contentHeight * 1.42));
+    const height = contentHeight;
 
     const scale = 2;
     const canvas = document.createElement("canvas");
@@ -591,15 +593,15 @@ export default function ExaminationsPage() {
     // Header
     ctx.textAlign = "center";
     ctx.fillStyle = "#9c752b";
-    ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+    ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
     ctx.fillText("ZAMORA INSTITUTE OF EXCELLENCE  •  OFFICIAL EXAMINATION SCHEDULE", width / 2, 34);
 
     ctx.fillStyle = "#2b2115";
-    ctx.font = "800 22px system-ui, -apple-system, sans-serif";
+    ctx.font = "800 23px system-ui, -apple-system, sans-serif";
     ctx.fillText(examTitle, width / 2, 64);
 
     ctx.fillStyle = "#5c4d3c";
-    ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+    ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
       `Class: ${classLabel}     |     Academic Year: ${academicSession}     |     Total Papers: ${activeClassSchedules.length}`,
       width / 2,
@@ -609,25 +611,26 @@ export default function ExaminationsPage() {
     ctx.strokeStyle = "#e6d7b8";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(28, 108);
-    ctx.lineTo(width - 28, 108);
+    ctx.moveTo(32, 108);
+    ctx.lineTo(width - 32, 108);
     ctx.stroke();
 
-    // Table Header
+    // Table Header (proportional landscape column positions)
     const tableTop = 122;
+    const innerWidth = width - 64;
     ctx.fillStyle = "#f7f2e7";
-    ctx.fillRect(28, tableTop, width - 56, tableHeaderHeight);
+    ctx.fillRect(32, tableTop, innerWidth, tableHeaderHeight);
     ctx.strokeStyle = "#e4d7be";
     ctx.lineWidth = 1;
-    ctx.strokeRect(28, tableTop, width - 56, tableHeaderHeight);
+    ctx.strokeRect(32, tableTop, innerWidth, tableHeaderHeight);
 
     const cols = [
-      { label: "Date", x: 42 },
-      { label: "Day", x: 165 },
-      { label: "Subject", x: 295 },
-      { label: "Timing", x: 475 },
-      { label: "Room / Hall", x: 675 },
-      { label: "Max Marks", x: 800 },
+      { label: "Date", x: 48 },
+      { label: "Day", x: 48 + Math.round(innerWidth * 0.15) },
+      { label: "Subject", x: 48 + Math.round(innerWidth * 0.30) },
+      { label: "Timing", x: 48 + Math.round(innerWidth * 0.52) },
+      { label: "Room / Hall", x: 48 + Math.round(innerWidth * 0.74) },
+      { label: "Max Marks", x: 48 + Math.round(innerWidth * 0.89) },
     ];
 
     ctx.textAlign = "left";
@@ -640,32 +643,32 @@ export default function ExaminationsPage() {
     if (activeClassSchedules.length === 0) {
       ctx.fillStyle = "#7c6b56";
       ctx.font = "500 13px system-ui, -apple-system, sans-serif";
-      ctx.fillText("No papers scheduled for this class yet.", 42, y + 23);
+      ctx.fillText("No papers scheduled for this class yet.", 48, y + 23);
       y += rowHeight;
     } else {
       activeClassSchedules.forEach((item) => {
         ctx.strokeStyle = "#f0e8d8";
         ctx.beginPath();
-        ctx.moveTo(28, y + rowHeight);
-        ctx.lineTo(width - 28, y + rowHeight);
+        ctx.moveTo(32, y + rowHeight);
+        ctx.lineTo(width - 32, y + rowHeight);
         ctx.stroke();
 
         ctx.fillStyle = "#2b2115";
         ctx.font = "700 13px system-ui, -apple-system, sans-serif";
-        ctx.fillText(item.exam_date, 42, y + 23);
+        ctx.fillText(item.exam_date, cols[0].x, y + 23);
 
         ctx.font = "400 13px system-ui, -apple-system, sans-serif";
-        ctx.fillText(getDayName(item.exam_date), 165, y + 23);
+        ctx.fillText(getDayName(item.exam_date), cols[1].x, y + 23);
 
         ctx.fillStyle = "#735318";
         ctx.font = "700 13px system-ui, -apple-system, sans-serif";
-        ctx.fillText(item.subject_name, 295, y + 23);
+        ctx.fillText(item.subject_name, cols[2].x, y + 23);
 
         ctx.fillStyle = "#2b2115";
         ctx.font = "400 13px system-ui, -apple-system, sans-serif";
-        ctx.fillText(`${item.start_time} – ${item.end_time}`, 475, y + 23);
-        ctx.fillText(item.room_no || "Main Hall", 675, y + 23);
-        ctx.fillText(String(item.total_marks), 800, y + 23);
+        ctx.fillText(`${item.start_time} – ${item.end_time}`, cols[3].x, y + 23);
+        ctx.fillText(item.room_no || "Main Hall", cols[4].x, y + 23);
+        ctx.fillText(String(item.total_marks), cols[5].x, y + 23);
 
         y += rowHeight;
       });
@@ -675,28 +678,28 @@ export default function ExaminationsPage() {
     const footerY = y + 18;
     ctx.strokeStyle = "#ede2cc";
     ctx.beginPath();
-    ctx.moveTo(28, footerY);
-    ctx.lineTo(width - 28, footerY);
+    ctx.moveTo(32, footerY);
+    ctx.lineTo(width - 32, footerY);
     ctx.stroke();
 
     ctx.fillStyle = "#5c4d3c";
-    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
       "Important Instructions: Students must arrive 15 minutes before the paper starts with their ZAMORA Admit Card.",
-      28,
+      32,
       footerY + 24
     );
 
     ctx.strokeStyle = "#8a7356";
     ctx.beginPath();
-    ctx.moveTo(width - 200, footerY + 34);
-    ctx.lineTo(width - 28, footerY + 34);
+    ctx.moveTo(width - 220, footerY + 34);
+    ctx.lineTo(width - 32, footerY + 34);
     ctx.stroke();
 
     ctx.textAlign = "right";
-    ctx.fillText("Controller of Examinations", width - 28, footerY + 49);
+    ctx.fillText("Controller of Examinations", width - 32, footerY + 49);
 
-    // Build an exact-sized single-page PDF wrapping the JPEG image (zero extra blank area!)
+    // Build an exact-sized single-page Landscape PDF wrapping the JPEG image
     const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.96);
     const base64 = jpegDataUrl.split(",")[1];
     const binaryStr = atob(base64);
@@ -766,7 +769,7 @@ export default function ExaminationsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded "${cleanFilename}.pdf" cropped strictly to the exact Date Sheet border (zero extra blank space)!`,
+      text: `Downloaded "${cleanFilename}.pdf" in Landscape orientation cropped strictly to the exact Date Sheet border!`,
     });
   }
 
@@ -775,7 +778,7 @@ export default function ExaminationsPage() {
       ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
       : "All-Classes";
     const examLabel = selectedExam ? selectedExam.name : "Examination_Date_Sheet";
-    const cleanFilename = `${examLabel}_${classLabel}_DateSheet`
+    const cleanFilename = `${examLabel}_${classLabel}_DateSheet_Landscape`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -904,10 +907,10 @@ export default function ExaminationsPage() {
           -webkit-overflow-scrolling: touch;
         }
 
-        /* STRICT EXACT-FIT PRINT RULES */
+        /* STRICT LANDSCAPE EXACT-FIT PRINT RULES */
         @media print {
           @page {
-            size: auto;
+            size: landscape;
             margin: 0;
           }
 
@@ -945,7 +948,7 @@ export default function ExaminationsPage() {
             width: 100% !important;
             max-width: 100% !important;
             margin: 0 !important;
-            padding: 18px 20px !important;
+            padding: 18px 22px !important;
             background: #ffffff !important;
             border: 2px solid #b68d40 !important;
             border-radius: 0 !important;
@@ -975,7 +978,7 @@ export default function ExaminationsPage() {
               </div>
               <h1 style={titleStyle}>Examinations & Printable Date Sheets</h1>
               <p style={subtitleStyle}>
-                Create exams, generate separate class-wise date sheets, download in Excel or exact-border PDF, and print official schedules.
+                Create exams, generate separate class-wise date sheets, download in Excel or Landscape PDF, and print official schedules.
               </p>
             </div>
             <div className="zex-btn-group">
@@ -1031,10 +1034,10 @@ export default function ExaminationsPage() {
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
               <h2 style={sectionHeading}>
                 <Calendar size={20} color="#b68d40" style={{ flexShrink: 0 }} />
-                <span>Separate Class Date Sheet & Excel / PDF Export</span>
+                <span>Separate Class Date Sheet & Excel / Landscape PDF</span>
               </h2>
               <p style={mutedText}>
-                Choose an examination and a separate class to build, download in Excel or exact-border PDF, upload updates, or print its official Date Sheet.
+                Choose an examination and a separate class to build, download in Excel or Landscape PDF, upload updates, or print its official Date Sheet.
               </p>
             </div>
 
@@ -1069,7 +1072,7 @@ export default function ExaminationsPage() {
                 onClick={handleDownloadExactPdf}
                 style={pdfBtn}
               >
-                <FileDown size={16} /> Download PDF
+                <FileDown size={16} /> Download Landscape PDF
               </button>
 
               <button
@@ -1077,7 +1080,7 @@ export default function ExaminationsPage() {
                 onClick={handlePrintExactDateSheet}
                 style={goldPrimaryBtn}
               >
-                <Printer size={16} /> Print Date Sheet
+                <Printer size={16} /> Print Landscape
               </button>
             </div>
           </div>
