@@ -172,39 +172,53 @@ export default function ResultsPage() {
 
     // Try loading with mcqs_marks & theory_marks; fallback cleanly if SQL migration hasn't run yet
     let splitSupported = true;
-    let resultRes = await supabase
+    let loadedResults: ExamResult[] = [];
+    let resultsErrorMessage: string | null = null;
+
+    const primaryRes = await supabase
       .from("exam_results")
       .select(
         "id, examination_id, student_id, subject, mcqs_marks, theory_marks, total_marks, obtained_marks"
       )
       .order("created_at", { ascending: false });
 
-    if (resultRes.error && resultRes.error.message.includes("column")) {
+    if (primaryRes.error && primaryRes.error.message.includes("column")) {
       splitSupported = false;
       const fallbackRes = await supabase
         .from("exam_results")
         .select("id, examination_id, student_id, subject, total_marks, obtained_marks")
         .order("created_at", { ascending: false });
-      resultRes = {
-        ...fallbackRes,
-        data: (fallbackRes.data || []).map((r) => ({
-          ...r,
+
+      if (fallbackRes.error) {
+        resultsErrorMessage = fallbackRes.error.message;
+      } else {
+        loadedResults = (fallbackRes.data || []).map((r) => ({
+          id: r.id,
+          examination_id: r.examination_id,
+          student_id: r.student_id,
+          subject: r.subject,
+          total_marks: Number(r.total_marks),
+          obtained_marks: Number(r.obtained_marks),
           mcqs_marks: 0,
-          theory_marks: r.obtained_marks,
-        })),
-      };
+          theory_marks: Number(r.obtained_marks),
+        }));
+      }
+    } else if (primaryRes.error) {
+      resultsErrorMessage = primaryRes.error.message;
+    } else {
+      loadedResults = (primaryRes.data || []) as ExamResult[];
     }
 
     setHasSplitColumns(splitSupported);
 
-    if (classRes.error || examRes.error || studentRes.error || resultRes.error) {
+    if (classRes.error || examRes.error || studentRes.error || resultsErrorMessage) {
       setNotice({
         type: "err",
         text:
           classRes.error?.message ||
           examRes.error?.message ||
           studentRes.error?.message ||
-          resultRes.error?.message ||
+          resultsErrorMessage ||
           "Could not load examination results.",
       });
     } else {
@@ -214,7 +228,7 @@ export default function ResultsPage() {
       setExaminations(loadedExams);
       setSchedules(loadedSchedules);
       setStudents(studentRes.data || []);
-      setResults(resultRes.data || []);
+      setResults(loadedResults);
 
       if (!selectedExamId && loadedExams.length > 0) {
         const firstExamId = loadedExams[0].id;
@@ -512,7 +526,6 @@ export default function ResultsPage() {
         }
       }
     } else if (targetStudents.length > 0) {
-      // If a specific subject is typed, use it; otherwise if Date Sheet has scheduled subjects, include all of them!
       const subjTyped = defaultSubjectForTemplate.trim();
       const subjectsToExport = subjTyped
         ? [{ subject_name: subjTyped, total_marks: 100 }]
@@ -652,7 +665,6 @@ export default function ResultsPage() {
           obtained =
             rawObtained !== "" ? Number(rawObtained) : mcqs + theory;
         } else {
-          // Legacy 5-column CSV compatibility
           const rawTotal = (cols[3] || "").trim();
           const rawObtained = (cols[4] || "").trim();
           if (rawObtained === "") {
