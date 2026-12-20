@@ -23,10 +23,17 @@ import {
 } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
 
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
 type ApplicationStatus = "Pending" | "Approved" | "Rejected";
 
 type StudentApplication = {
   id: string;
+  institution_id?: string | null;
   student_id: string;
   student_name: string;
   class_name: string | null;
@@ -223,6 +230,38 @@ const ZAMORA_ADMIN_APPLICATIONS_CSS = `
       place-items: center;
       box-shadow: 0 8px 20px rgba(132, 108, 63, 0.08);
     }
+  }
+
+  .zaap-campus-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    border: 1px solid #dec99d;
+    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.9);
+    min-width: 240px;
+  }
+
+  .zaap-campus-label {
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .zaap-campus-select {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid #dfd2b8;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #363447;
+    font-size: 13px;
+    font-weight: 700;
+    outline: none;
   }
 
   /* 4-CARD KPI SUMMARY */
@@ -730,6 +769,13 @@ const ZAMORA_ADMIN_APPLICATIONS_CSS = `
 export default function AdminStudentApplicationsPage() {
   const router = useRouter();
 
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(
+    null
+  );
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
+
   const [applications, setApplications] = useState<StudentApplication[]>([]);
   const [remarksDrafts, setRemarksDrafts] = useState<Record<string, string>>(
     {}
@@ -744,56 +790,27 @@ export default function AdminStudentApplicationsPage() {
   const [toastMessage, setToastMessage] = useState("");
   const [actionError, setActionError] = useState("");
 
-  const loadApplications = useCallback(
-    async (isRefresh = false) => {
+  const fetchApplicationsForInstitution = useCallback(
+    async (targetInstitutionId: string, isRefresh = false) => {
+      if (!supabase || !targetInstitutionId) {
+        setApplications([]);
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setPageError("");
+
       try {
-        if (isRefresh) {
-          setRefreshing(true);
-        } else {
-          setLoading(true);
-        }
-        setPageError("");
-
-        if (!supabase) {
-          throw new Error("Database connection is not configured.");
-        }
-
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
-        if (authError || !user) {
-          router.replace("/login");
-          return;
-        }
-
-        const { data: profile, error: profileError } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", user.id)
-          .maybeSingle();
-
-        if (profileError) throw profileError;
-
-        if (profile?.role === "student") {
-          router.replace("/student-dashboard");
-          return;
-        }
-
-        if (profile?.role === "teacher") {
-          router.replace("/teacher-dashboard");
-          return;
-        }
-
-        if (profile?.role !== "admin" && profile?.role !== "platform_owner") {
-          router.replace("/login");
-          return;
-        }
-
         const { data, error: fetchError } = await supabase
           .from("student_applications")
           .select("*")
+          .eq("institution_id", targetInstitutionId)
           .order("created_at", { ascending: false });
 
         if (fetchError) throw fetchError;
@@ -817,18 +834,121 @@ export default function AdminStudentApplicationsPage() {
         setRefreshing(false);
       }
     },
-    [router]
+    []
   );
 
+  const initializePage = useCallback(async () => {
+    try {
+      setLoading(true);
+      setPageError("");
+
+      if (!supabase) {
+        throw new Error("Database connection is not configured.");
+      }
+
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError || !user) {
+        router.replace("/login");
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role, institution_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      if (profile?.role === "student") {
+        router.replace("/student-dashboard");
+        return;
+      }
+
+      if (profile?.role === "teacher") {
+        router.replace("/teacher-dashboard");
+        return;
+      }
+
+      if (profile?.role !== "admin" && profile?.role !== "platform_owner") {
+        router.replace("/login");
+        return;
+      }
+
+      const role = profile.role as "platform_owner" | "admin";
+      setUserRole(role);
+
+      if (role === "admin") {
+        if (!profile.institution_id) {
+          throw new Error(
+            "Your administrator account is not linked to an institution."
+          );
+        }
+
+        const { data: inst } = await supabase
+          .from("institutions")
+          .select("name")
+          .eq("id", profile.institution_id)
+          .maybeSingle();
+
+        setSelectedInstitutionId(profile.institution_id);
+        setInstitutionName(inst?.name || "ZAMORA");
+        await fetchApplicationsForInstitution(profile.institution_id);
+        return;
+      }
+
+      // Platform owner: fetch available campuses
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
+      if (instError) throw instError;
+
+      const available = (instList || []) as InstitutionOption[];
+      setInstitutions(available);
+
+      const defaultInst = available[0];
+      if (defaultInst) {
+        setSelectedInstitutionId(defaultInst.id);
+        setInstitutionName(defaultInst.name);
+        await fetchApplicationsForInstitution(defaultInst.id);
+      } else {
+        setApplications([]);
+        setLoading(false);
+      }
+    } catch (err) {
+      setPageError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load student applications."
+      );
+      setLoading(false);
+    }
+  }, [router, fetchApplicationsForInstitution]);
+
   useEffect(() => {
-    void loadApplications();
-  }, [loadApplications]);
+    void initializePage();
+  }, [initializePage]);
+
+  async function handleInstitutionChange(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    const chosen = institutions.find((i) => i.id === newInstitutionId);
+    setInstitutionName(chosen?.name || "ZAMORA");
+    setToastMessage("");
+    setActionError("");
+    await fetchApplicationsForInstitution(newInstitutionId, true);
+  }
 
   async function handleStatusUpdate(
     appId: string,
     newStatus: "Approved" | "Rejected"
   ) {
-    if (!supabase) return;
+    if (!supabase || !selectedInstitutionId) return;
 
     setToastMessage("");
     setActionError("");
@@ -844,7 +964,8 @@ export default function AdminStudentApplicationsPage() {
           admin_remarks: remarksText,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", appId);
+        .eq("id", appId)
+        .eq("institution_id", selectedInstitutionId);
 
       if (updateError) throw updateError;
 
@@ -925,7 +1046,7 @@ export default function AdminStudentApplicationsPage() {
           <p>{pageError}</p>
           <button
             type="button"
-            onClick={() => void loadApplications()}
+            onClick={() => void initializePage()}
             className="zaap-btn-gold"
           >
             <RefreshCw size={15} />
@@ -954,8 +1075,13 @@ export default function AdminStudentApplicationsPage() {
             <button
               type="button"
               className="zaap-refresh-btn"
-              onClick={() => void loadApplications(true)}
-              disabled={refreshing}
+              onClick={() =>
+                void fetchApplicationsForInstitution(
+                  selectedInstitutionId,
+                  true
+                )
+              }
+              disabled={refreshing || !selectedInstitutionId}
               title="Refresh applications"
               aria-label="Refresh applications"
             >
@@ -967,7 +1093,7 @@ export default function AdminStudentApplicationsPage() {
 
             <div className="zaap-nav-brand">
               <GraduationCap size={17} />
-              <span>ZAMORA</span>
+              <span>{institutionName}</span>
             </div>
           </div>
         </nav>
@@ -982,13 +1108,35 @@ export default function AdminStudentApplicationsPage() {
             <h1 className="zaap-hero-title">Student Applications Inbox</h1>
             <p className="zaap-hero-subtitle">
               Review leave applications, certificate requests, and fee
-              concessions submitted by students, and publish official decisions.
+              concessions submitted by students at {institutionName}, and
+              publish official decisions.
             </p>
           </div>
 
-          <div className="zaap-hero-crest">
-            <FileText size={32} />
-          </div>
+          {userRole === "platform_owner" && institutions.length > 0 ? (
+            <div className="zaap-campus-box">
+              <label htmlFor="zaap-campus-select" className="zaap-campus-label">
+                Viewing Institution Campus
+              </label>
+              <select
+                id="zaap-campus-select"
+                value={selectedInstitutionId}
+                onChange={(e) => void handleInstitutionChange(e.target.value)}
+                className="zaap-campus-select"
+              >
+                {institutions.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
+                    {inst.code ? ` (${inst.code})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="zaap-hero-crest">
+              <FileText size={32} />
+            </div>
+          )}
         </section>
 
         {/* 4-CARD KPI SUMMARY */}
@@ -1065,7 +1213,7 @@ export default function AdminStudentApplicationsPage() {
               <h3>No matching applications</h3>
               <p>
                 {applications.length === 0
-                  ? "No student applications have been submitted yet."
+                  ? "No student applications have been submitted yet for this institution."
                   : "Try switching the status filter or clearing your search query."}
               </p>
             </div>
@@ -1181,7 +1329,7 @@ export default function AdminStudentApplicationsPage() {
         </section>
 
         <footer className="zaap-footer">
-          © 2026 ZAMORA · School &amp; College Management
+          © 2026 {institutionName} · School &amp; College Management
         </footer>
       </div>
     </main>
