@@ -15,11 +15,46 @@ type LoginResponse = {
   };
 };
 
-const ROLE_TABS: { value: LoginRole; label: string }[] = [
-  { value: "platform_owner", label: "Owner" },
-  { value: "admin", label: "Admin" },
-  { value: "teacher", label: "Teacher" },
-  { value: "student", label: "Student" },
+const ROLE_TABS: {
+  value: LoginRole;
+  label: string;
+  badge: string;
+  accent: string;
+  accentSoft: string;
+  gradient: string;
+}[] = [
+  {
+    value: "platform_owner",
+    label: "Owner",
+    badge: "SUPER ADMIN PORTAL",
+    accent: "#B45309",
+    accentSoft: "#FEF6E4",
+    gradient: "linear-gradient(135deg, #3B2667 0%, #78350F 100%)",
+  },
+  {
+    value: "admin",
+    label: "Admin",
+    badge: "INSTITUTION CONSOLE",
+    accent: "#5B3689",
+    accentSoft: "#F3EEFC",
+    gradient: "linear-gradient(135deg, #2E1D57 0%, #6842A3 100%)",
+  },
+  {
+    value: "teacher",
+    label: "Teacher",
+    badge: "FACULTY WORKSPACE",
+    accent: "#0E7490",
+    accentSoft: "#ECFEFF",
+    gradient: "linear-gradient(135deg, #2B2261 0%, #0E7490 100%)",
+  },
+  {
+    value: "student",
+    label: "Student",
+    badge: "SCHOLAR PORTAL",
+    accent: "#047857",
+    accentSoft: "#ECFDF5",
+    gradient: "linear-gradient(135deg, #2E215E 0%, #047857 100%)",
+  },
 ];
 
 export default function LoginPage() {
@@ -31,6 +66,9 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const activeTheme =
+    ROLE_TABS.find((t) => t.value === selectedRole) || ROLE_TABS[1];
 
   async function handleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -206,125 +244,288 @@ export default function LoginPage() {
         }
 
         .login-page {
+          position: relative;
           min-height: 100vh;
           min-height: 100dvh;
           display: flex;
           align-items: center;
           justify-content: center;
-          padding: 28px 16px;
+          padding: 26px 16px;
+          overflow: hidden;
           background:
             radial-gradient(
-              circle at 15% 15%,
-              rgba(190, 164, 255, 0.35),
-              transparent 32%
+              circle at 12% 14%,
+              rgba(139, 92, 246, 0.28),
+              transparent 36%
             ),
             radial-gradient(
-              circle at 85% 85%,
-              rgba(246, 210, 151, 0.3),
+              circle at 88% 18%,
+              rgba(14, 116, 144, 0.16),
+              transparent 34%
+            ),
+            radial-gradient(
+              circle at 82% 88%,
+              rgba(232, 185, 92, 0.34),
+              transparent 38%
+            ),
+            radial-gradient(
+              circle at 16% 85%,
+              rgba(16, 185, 129, 0.14),
               transparent 32%
             ),
-            linear-gradient(135deg, #f3efff, #f8f6ff 48%, #fff7ed);
+            linear-gradient(145deg, #ede6fb 0%, #f7f4fe 48%, #fdf6ea 100%);
           font-family: Arial, Helvetica, sans-serif;
-          color: #25213b;
+          color: #23183d;
+        }
+
+        /* Decorative ambient rings & geometric orbs */
+        .ambient-orb-1 {
+          position: absolute;
+          top: -90px;
+          left: -70px;
+          width: 280px;
+          height: 280px;
+          border-radius: 50%;
+          border: 1.5px solid rgba(109, 66, 166, 0.16);
+          background: radial-gradient(
+            circle,
+            rgba(124, 58, 237, 0.12) 0%,
+            transparent 70%
+          );
+          pointer-events: none;
+        }
+
+        .ambient-orb-2 {
+          position: absolute;
+          bottom: -110px;
+          right: -80px;
+          width: 320px;
+          height: 320px;
+          border-radius: 50%;
+          border: 1.5px solid rgba(212, 170, 79, 0.24);
+          background: radial-gradient(
+            circle,
+            rgba(232, 198, 119, 0.18) 0%,
+            transparent 70%
+          );
+          pointer-events: none;
+        }
+
+        .ambient-grid {
+          position: absolute;
+          inset: 0;
+          background-image: radial-gradient(
+            rgba(74, 43, 126, 0.08) 1px,
+            transparent 1px
+          );
+          background-size: 24px 24px;
+          pointer-events: none;
         }
 
         .login-card {
+          position: relative;
+          z-index: 1;
           width: 100%;
-          max-width: 450px;
-          padding: 38px 34px;
-          border: 1px solid rgba(255, 255, 255, 0.85);
-          border-radius: 25px;
-          background: rgba(255, 255, 255, 0.91);
-          box-shadow: 0 22px 70px rgba(57, 42, 91, 0.13);
-          backdrop-filter: blur(15px);
+          max-width: 456px;
+          border: 1.5px solid rgba(255, 255, 255, 0.92);
+          border-radius: 28px;
+          background: rgba(255, 255, 255, 0.94);
+          box-shadow:
+            0 24px 65px rgba(45, 27, 84, 0.16),
+            0 4px 16px rgba(212, 170, 79, 0.1);
+          backdrop-filter: blur(18px);
+          overflow: hidden;
         }
 
-        .brand {
+        /* Royal Purple & Gold Top Crest Header */
+        .hero-header {
+          position: relative;
+          padding: 30px 28px 26px;
           text-align: center;
-          margin-bottom: 30px;
+          background: linear-gradient(
+            135deg,
+            #29184d 0%,
+            #492a7c 54%,
+            #673e9c 100%
+          );
+          color: #ffffff;
+          overflow: hidden;
+        }
+
+        .hero-header::before {
+          content: "";
+          position: absolute;
+          top: -45px;
+          right: -35px;
+          width: 165px;
+          height: 165px;
+          border-radius: 50%;
+          background: radial-gradient(
+            circle,
+            rgba(243, 211, 130, 0.3) 0%,
+            transparent 70%
+          );
+          pointer-events: none;
+        }
+
+        .hero-header::after {
+          content: "";
+          position: absolute;
+          bottom: -55px;
+          left: -30px;
+          width: 165px;
+          height: 165px;
+          border-radius: 50%;
+          background: radial-gradient(
+            circle,
+            rgba(167, 139, 250, 0.25) 0%,
+            transparent 70%
+          );
+          pointer-events: none;
+        }
+
+        .crest-ring {
+          position: relative;
+          width: 74px;
+          height: 74px;
+          margin: 0 auto 14px;
+          padding: 4px;
+          border-radius: 24px;
+          background: linear-gradient(
+            135deg,
+            #f6d98e 0%,
+            #c59638 50%,
+            #f7e2a6 100%
+          );
+          box-shadow: 0 12px 26px rgba(18, 9, 38, 0.34);
         }
 
         .brand-logo {
-          width: 66px;
-          height: 66px;
-          margin: 0 auto 15px;
+          width: 100%;
+          height: 100%;
           display: flex;
           align-items: center;
           justify-content: center;
-          border-radius: 21px;
-          background: linear-gradient(145deg, #31205d, #6545a3);
-          color: #f8dca5;
-          font-size: 34px;
-          font-weight: 800;
-          box-shadow: 0 10px 25px rgba(67, 43, 111, 0.22);
+          border-radius: 20px;
+          background: linear-gradient(145deg, #2b1950 0%, #52308a 100%);
+          color: #f7dc94;
+          font-size: 35px;
+          font-weight: 900;
+          letter-spacing: -0.5px;
         }
 
-        .brand h1 {
+        .brand-title {
+          position: relative;
           margin: 0;
-          font-size: 30px;
-          font-weight: 850;
-          letter-spacing: 3px;
-          color: #34245d;
+          font-size: 29px;
+          font-weight: 900;
+          letter-spacing: 4px;
+          color: #ffffff;
         }
 
-        .brand p {
-          margin: 8px 0 0;
-          color: #8b7da7;
-          font-size: 11px;
+        .tagline-pill {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 10px;
+          padding: 5px 14px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.11);
+          border: 1px solid rgba(243, 211, 130, 0.42);
+          color: #f8dfa0;
+          font-size: 10.5px;
           font-weight: 800;
-          letter-spacing: 3px;
+          letter-spacing: 2.4px;
+        }
+
+        .gold-accent-bar {
+          height: 4px;
+          width: 100%;
+          background: linear-gradient(
+            90deg,
+            #7c3aed 0%,
+            #e8c677 35%,
+            #0891b2 70%,
+            #10b981 100%
+          );
+        }
+
+        .card-body {
+          padding: 26px 28px 30px;
         }
 
         .welcome {
           text-align: center;
-          margin-bottom: 23px;
+          margin-bottom: 22px;
+        }
+
+        .role-pill-badge {
+          display: inline-block;
+          padding: 4px 12px;
+          border-radius: 999px;
+          font-size: 10.5px;
+          font-weight: 800;
+          letter-spacing: 0.08em;
+          margin-bottom: 8px;
+          transition: 0.25s ease;
         }
 
         .welcome h2 {
           margin: 0;
           font-size: 23px;
-          color: #30254c;
-          font-weight: 750;
+          color: #23183d;
+          font-weight: 800;
         }
 
         .welcome p {
-          margin: 8px 0 0;
+          margin: 6px 0 0;
           font-size: 13px;
-          color: #8a8299;
+          color: #776d8c;
         }
 
         .role-label {
-          display: block;
-          margin-bottom: 10px;
-          font-size: 12px;
-          font-weight: 750;
-          color: #55496e;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 9px;
+          font-size: 11.5px;
+          font-weight: 800;
+          letter-spacing: 0.06em;
+          color: #4c3d69;
         }
 
         .role-options {
           display: grid;
           grid-template-columns: repeat(4, 1fr);
-          gap: 7px;
-          margin-bottom: 23px;
+          gap: 8px;
+          padding: 5px;
+          border-radius: 15px;
+          background: #f4effb;
+          border: 1px solid #e5dcf3;
+          margin-bottom: 22px;
         }
 
         .role-button {
-          min-height: 43px;
-          border: 1px solid #e8e1f1;
+          min-height: 41px;
+          border: none;
           border-radius: 11px;
-          background: #faf9fd;
-          color: #716783;
-          font-size: 11.5px;
-          font-weight: 750;
+          background: transparent;
+          color: #62567a;
+          font-size: 12px;
+          font-weight: 800;
           cursor: pointer;
-          transition: 0.2s;
+          transition: all 0.2s ease;
+        }
+
+        .role-button:hover:not(.active) {
+          background: rgba(255, 255, 255, 0.7);
+          color: #34245d;
         }
 
         .role-button.active {
-          color: white;
-          border-color: #493477;
-          background: linear-gradient(135deg, #392665, #684ca0);
-          box-shadow: 0 5px 14px rgba(65, 43, 108, 0.18);
+          color: #ffffff;
+          box-shadow: 0 6px 14px rgba(45, 27, 84, 0.24);
         }
 
         .field {
@@ -334,80 +535,109 @@ export default function LoginPage() {
         .field label {
           display: block;
           margin-bottom: 8px;
-          color: #514664;
-          font-size: 12px;
-          font-weight: 750;
+          color: #3c2e59;
+          font-size: 12.5px;
+          font-weight: 800;
         }
 
         .input-wrap {
           position: relative;
+          display: flex;
+          align-items: center;
+        }
+
+        .input-icon {
+          position: absolute;
+          left: 14px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #7b66a6;
+          pointer-events: none;
         }
 
         .field input {
           width: 100%;
-          height: 49px;
-          padding: 0 14px;
-          border: 1px solid #e5dfed;
-          border-radius: 11px;
+          height: 50px;
+          padding: 0 14px 0 42px;
+          border: 1.5px solid #e2d9f0;
+          border-radius: 13px;
           outline: none;
           background: #fcfbfe;
-          color: #302747;
+          color: #23183d;
           font-size: 14px;
           transition: 0.2s;
         }
 
+        .field input::placeholder {
+          color: #9b91ad;
+          font-size: 13px;
+        }
+
         .field input:focus {
-          border-color: #7257a9;
-          box-shadow: 0 0 0 3px rgba(114, 87, 169, 0.1);
+          background: #ffffff;
+          border-color: #69449e;
+          box-shadow: 0 0 0 3.5px rgba(105, 68, 158, 0.13);
         }
 
         .password-input {
-          padding-right: 65px !important;
+          padding-right: 74px !important;
         }
 
         .show-password {
           position: absolute;
-          top: 50%;
-          right: 13px;
-          transform: translateY(-50%);
-          border: none;
-          background: transparent;
-          color: #705b9a;
-          font-size: 11px;
-          font-weight: 750;
+          right: 10px;
+          padding: 5px 10px;
+          border: 1px solid #e3daf0;
+          border-radius: 8px;
+          background: #f5f0fc;
+          color: #4f357d;
+          font-size: 10.5px;
+          font-weight: 800;
+          letter-spacing: 0.04em;
           cursor: pointer;
+          transition: 0.15s;
+        }
+
+        .show-password:hover {
+          background: #ebe2f8;
         }
 
         .error-message {
           margin: 0 0 16px;
-          padding: 11px 12px;
-          border: 1px solid #f4cccc;
-          border-radius: 10px;
-          background: #fff1f1;
-          color: #b42332;
-          font-size: 12px;
+          padding: 12px 14px;
+          border: 1px solid #fecdd3;
+          border-left: 4px solid #e11d48;
+          border-radius: 12px;
+          background: #fff1f2;
+          color: #9f1239;
+          font-size: 12.5px;
+          font-weight: 600;
           line-height: 1.5;
         }
 
         .login-button {
           width: 100%;
-          height: 50px;
-          margin-top: 5px;
-          border: none;
-          border-radius: 12px;
-          background: linear-gradient(135deg, #35245e, #694ba0);
-          color: white;
-          font-size: 14px;
+          height: 52px;
+          margin-top: 4px;
+          border: 1px solid rgba(243, 211, 130, 0.35);
+          border-radius: 14px;
+          color: #ffffff;
+          font-size: 14.5px;
           font-weight: 800;
-          letter-spacing: 0.4px;
+          letter-spacing: 1px;
           cursor: pointer;
-          box-shadow: 0 9px 20px rgba(68, 45, 112, 0.2);
-          transition: 0.2s;
+          box-shadow: 0 12px 26px rgba(49, 32, 93, 0.26);
+          transition: all 0.2s ease;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
         }
 
         .login-button:hover:not(:disabled) {
           transform: translateY(-2px);
-          box-shadow: 0 12px 24px rgba(68, 45, 112, 0.27);
+          box-shadow: 0 15px 30px rgba(49, 32, 93, 0.32);
         }
 
         .login-button:disabled {
@@ -415,36 +645,58 @@ export default function LoginPage() {
           cursor: not-allowed;
         }
 
-        .help-text {
-          margin: 21px 0 0;
+        .help-box {
+          margin: 20px 0 0;
+          padding: 12px 14px;
+          border-radius: 13px;
+          background: linear-gradient(135deg, #f8f5fd 0%, #fcf8ef 100%);
+          border: 1px solid #ebe3f5;
           text-align: center;
-          color: #91889f;
+          color: #6d6382;
           font-size: 12px;
-          line-height: 1.6;
+          line-height: 1.55;
+        }
+
+        .help-box strong {
+          color: #3d286b;
         }
 
         .footer {
-          margin-top: 27px;
-          padding-top: 17px;
-          border-top: 1px solid #eee9f4;
-          text-align: center;
-          color: #a097ae;
-          font-size: 10px;
-          letter-spacing: 0.3px;
+          margin-top: 20px;
+          padding-top: 15px;
+          border-top: 1px solid #eee8f5;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          color: #8f84a3;
+          font-size: 11px;
+          font-weight: 600;
+        }
+
+        .security-dot {
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: #10b981;
+          box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
         }
 
         @media (max-width: 480px) {
           .login-page {
-            padding: 18px 13px;
+            padding: 16px 12px;
           }
 
-          .login-card {
-            padding: 30px 22px;
-            border-radius: 21px;
+          .hero-header {
+            padding: 25px 20px 22px;
           }
 
-          .brand h1 {
-            font-size: 27px;
+          .card-body {
+            padding: 22px 20px 24px;
+          }
+
+          .brand-title {
+            font-size: 26px;
           }
 
           .welcome h2 {
@@ -452,122 +704,200 @@ export default function LoginPage() {
           }
 
           .role-button {
-            font-size: 10.5px;
+            font-size: 11px;
           }
         }
       `}</style>
 
+      {/* Decorative Background Elements */}
+      <div className="ambient-grid" />
+      <div className="ambient-orb-1" />
+      <div className="ambient-orb-2" />
+
       <section className="login-card">
-        <div className="brand">
-          <div className="brand-logo">Z</div>
-          <h1>ZAMORA</h1>
-          <p>LEARN • GROW • SUCCEED</p>
+        {/* Royal Purple & Gold Crest Banner */}
+        <div className="hero-header">
+          <div className="crest-ring">
+            <div className="brand-logo">Z</div>
+          </div>
+          <h1 className="brand-title">ZAMORA</h1>
+          <div className="tagline-pill">
+            <span>LEARN</span>
+            <span>•</span>
+            <span>GROW</span>
+            <span>•</span>
+            <span>SUCCEED</span>
+          </div>
         </div>
 
-        <div className="welcome">
-          <h2>Welcome Back</h2>
-          <p>Sign in to continue to your account</p>
-        </div>
+        {/* Multi-Color Jewel Spectrum Bar */}
+        <div className="gold-accent-bar" />
 
-        <form onSubmit={handleLogin}>
-          <label className="role-label">SELECT ACCOUNT TYPE</label>
-
-          <div className="role-options">
-            {ROLE_TABS.map((tab) => (
-              <button
-                key={tab.value}
-                type="button"
-                className={`role-button ${
-                  selectedRole === tab.value ? "active" : ""
-                }`}
-                onClick={() => {
-                  setSelectedRole(tab.value);
-                  setError("");
-                  setUsername("");
-                  setPassword("");
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
+        <div className="card-body">
+          <div className="welcome">
+            <span
+              className="role-pill-badge"
+              style={{
+                background: activeTheme.accentSoft,
+                color: activeTheme.accent,
+                border: `1px solid ${activeTheme.accent}33`,
+              }}
+            >
+              {activeTheme.badge}
+            </span>
+            <h2>Welcome Back</h2>
+            <p>Sign in to continue to your ZAMORA workspace</p>
           </div>
 
-          <div className="field">
-            <label htmlFor="username">
-              {selectedRole === "platform_owner"
-                ? "Platform Owner Email"
-                : selectedRole === "admin"
-                ? "Admin Username or Email"
-                : "Username"}
-            </label>
+          <form onSubmit={handleLogin}>
+            <div className="role-label">
+              <span>SELECT ACCOUNT TYPE</span>
+              <span style={{ color: activeTheme.accent, fontSize: "11px" }}>
+                ● {activeTheme.label} Mode
+              </span>
+            </div>
 
-            <input
-              id="username"
-              type={selectedRole === "platform_owner" ? "email" : "text"}
-              placeholder={
-                selectedRole === "platform_owner"
-                  ? "Enter platform owner email"
+            <div className="role-options">
+              {ROLE_TABS.map((tab) => {
+                const isActive = selectedRole === tab.value;
+                return (
+                  <button
+                    key={tab.value}
+                    type="button"
+                    className={`role-button ${isActive ? "active" : ""}`}
+                    style={isActive ? { background: tab.gradient } : undefined}
+                    onClick={() => {
+                      setSelectedRole(tab.value);
+                      setError("");
+                      setUsername("");
+                      setPassword("");
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="field">
+              <label htmlFor="username">
+                {selectedRole === "platform_owner"
+                  ? "Platform Owner Email"
                   : selectedRole === "admin"
-                  ? "Enter institution admin username"
-                  : "Enter your assigned username"
-              }
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              autoComplete="username"
-              required
-            />
+                  ? "Admin Username or Email"
+                  : "Assigned Username"}
+              </label>
+
+              <div className="input-wrap">
+                <span className="input-icon" aria-hidden="true">
+                  <svg
+                    width="17"
+                    height="17"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                </span>
+
+                <input
+                  id="username"
+                  type={selectedRole === "platform_owner" ? "email" : "text"}
+                  placeholder={
+                    selectedRole === "platform_owner"
+                      ? "Enter platform owner email"
+                      : selectedRole === "admin"
+                      ? "Enter admin username or email"
+                      : "Enter your assigned username"
+                  }
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="password">
+                {selectedRole === "admin"
+                  ? "Admin Access Code / Password"
+                  : "Password"}
+              </label>
+
+              <div className="input-wrap">
+                <span className="input-icon" aria-hidden="true">
+                  <svg
+                    width="17"
+                    height="17"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </span>
+
+                <input
+                  id="password"
+                  className="password-input"
+                  type={showPassword ? "text" : "password"}
+                  placeholder={
+                    selectedRole === "admin"
+                      ? "Enter admin access code"
+                      : "Enter your password"
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+
+                <button
+                  type="button"
+                  className="show-password"
+                  onClick={() => setShowPassword(!showPassword)}
+                >
+                  {showPassword ? "HIDE" : "SHOW"}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="error-message" role="alert">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="login-button"
+              style={{ background: activeTheme.gradient }}
+              disabled={loading}
+            >
+              <span>{loading ? "SIGNING IN..." : "SIGN IN"}</span>
+              {!loading && <span aria-hidden="true">→</span>}
+            </button>
+          </form>
+
+          <div className="help-box">
+            Having trouble signing in? Contact your{" "}
+            <strong>ZAMORA administrator</strong>.
           </div>
 
-          <div className="field">
-            <label htmlFor="password">
-              {selectedRole === "admin" ? "Admin Access Code / Password" : "Password"}
-            </label>
-
-            <div className="input-wrap">
-              <input
-                id="password"
-                className="password-input"
-                type={showPassword ? "text" : "password"}
-                placeholder={
-                  selectedRole === "admin"
-                    ? "Enter your institution admin code"
-                    : "Enter your password"
-                }
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                required
-              />
-
-              <button
-                type="button"
-                className="show-password"
-                onClick={() => setShowPassword(!showPassword)}
-              >
-                {showPassword ? "HIDE" : "SHOW"}
-              </button>
-            </div>
+          <div className="footer">
+            <span className="security-dot" />
+            <span>© 2026 ZAMORA · Encrypted Campus Access</span>
           </div>
-
-          {error && (
-            <div className="error-message" role="alert">
-              {error}
-            </div>
-          )}
-
-          <button type="submit" className="login-button" disabled={loading}>
-            {loading ? "Signing in..." : "SIGN IN"}
-          </button>
-        </form>
-
-        <p className="help-text">
-          Having trouble signing in?
-          <br />
-          Contact your ZAMORA administrator.
-        </p>
-
-        <div className="footer">
-          © 2026 ZAMORA · School & College Management
         </div>
       </section>
     </main>
