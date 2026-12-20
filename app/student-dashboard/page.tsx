@@ -20,6 +20,7 @@ import {
   CalendarDays,
   FileText,
   RefreshCw,
+  Sparkles,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
@@ -100,48 +101,48 @@ const MODULES: ModuleItem[] = [
     description: "View your attendance record and monthly summary.",
     icon: CalendarCheck,
     href: "/student-dashboard/attendance",
-    color: "#16794b",
-    background: "#e9f8ef",
+    color: "#2b7a5b",
+    background: "#e7f5ee",
   },
   {
     title: "My Fees",
     description: "Check your fee bills, payments and remaining balance.",
     icon: Wallet,
     href: "/student-dashboard/fees",
-    color: "#2563a6",
-    background: "#eaf2ff",
+    color: "#2b6cb0",
+    background: "#e8f1fc",
   },
   {
     title: "Exam Results",
     description: "View your examination results and grades.",
     icon: ClipboardList,
     href: "/student-dashboard/results",
-    color: "#8056b5",
-    background: "#f3edff",
+    color: "#6b56a8",
+    background: "#f0ecfb",
   },
   {
     title: "Homework",
     description: "View homework assigned by your teachers.",
     icon: BookOpen,
     href: "/student-dashboard/homework",
-    color: "#c17a20",
-    background: "#fff5e6",
+    color: "#9e7330",
+    background: "#fbf0d8",
   },
   {
     title: "Announcements",
     description: "Stay updated with important school announcements.",
     icon: Bell,
     href: "/student-dashboard/announcements",
-    color: "#bd5570",
-    background: "#fff0f3",
+    color: "#b34d66",
+    background: "#fcecef",
   },
   {
     title: "My Timetable",
     description: "Check your class schedule and lesson timings.",
     icon: Clock,
     href: "/student-dashboard/timetable",
-    color: "#168b91",
-    background: "#e8f8f8",
+    color: "#1b7c82",
+    background: "#e6f6f7",
   },
 ];
 
@@ -216,6 +217,908 @@ function todayName() {
   });
 }
 
+const ZAMORA_STUDENT_PORTAL_CSS = `
+  /* Ensure no global admin sidebar or "Back to Sidebar" bar appears on Student Portal */
+  body:has(.zsd-shell) aside,
+  body:has(.zsd-shell) [data-sidebar],
+  body:has(.zsd-shell) .sidebar-back-bar,
+  body:has(.zsd-shell) [aria-label*="sidebar" i],
+  body:has(.zsd-shell) [aria-label*="Back to Sidebar" i] {
+    display: none !important;
+  }
+
+  .zsd-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zsd-shell *,
+  .zsd-shell *::before,
+  .zsd-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zsd-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zsd-container {
+    width: 100%;
+    max-width: 1220px;
+    margin: 0 auto;
+  }
+
+  /* TOP HEADER BAR */
+  .zsd-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 16px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 18px rgba(105, 86, 48, 0.04);
+  }
+
+  .zsd-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .zsd-brand-icon {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 13px;
+    border: 1px solid #dec694;
+    background: linear-gradient(145deg, #fffaf0, #f3e2be);
+    color: #8f6b32;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 4px 12px rgba(173, 138, 74, 0.14);
+  }
+
+  .zsd-brand-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #3d3a4f;
+    line-height: 1.1;
+  }
+
+  .zsd-brand-sub {
+    display: block;
+    margin-top: 3px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 1.6px;
+    color: #9e7d45;
+  }
+
+  .zsd-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .zsd-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid #e2d6be;
+    border-radius: 11px;
+    background: linear-gradient(145deg, #ffffff, #f8f3e8);
+    color: #4b475c;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+
+  .zsd-action-btn.icon-only {
+    width: 40px;
+    padding: 0;
+  }
+
+  .zsd-action-btn:hover:not(:disabled) {
+    border-color: #c7a25e;
+    background: #fff9ed;
+    color: #7d5c27;
+  }
+
+  .zsd-action-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+
+  @media (max-width: 520px) {
+    .zsd-logout-label {
+      display: none;
+    }
+    .zsd-action-btn.logout-btn {
+      width: 40px;
+      padding: 0;
+    }
+  }
+
+  /* LIGHT LUXURY WELCOME HERO */
+  .zsd-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 24px 20px;
+    margin-bottom: 18px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 30px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zsd-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 32px 36px;
+    }
+  }
+
+  .zsd-hero-content {
+    min-width: 0;
+    max-width: 620px;
+  }
+
+  .zsd-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zsd-hero-title {
+    margin: 13px 0 8px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 33px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+    line-height: 1.2;
+  }
+
+  .zsd-hero-text {
+    margin: 0;
+    color: #6f6c7e;
+    font-size: 13.5px;
+    line-height: 1.65;
+  }
+
+  .zsd-hero-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 14px;
+    padding: 5px 12px;
+    border: 1px solid #e6d7b8;
+    border-radius: 999px;
+    background: rgba(255, 253, 248, 0.85);
+    color: #7c653a;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .zsd-hero-emblem {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .zsd-hero-emblem {
+      width: 104px;
+      height: 104px;
+      flex-shrink: 0;
+      border-radius: 28px;
+      border: 1px solid #e2cfa8;
+      background: linear-gradient(145deg, #fffdf9, #f5e6c8);
+      color: #a67f3e;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 10px 24px rgba(166, 127, 62, 0.14);
+    }
+  }
+
+  /* SURFACE CARDS */
+  .zsd-card-section {
+    margin-bottom: 20px;
+    padding: 20px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zsd-card-section {
+      padding: 25px;
+      margin-bottom: 24px;
+    }
+  }
+
+  .zsd-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .zsd-section-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .zsd-section-badge-icon {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zsd-section-head h2,
+  .zsd-section-head h3 {
+    margin: 0;
+    color: #3a374c;
+    font-size: 17.5px;
+    font-weight: 800;
+  }
+
+  .zsd-section-head p {
+    margin: 3px 0 0;
+    color: #848799;
+    font-size: 12px;
+  }
+
+  /* PROFILE GRID */
+  .zsd-profile-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  @media (min-width: 820px) {
+    .zsd-profile-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+  }
+
+  .zsd-detail-box {
+    padding: 13px 14px;
+    border: 1px solid #f0e8d8;
+    border-radius: 13px;
+    background: #fcfaf5;
+    min-width: 0;
+  }
+
+  .zsd-detail-box span {
+    display: block;
+    margin-bottom: 5px;
+    color: #8b8e9e;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zsd-detail-box strong {
+    display: block;
+    color: #38354a;
+    font-size: 13.5px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  /* KPI STATS GRID */
+  .zsd-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 860px) {
+    .zsd-stats-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 15px;
+      margin-bottom: 24px;
+    }
+  }
+
+  .zsd-stat-card {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    padding: 17px 16px;
+    border: 1px solid #e8dfd0;
+    border-radius: 17px;
+    background: linear-gradient(145deg, #ffffff, #fcf9f2);
+    box-shadow: 0 6px 18px rgba(96, 78, 44, 0.04);
+  }
+
+  .zsd-stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zsd-stat-card.sage::before {
+    background: linear-gradient(90deg, #7ec2a5, #3b8d6e);
+  }
+
+  .zsd-stat-card.gold::before {
+    background: linear-gradient(90deg, #ebd094, #c2954b);
+  }
+
+  .zsd-stat-card.lavender::before {
+    background: linear-gradient(90deg, #b5a7de, #7b68b8);
+  }
+
+  .zsd-stat-card.azure::before {
+    background: linear-gradient(90deg, #8ab7e8, #2b6cb0);
+  }
+
+  .zsd-stat-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 12px;
+  }
+
+  .zsd-stat-icon.sage {
+    background: #e7f5ee;
+    color: #2b7a5b;
+  }
+
+  .zsd-stat-icon.gold {
+    background: #fbf0d8;
+    color: #9e7330;
+  }
+
+  .zsd-stat-icon.lavender {
+    background: #f0ecfb;
+    color: #6b56a8;
+  }
+
+  .zsd-stat-icon.azure {
+    background: #e8f1fc;
+    color: #2b6cb0;
+  }
+
+  .zsd-stat-label {
+    display: block;
+    color: #848799;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .zsd-stat-value {
+    display: block;
+    margin: 6px 0 4px;
+    color: #363447;
+    font-size: 23px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  .zsd-stat-sub {
+    display: block;
+    color: #8d90a2;
+    font-size: 10.5px;
+  }
+
+  /* ATTENDANCE OVERVIEW */
+  .zsd-att-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  @media (min-width: 760px) {
+    .zsd-att-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 13px;
+    }
+  }
+
+  .zsd-att-pill {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 13px 14px;
+    border-radius: 13px;
+    border: 1px solid transparent;
+  }
+
+  .zsd-att-pill strong {
+    display: block;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  .zsd-att-pill span {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #6b6e80;
+  }
+
+  .zsd-att-pill.present {
+    background: #eefaf4;
+    border-color: #c5e6d5;
+    color: #236b4c;
+  }
+
+  .zsd-att-pill.absent {
+    background: #fff2f4;
+    border-color: #f4cfd6;
+    color: #a83850;
+  }
+
+  .zsd-att-pill.late {
+    background: #fcf4e3;
+    border-color: #e6d7b8;
+    color: #9b7435;
+  }
+
+  .zsd-att-pill.leave {
+    background: #f2eefc;
+    border-color: #dcd3f7;
+    color: #6b56a8;
+  }
+
+  .zsd-progress-track {
+    height: 9px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: #f0e9db;
+  }
+
+  .zsd-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #c7a25e, #3b8d6e);
+    transition: width 0.3s ease;
+  }
+
+  .zsd-progress-meta {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 9px;
+    color: #848799;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zsd-progress-meta strong {
+    color: #2b7a5b;
+    font-weight: 800;
+  }
+
+  /* 2-COLUMN CONTENT CARDS */
+  .zsd-content-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+
+  @media (min-width: 820px) {
+    .zsd-content-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+  }
+
+  .zsd-panel {
+    min-width: 0;
+    padding: 20px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+    display: flex;
+    flex-direction: column;
+  }
+
+  @media (min-width: 640px) {
+    .zsd-panel {
+      padding: 22px 24px;
+    }
+  }
+
+  .zsd-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .zsd-list-row {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid #f2eadb;
+  }
+
+  .zsd-list-row:last-child {
+    border-bottom: 0;
+  }
+
+  .zsd-row-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .zsd-row-body {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .zsd-row-body strong {
+    display: block;
+    color: #363447;
+    font-size: 13.5px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .zsd-row-body span {
+    display: block;
+    margin-top: 4px;
+    color: #848799;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+
+  .zsd-ann-preview {
+    margin: 6px 0 0;
+    color: #6b687c;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .zsd-chip-upcoming {
+    padding: 4px 9px;
+    border: 1px solid #e4cfa3;
+    border-radius: 999px;
+    background: #f8edd5;
+    color: #8b672e;
+    font-size: 10px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+
+  .zsd-result-pct {
+    color: #2b7a5b;
+    font-size: 13.5px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+
+  .zsd-fee-banner {
+    padding: 15px 16px;
+    margin-bottom: 8px;
+    border: 1px solid #d5e2f5;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #f4f8ff, #ebf2fc);
+  }
+
+  .zsd-fee-banner span,
+  .zsd-fee-banner small {
+    display: block;
+    color: #5b7291;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zsd-fee-banner strong {
+    display: block;
+    margin: 6px 0 4px;
+    color: #245794;
+    font-size: 24px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  .zsd-fee-badge {
+    flex-shrink: 0;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: capitalize;
+  }
+
+  .zsd-fee-badge.paid {
+    background: #eefaf4;
+    border: 1px solid #c5e6d5;
+    color: #236b4c;
+  }
+
+  .zsd-fee-badge.unpaid {
+    background: #fcf4e3;
+    border: 1px solid #e6d7b8;
+    color: #9b7435;
+  }
+
+  .zsd-empty {
+    min-height: 112px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 16px;
+    border: 1px dashed #e2d5bc;
+    border-radius: 13px;
+    background: #fcfaf4;
+    color: #9b7435;
+    text-align: center;
+  }
+
+  .zsd-empty p {
+    margin: 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  .zsd-panel-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: auto;
+    padding: 16px 0 0;
+    border: 0;
+    background: transparent;
+    color: #967135;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    text-align: left;
+    transition: color 0.16s ease;
+  }
+
+  .zsd-panel-link:hover {
+    color: #6c4f21;
+  }
+
+  /* STUDENT SERVICES MODULES */
+  .zsd-modules-section {
+    margin-bottom: 24px;
+  }
+
+  .zsd-modules-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 13px;
+  }
+
+  @media (min-width: 600px) {
+    .zsd-modules-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  @media (min-width: 960px) {
+    .zsd-modules-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .zsd-module-card {
+    min-width: 0;
+    min-height: 185px;
+    padding: 20px;
+    border: 1px solid #e7decb;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #ffffff, #fcf9f2);
+    box-shadow: 0 6px 20px rgba(96, 78, 44, 0.04);
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    cursor: pointer;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  }
+
+  .zsd-module-card:hover {
+    transform: translateY(-3px);
+    border-color: #cfb074;
+    box-shadow: 0 12px 28px rgba(150, 120, 66, 0.12);
+  }
+
+  .zsd-module-icon {
+    width: 46px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    border-radius: 14px;
+    margin-bottom: 14px;
+  }
+
+  .zsd-module-card h3 {
+    margin: 0 0 6px;
+    color: #363447;
+    font-size: 16px;
+    font-weight: 800;
+  }
+
+  .zsd-module-card p {
+    margin: 0;
+    color: #7c7f91;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
+  .zsd-module-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: auto;
+    padding-top: 14px;
+    border-top: 1px solid #f2eadb;
+    color: #967135;
+    font-size: 11.5px;
+    font-weight: 800;
+  }
+
+  /* FOOTER */
+  .zsd-footer {
+    margin-top: 34px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    text-align: center;
+  }
+
+  .zsd-footer p {
+    margin: 0 0 4px;
+    color: #5c596e;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .zsd-footer span {
+    color: #9194a6;
+    font-size: 11px;
+  }
+
+  /* LOADING & ERROR SCREENS */
+  .zsd-state-screen {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 20px;
+    background: #faf8f3;
+    color: #4b485c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .zsd-error-card {
+    width: 100%;
+    max-width: 420px;
+    padding: 32px 24px;
+    border: 1px solid #e6d7b8;
+    border-radius: 20px;
+    background: #ffffff;
+    text-align: center;
+    box-shadow: 0 12px 32px rgba(105, 86, 48, 0.08);
+  }
+
+  .zsd-error-card h2 {
+    margin: 14px 0 8px;
+    color: #3a374c;
+    font-size: 20px;
+  }
+
+  .zsd-error-card p {
+    margin: 0 0 16px;
+    color: #7c7f91;
+    font-size: 13.5px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .zsd-btn-gold {
+    width: 100%;
+    border: 1px solid #b9985d;
+    border-radius: 11px;
+    padding: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .zsd-btn-light {
+    width: 100%;
+    border: 1px solid #e2d6be;
+    border-radius: 11px;
+    padding: 12px;
+    margin-top: 10px;
+    background: #faf6ed;
+    color: #4b485c;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zsd-spin {
+    animation: zsdSpin 1s linear infinite;
+  }
+
+  @keyframes zsdSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+`;
+
 export default function StudentDashboard() {
   const router = useRouter();
 
@@ -245,6 +1148,32 @@ export default function StudentDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const removeBackToSidebar = () => {
+      document.querySelectorAll("a, button, div").forEach((el) => {
+        const text = (el.textContent || "").trim().toLowerCase();
+        if (text === "back to sidebar" || text === "← back to sidebar") {
+          const bar = el.closest("header, nav, div");
+          if (
+            bar &&
+            !bar.closest(".zsd-shell") &&
+            (bar.textContent?.trim().length ?? 0) < 60
+          ) {
+            (bar as HTMLElement).style.display = "none";
+          } else {
+            (el as HTMLElement).style.display = "none";
+          }
+        }
+      });
+    };
+
+    removeBackToSidebar();
+    const observer = new MutationObserver(removeBackToSidebar);
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => observer.disconnect();
+  }, []);
 
   async function loadDashboard(isRefresh = false) {
     if (!supabase) {
@@ -572,1464 +1501,722 @@ export default function StudentDashboard() {
 
   if (loading) {
     return (
-      <main className="loading-screen">
-        <Loader2 className="spinner" size={38} />
-        <p>Loading your dashboard...</p>
-
-        <style jsx>{`
-          .loading-screen {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            gap: 14px;
-            background: #f4f8f6;
-            color: #31574c;
-            font-family: Arial, sans-serif;
-          }
-
-          .spinner {
-            animation: spin 1s linear infinite;
-          }
-
-          p {
-            font-size: 14px;
-            font-weight: 600;
-          }
-
-          @keyframes spin {
-            to {
-              transform: rotate(360deg);
-            }
-          }
-        `}</style>
+      <main className="zsd-state-screen">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_PORTAL_CSS }}
+        />
+        <Loader2 className="zsd-spin" size={36} color="#b99250" />
+        <p style={{ fontSize: 14, fontWeight: 600 }}>
+          Loading your student portal...
+        </p>
       </main>
     );
   }
 
   if (error) {
     return (
-      <main className="error-screen">
-        <div className="error-card">
-          <GraduationCap size={42} color="#174c3d" />
+      <main className="zsd-state-screen">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_PORTAL_CSS }}
+        />
+        <div className="zsd-error-card">
+          <GraduationCap size={42} color="#9e7634" style={{ margin: "0 auto" }} />
           <h2>Unable to load dashboard</h2>
           <p>{error}</p>
 
-          <button onClick={() => loadDashboard()}>
+          <button
+            type="button"
+            className="zsd-btn-gold"
+            onClick={() => loadDashboard()}
+          >
             <RefreshCw size={16} />
-            Try Again
+            <span>Try Again</span>
           </button>
 
-          <button className="logout-button" onClick={handleLogout}>
+          <button
+            type="button"
+            className="zsd-btn-light"
+            onClick={handleLogout}
+          >
             Back to Login
           </button>
         </div>
-
-        <style jsx>{`
-          .error-screen {
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 20px;
-            background: #f4f8f6;
-            font-family: Arial, sans-serif;
-          }
-
-          .error-card {
-            width: 100%;
-            max-width: 420px;
-            padding: 35px 25px;
-            border-radius: 20px;
-            background: white;
-            text-align: center;
-            box-shadow: 0 10px 35px rgba(20, 60, 45, 0.08);
-          }
-
-          h2 {
-            color: #173f33;
-            margin: 18px 0 10px;
-          }
-
-          p {
-            color: #718078;
-            line-height: 1.6;
-            font-size: 14px;
-            overflow-wrap: anywhere;
-          }
-
-          button {
-            width: 100%;
-            border: 0;
-            border-radius: 10px;
-            padding: 13px;
-            margin-top: 12px;
-            background: #174c3d;
-            color: white;
-            font-weight: 700;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-          }
-
-          .logout-button {
-            background: #eaf0ed;
-            color: #31574c;
-          }
-        `}</style>
       </main>
     );
   }
 
   return (
-    <main className="dashboard">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-icon">
-            <GraduationCap size={27} />
-          </div>
+    <main className="zsd-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_PORTAL_CSS }}
+      />
 
-          <div>
-            <h1>ZAMORA</h1>
-            <span>LEARN • GROW • SUCCEED</span>
-          </div>
-        </div>
+      <div className="zsd-container">
+        {/* TOP HEADER BAR */}
+        <header className="zsd-topbar">
+          <div className="zsd-brand">
+            <div className="zsd-brand-icon">
+              <GraduationCap size={24} />
+            </div>
 
-        <div className="top-actions">
-          <button
-            className="refresh-button"
-            onClick={() => loadDashboard(true)}
-            disabled={refreshing}
-            aria-label="Refresh dashboard"
-            title="Refresh dashboard"
-          >
-            <RefreshCw
-              size={17}
-              className={refreshing ? "button-spinner" : ""}
-            />
-          </button>
-
-          <button
-            className="logout"
-            onClick={handleLogout}
-            disabled={loggingOut}
-          >
-            {loggingOut ? (
-              <Loader2 size={17} className="button-spinner" />
-            ) : (
-              <LogOut size={17} />
-            )}
-            <span>{loggingOut ? "Signing out..." : "Logout"}</span>
-          </button>
-        </div>
-      </header>
-
-      <section className="welcome-section">
-        <div className="welcome-content">
-          <span className="welcome-label">STUDENT PORTAL</span>
-          <h2>Welcome, {student?.full_name || "Student"}!</h2>
-          <p>
-            Your learning journey starts here. Stay informed,
-            stay organized and keep progressing.
-          </p>
-          <div className="welcome-date">
-            <CalendarDays size={15} />
-            {new Date().toLocaleDateString("en-GB", {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-          </div>
-        </div>
-
-        <div className="welcome-icon">
-          <GraduationCap size={75} strokeWidth={1.3} />
-        </div>
-      </section>
-
-      <section className="profile-card">
-        <div className="profile-heading">
-          <div className="profile-icon">
-            <User size={22} />
-          </div>
-
-          <div>
-            <h3>My Profile</h3>
-            <p>Your student information</p>
-          </div>
-        </div>
-
-        <div className="profile-details">
-          <div className="detail">
-            <span>Student Name</span>
-            <strong>{student?.full_name || "—"}</strong>
-          </div>
-
-          <div className="detail">
-            <span>Admission Number</span>
-            <strong>{student?.admission_no || "—"}</strong>
-          </div>
-
-          <div className="detail">
-            <span>Class</span>
-            <strong>{className}</strong>
-          </div>
-
-          <div className="detail">
-            <span>Section</span>
-            <strong>{section || "—"}</strong>
-          </div>
-        </div>
-      </section>
-
-      <section className="stats-grid">
-        <div className="stat-card attendance-stat">
-          <div className="stat-icon">
-            <CalendarCheck size={22} />
-          </div>
-          <span>Attendance</span>
-          <strong>{attendancePercentage}%</strong>
-          <small>
-            {stats.present + stats.late} of {stats.attendanceTotal} records
-          </small>
-        </div>
-
-        <div className="stat-card homework-stat">
-          <div className="stat-icon">
-            <BookOpen size={22} />
-          </div>
-          <span>Pending Homework</span>
-          <strong>{stats.pendingHomework}</strong>
-          <small>Out of {stats.assignedHomework} assigned</small>
-        </div>
-
-        <div className="stat-card exam-stat">
-          <div className="stat-icon">
-            <ClipboardList size={22} />
-          </div>
-          <span>Upcoming Exams</span>
-          <strong>{upcomingExams.length}</strong>
-          <small>Scheduled examinations</small>
-        </div>
-
-        <div className="stat-card fees-stat">
-          <div className="stat-icon">
-            <Wallet size={22} />
-          </div>
-          <span>Outstanding Fees</span>
-          <strong>
-            {feesAvailable
-              ? outstandingFees.toLocaleString()
-              : "—"}
-          </strong>
-          <small>
-            {feesAvailable
-              ? `${unpaidFees} unpaid or partial bills`
-              : "Fee summary unavailable"}
-          </small>
-        </div>
-      </section>
-
-      <section className="attendance-card">
-        <div className="section-title">
-          <div>
-            <h2>Attendance Overview</h2>
-            <p>Your recorded attendance</p>
-          </div>
-          <CalendarCheck size={22} />
-        </div>
-
-        <div className="attendance-breakdown">
-          <div className="attendance-item">
-            <CheckCircle2 size={19} />
             <div>
-              <strong>{stats.present}</strong>
-              <span>Present</span>
+              <h1 className="zsd-brand-title">ZAMORA</h1>
+              <span className="zsd-brand-sub">LEARN • GROW • SUCCEED</span>
             </div>
           </div>
 
-          <div className="attendance-item absent">
-            <XCircle size={19} />
-            <div>
-              <strong>{stats.absent}</strong>
-              <span>Absent</span>
+          <div className="zsd-top-actions">
+            <button
+              type="button"
+              className="zsd-action-btn icon-only"
+              onClick={() => loadDashboard(true)}
+              disabled={refreshing}
+              aria-label="Refresh dashboard"
+              title="Refresh dashboard"
+            >
+              <RefreshCw
+                size={16}
+                className={refreshing ? "zsd-spin" : ""}
+              />
+            </button>
+
+            <button
+              type="button"
+              className="zsd-action-btn logout-btn"
+              onClick={handleLogout}
+              disabled={loggingOut}
+            >
+              {loggingOut ? (
+                <Loader2 size={16} className="zsd-spin" />
+              ) : (
+                <LogOut size={16} />
+              )}
+              <span className="zsd-logout-label">
+                {loggingOut ? "Signing out..." : "Logout"}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {/* LIGHT LUXURY WELCOME HERO */}
+        <section className="zsd-hero">
+          <div className="zsd-hero-content">
+            <span className="zsd-pill">
+              <Sparkles size={12} />
+              STUDENT PORTAL
+            </span>
+            <h2 className="zsd-hero-title">
+              Welcome, {student?.full_name || "Student"}!
+            </h2>
+            <p className="zsd-hero-text">
+              Your learning journey starts here. Stay informed, stay organized,
+              and keep progressing across your classes.
+            </p>
+            <div className="zsd-hero-date">
+              <CalendarDays size={14} />
+              <span>
+                {new Date().toLocaleDateString("en-GB", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })}
+              </span>
             </div>
           </div>
 
-          <div className="attendance-item late">
-            <Clock size={19} />
-            <div>
-              <strong>{stats.late}</strong>
-              <span>Late</span>
-            </div>
+          <div className="zsd-hero-emblem" aria-hidden="true">
+            <GraduationCap size={52} strokeWidth={1.5} />
           </div>
+        </section>
 
-          <div className="attendance-item leave">
-            <AlertCircle size={19} />
-            <div>
-              <strong>{stats.leave}</strong>
-              <span>Leave</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="progress-track">
-          <div
-            className="progress-fill"
-            style={{ width: `${attendancePercentage}%` }}
-          />
-        </div>
-
-        <div className="progress-label">
-          <span>Attendance rate</span>
-          <strong>{attendancePercentage}%</strong>
-        </div>
-      </section>
-
-      <section className="content-grid">
-        <div className="content-card">
-          <div className="section-title">
-            <div>
-              <h2>Pending Homework</h2>
-              <p>Assignments awaiting submission</p>
-            </div>
-            <BookOpen size={21} />
-          </div>
-
-          {homework.length === 0 ? (
-            <div className="empty-state">
-              <CheckCircle2 size={27} />
-              <p>You have no pending homework.</p>
-            </div>
-          ) : (
-            <div className="item-list">
-              {homework.map((item) => (
-                <div className="list-item" key={item.id}>
-                  <div className="list-icon homework-icon">
-                    <FileText size={18} />
-                  </div>
-                  <div className="list-content">
-                    <strong>{item.title}</strong>
-                    <span>
-                      {item.subject || "General"} · Due{" "}
-                      {formatDate(item.due_date)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <button
-            className="text-link"
-            onClick={() => router.push("/student-dashboard/homework")}
-          >
-            View all homework <ArrowRight size={15} />
-          </button>
-        </div>
-
-        <div className="content-card">
-          <div className="section-title">
-            <div>
-              <h2>Upcoming Examinations</h2>
-              <p>Prepare for your next exams</p>
-            </div>
-            <ClipboardList size={21} />
-          </div>
-
-          {upcomingExams.length === 0 ? (
-            <div className="empty-state">
-              <CalendarDays size={27} />
-              <p>No upcoming examinations.</p>
-            </div>
-          ) : (
-            <div className="item-list">
-              {upcomingExams.slice(0, 5).map((exam) => (
-                <div className="list-item" key={exam.id}>
-                  <div className="list-icon exam-icon">
-                    <CalendarDays size={18} />
-                  </div>
-                  <div className="list-content">
-                    <strong>{exam.name}</strong>
-                    <span>{formatDate(exam.exam_date)}</span>
-                  </div>
-                  <span className="upcoming-label">Upcoming</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <button
-            className="text-link"
-            onClick={() => router.push("/student-dashboard/results")}
-          >
-            View exam results <ArrowRight size={15} />
-          </button>
-        </div>
-
-        <div className="content-card">
-          <div className="section-title">
-            <div>
-              <h2>Latest Results</h2>
-              <p>Your recent examination performance</p>
-            </div>
-            <GraduationCap size={22} />
-          </div>
-
-          {latestResults.length === 0 ? (
-            <div className="empty-state">
-              <ClipboardList size={27} />
-              <p>No examination results available yet.</p>
-            </div>
-          ) : (
-            <div className="item-list">
-              {latestResults.map((result) => {
-                const percentage =
-                  Number(result.total_marks) > 0
-                    ? Math.round(
-                        (Number(result.obtained_marks) /
-                          Number(result.total_marks)) *
-                          100
-                      )
-                    : 0;
-
-                return (
-                  <div className="list-item" key={result.id}>
-                    <div className="list-icon result-icon">
-                      <ClipboardList size={18} />
-                    </div>
-                    <div className="list-content">
-                      <strong>{result.subject}</strong>
-                      <span>
-                        {result.obtained_marks} / {result.total_marks} marks
-                      </span>
-                    </div>
-                    <strong className="result-percentage">
-                      {percentage}%
-                    </strong>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <button
-            className="text-link"
-            onClick={() => router.push("/student-dashboard/results")}
-          >
-            View all results <ArrowRight size={15} />
-          </button>
-        </div>
-
-        <div className="content-card">
-          <div className="section-title">
-            <div>
-              <h2>Today's Timetable</h2>
-              <p>{todayName()} · Your class schedule</p>
-            </div>
-            <Clock size={22} />
-          </div>
-
-          {todayTimetable.length === 0 ? (
-            <div className="empty-state">
-              <Clock size={27} />
-              <p>No timetable entries for today.</p>
-            </div>
-          ) : (
-            <div className="item-list">
-              {todayTimetable.map((lesson) => (
-                <div className="list-item" key={lesson.id}>
-                  <div className="list-icon timetable-icon">
-                    <BookOpen size={18} />
-                  </div>
-                  <div className="list-content">
-                    <strong>{lesson.subject}</strong>
-                    <span>
-                      {formatTime(lesson.start_time)} –{" "}
-                      {formatTime(lesson.end_time)}
-                      {lesson.room ? ` · Room ${lesson.room}` : ""}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <button
-            className="text-link"
-            onClick={() => router.push("/student-dashboard/timetable")}
-          >
-            View full timetable <ArrowRight size={15} />
-          </button>
-        </div>
-
-        <div className="content-card">
-          <div className="section-title">
-            <div>
-              <h2>Latest Announcements</h2>
-              <p>Important school updates</p>
-            </div>
-            <Bell size={21} />
-          </div>
-
-          {announcements.length === 0 ? (
-            <div className="empty-state">
-              <Bell size={27} />
-              <p>No new announcements.</p>
-            </div>
-          ) : (
-            <div className="item-list">
-              {announcements.map((announcement) => (
-                <div className="list-item" key={announcement.id}>
-                  <div className="list-icon announcement-icon">
-                    <Bell size={18} />
-                  </div>
-                  <div className="list-content">
-                    <strong>{announcement.title}</strong>
-                    <span>
-                      {formatDate(announcement.created_at)}
-                    </span>
-                    <p className="announcement-preview">
-                      {announcement.body}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <button
-            className="text-link"
-            onClick={() => router.push("/student-dashboard/announcements")}
-          >
-            View announcements <ArrowRight size={15} />
-          </button>
-        </div>
-
-        <div className="content-card">
-          <div className="section-title">
-            <div>
-              <h2>Fee Summary</h2>
-              <p>Your fee payment information</p>
-            </div>
-            <Wallet size={21} />
-          </div>
-
-          {!feesAvailable ? (
-            <div className="empty-state">
-              <Wallet size={27} />
-              <p>Fee information is not currently available.</p>
-            </div>
-          ) : fees.length === 0 ? (
-            <div className="empty-state">
-              <CheckCircle2 size={27} />
-              <p>No fee bills found.</p>
-            </div>
-          ) : (
-            <>
-              <div className="fee-summary">
-                <span>Outstanding amount</span>
-                <strong>
-                  Rs. {outstandingFees.toLocaleString()}
-                </strong>
-                <small>
-                  {unpaidFees} unpaid or partial fee bills
-                </small>
+        {/* MY PROFILE CARD */}
+        <section className="zsd-card-section">
+          <div className="zsd-section-head">
+            <div className="zsd-section-title-group">
+              <div className="zsd-section-badge-icon">
+                <User size={20} />
               </div>
+              <div>
+                <h3>My Profile</h3>
+                <p>Your enrolled student details</p>
+              </div>
+            </div>
+          </div>
 
-              <div className="item-list">
-                {fees.slice(0, 3).map((fee) => (
-                  <div className="list-item" key={fee.id}>
-                    <div className="list-icon fee-icon">
-                      <Wallet size={18} />
+          <div className="zsd-profile-grid">
+            <div className="zsd-detail-box">
+              <span>Student Name</span>
+              <strong>{student?.full_name || "—"}</strong>
+            </div>
+
+            <div className="zsd-detail-box">
+              <span>Admission Number</span>
+              <strong>{student?.admission_no || "—"}</strong>
+            </div>
+
+            <div className="zsd-detail-box">
+              <span>Class</span>
+              <strong>{className}</strong>
+            </div>
+
+            <div className="zsd-detail-box">
+              <span>Section</span>
+              <strong>{section || "—"}</strong>
+            </div>
+          </div>
+        </section>
+
+        {/* KPI STATS GRID */}
+        <section className="zsd-stats-grid">
+          <div className="zsd-stat-card sage">
+            <div className="zsd-stat-icon sage">
+              <CalendarCheck size={20} />
+            </div>
+            <span className="zsd-stat-label">Attendance</span>
+            <strong className="zsd-stat-value">{attendancePercentage}%</strong>
+            <small className="zsd-stat-sub">
+              {stats.present + stats.late} of {stats.attendanceTotal} records
+            </small>
+          </div>
+
+          <div className="zsd-stat-card gold">
+            <div className="zsd-stat-icon gold">
+              <BookOpen size={20} />
+            </div>
+            <span className="zsd-stat-label">Pending Homework</span>
+            <strong className="zsd-stat-value">{stats.pendingHomework}</strong>
+            <small className="zsd-stat-sub">
+              Out of {stats.assignedHomework} assigned
+            </small>
+          </div>
+
+          <div className="zsd-stat-card lavender">
+            <div className="zsd-stat-icon lavender">
+              <ClipboardList size={20} />
+            </div>
+            <span className="zsd-stat-label">Upcoming Exams</span>
+            <strong className="zsd-stat-value">{upcomingExams.length}</strong>
+            <small className="zsd-stat-sub">Scheduled examinations</small>
+          </div>
+
+          <div className="zsd-stat-card azure">
+            <div className="zsd-stat-icon azure">
+              <Wallet size={20} />
+            </div>
+            <span className="zsd-stat-label">Outstanding Fees</span>
+            <strong className="zsd-stat-value">
+              {feesAvailable ? outstandingFees.toLocaleString() : "—"}
+            </strong>
+            <small className="zsd-stat-sub">
+              {feesAvailable
+                ? `${unpaidFees} unpaid or partial bills`
+                : "Fee summary unavailable"}
+            </small>
+          </div>
+        </section>
+
+        {/* ATTENDANCE OVERVIEW */}
+        <section className="zsd-card-section">
+          <div className="zsd-section-head">
+            <div className="zsd-section-title-group">
+              <div className="zsd-section-badge-icon">
+                <CalendarCheck size={20} />
+              </div>
+              <div>
+                <h2>Attendance Overview</h2>
+                <p>Your recorded class attendance</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="zsd-att-grid">
+            <div className="zsd-att-pill present">
+              <CheckCircle2 size={19} />
+              <div>
+                <strong>{stats.present}</strong>
+                <span>Present</span>
+              </div>
+            </div>
+
+            <div className="zsd-att-pill absent">
+              <XCircle size={19} />
+              <div>
+                <strong>{stats.absent}</strong>
+                <span>Absent</span>
+              </div>
+            </div>
+
+            <div className="zsd-att-pill late">
+              <Clock size={19} />
+              <div>
+                <strong>{stats.late}</strong>
+                <span>Late</span>
+              </div>
+            </div>
+
+            <div className="zsd-att-pill leave">
+              <AlertCircle size={19} />
+              <div>
+                <strong>{stats.leave}</strong>
+                <span>Leave</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="zsd-progress-track">
+            <div
+              className="zsd-progress-fill"
+              style={{ width: `${attendancePercentage}%` }}
+            />
+          </div>
+
+          <div className="zsd-progress-meta">
+            <span>Attendance rate</span>
+            <strong>{attendancePercentage}%</strong>
+          </div>
+        </section>
+
+        {/* 2-COLUMN LIVE FEED GRID */}
+        <section className="zsd-content-grid">
+          {/* PENDING HOMEWORK */}
+          <div className="zsd-panel">
+            <div className="zsd-section-head">
+              <div className="zsd-section-title-group">
+                <div
+                  className="zsd-section-badge-icon"
+                  style={{
+                    background: "#fbf0d8",
+                    borderColor: "#e6d7b8",
+                    color: "#9e7330",
+                  }}
+                >
+                  <BookOpen size={19} />
+                </div>
+                <div>
+                  <h2>Pending Homework</h2>
+                  <p>Assignments awaiting submission</p>
+                </div>
+              </div>
+            </div>
+
+            {homework.length === 0 ? (
+              <div className="zsd-empty">
+                <CheckCircle2 size={26} />
+                <p>You have no pending homework.</p>
+              </div>
+            ) : (
+              <div className="zsd-list">
+                {homework.map((item) => (
+                  <div className="zsd-list-row" key={item.id}>
+                    <div
+                      className="zsd-row-icon"
+                      style={{ background: "#fbf0d8", color: "#9e7330" }}
+                    >
+                      <FileText size={17} />
                     </div>
-                    <div className="list-content">
-                      <strong>
-                        {fee.fee_month || fee.receipt_no || "Fee bill"}
-                      </strong>
+                    <div className="zsd-row-body">
+                      <strong>{item.title}</strong>
                       <span>
-                        Rs. {Number(fee.amount).toLocaleString()} ·{" "}
-                        {formatDate(fee.due_date)}
+                        {item.subject || "General"} · Due{" "}
+                        {formatDate(item.due_date)}
                       </span>
                     </div>
-                    <span
-                      className={`fee-status ${
-                        fee.status === "paid" ? "paid" : "unpaid"
-                      }`}
-                    >
-                      {fee.status}
-                    </span>
                   </div>
                 ))}
               </div>
-            </>
-          )}
+            )}
 
-          <button
-            className="text-link"
-            onClick={() => router.push("/student-dashboard/fees")}
-          >
-            View fee details <ArrowRight size={15} />
-          </button>
-        </div>
-      </section>
-
-      <section className="modules-section">
-        <div className="section-heading">
-          <div>
-            <h2>My Dashboard</h2>
-            <p>Access all your student services</p>
+            <button
+              type="button"
+              className="zsd-panel-link"
+              onClick={() => router.push("/student-dashboard/homework")}
+            >
+              <span>View all homework</span>
+              <ArrowRight size={15} />
+            </button>
           </div>
-        </div>
 
-        <div className="modules-grid">
-          {MODULES.map((module) => {
-            const Icon = module.icon;
-
-            return (
-              <button
-                key={module.title}
-                className="module-card"
-                onClick={() => router.push(module.href)}
-              >
+          {/* UPCOMING EXAMINATIONS */}
+          <div className="zsd-panel">
+            <div className="zsd-section-head">
+              <div className="zsd-section-title-group">
                 <div
-                  className="module-icon"
+                  className="zsd-section-badge-icon"
                   style={{
-                    color: module.color,
-                    background: module.background,
+                    background: "#f0ecfb",
+                    borderColor: "#dcd3f7",
+                    color: "#6b56a8",
                   }}
                 >
-                  <Icon size={25} />
+                  <ClipboardList size={19} />
+                </div>
+                <div>
+                  <h2>Upcoming Examinations</h2>
+                  <p>Prepare for your next exams</p>
+                </div>
+              </div>
+            </div>
+
+            {upcomingExams.length === 0 ? (
+              <div className="zsd-empty">
+                <CalendarDays size={26} />
+                <p>No upcoming examinations.</p>
+              </div>
+            ) : (
+              <div className="zsd-list">
+                {upcomingExams.slice(0, 5).map((exam) => (
+                  <div className="zsd-list-row" key={exam.id}>
+                    <div
+                      className="zsd-row-icon"
+                      style={{ background: "#f0ecfb", color: "#6b56a8" }}
+                    >
+                      <CalendarDays size={17} />
+                    </div>
+                    <div className="zsd-row-body">
+                      <strong>{exam.name}</strong>
+                      <span>{formatDate(exam.exam_date)}</span>
+                    </div>
+                    <span className="zsd-chip-upcoming">Upcoming</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="zsd-panel-link"
+              onClick={() => router.push("/student-dashboard/results")}
+            >
+              <span>View exam results</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+
+          {/* LATEST RESULTS */}
+          <div className="zsd-panel">
+            <div className="zsd-section-head">
+              <div className="zsd-section-title-group">
+                <div
+                  className="zsd-section-badge-icon"
+                  style={{
+                    background: "#e8f1fc",
+                    borderColor: "#cdddf5",
+                    color: "#2b6cb0",
+                  }}
+                >
+                  <GraduationCap size={19} />
+                </div>
+                <div>
+                  <h2>Latest Results</h2>
+                  <p>Your recent examination performance</p>
+                </div>
+              </div>
+            </div>
+
+            {latestResults.length === 0 ? (
+              <div className="zsd-empty">
+                <ClipboardList size={26} />
+                <p>No examination results available yet.</p>
+              </div>
+            ) : (
+              <div className="zsd-list">
+                {latestResults.map((result) => {
+                  const percentage =
+                    Number(result.total_marks) > 0
+                      ? Math.round(
+                          (Number(result.obtained_marks) /
+                            Number(result.total_marks)) *
+                            100
+                        )
+                      : 0;
+
+                  return (
+                    <div className="zsd-list-row" key={result.id}>
+                      <div
+                        className="zsd-row-icon"
+                        style={{ background: "#e8f1fc", color: "#2b6cb0" }}
+                      >
+                        <ClipboardList size={17} />
+                      </div>
+                      <div className="zsd-row-body">
+                        <strong>{result.subject}</strong>
+                        <span>
+                          {result.obtained_marks} / {result.total_marks} marks
+                        </span>
+                      </div>
+                      <strong className="zsd-result-pct">
+                        {percentage}%
+                      </strong>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="zsd-panel-link"
+              onClick={() => router.push("/student-dashboard/results")}
+            >
+              <span>View all results</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+
+          {/* TODAY'S TIMETABLE */}
+          <div className="zsd-panel">
+            <div className="zsd-section-head">
+              <div className="zsd-section-title-group">
+                <div
+                  className="zsd-section-badge-icon"
+                  style={{
+                    background: "#e6f6f7",
+                    borderColor: "#c5eaec",
+                    color: "#1b7c82",
+                  }}
+                >
+                  <Clock size={19} />
+                </div>
+                <div>
+                  <h2>Today&apos;s Timetable</h2>
+                  <p>{todayName()} · Your class schedule</p>
+                </div>
+              </div>
+            </div>
+
+            {todayTimetable.length === 0 ? (
+              <div className="zsd-empty">
+                <Clock size={26} />
+                <p>No timetable entries for today.</p>
+              </div>
+            ) : (
+              <div className="zsd-list">
+                {todayTimetable.map((lesson) => (
+                  <div className="zsd-list-row" key={lesson.id}>
+                    <div
+                      className="zsd-row-icon"
+                      style={{ background: "#e6f6f7", color: "#1b7c82" }}
+                    >
+                      <BookOpen size={17} />
+                    </div>
+                    <div className="zsd-row-body">
+                      <strong>{lesson.subject}</strong>
+                      <span>
+                        {formatTime(lesson.start_time)} –{" "}
+                        {formatTime(lesson.end_time)}
+                        {lesson.room ? ` · Room ${lesson.room}` : ""}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="zsd-panel-link"
+              onClick={() => router.push("/student-dashboard/timetable")}
+            >
+              <span>View full timetable</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+
+          {/* LATEST ANNOUNCEMENTS */}
+          <div className="zsd-panel">
+            <div className="zsd-section-head">
+              <div className="zsd-section-title-group">
+                <div
+                  className="zsd-section-badge-icon"
+                  style={{
+                    background: "#fcecef",
+                    borderColor: "#f3cfd6",
+                    color: "#b34d66",
+                  }}
+                >
+                  <Bell size={19} />
+                </div>
+                <div>
+                  <h2>Latest Announcements</h2>
+                  <p>Important school updates</p>
+                </div>
+              </div>
+            </div>
+
+            {announcements.length === 0 ? (
+              <div className="zsd-empty">
+                <Bell size={26} />
+                <p>No new announcements.</p>
+              </div>
+            ) : (
+              <div className="zsd-list">
+                {announcements.map((announcement) => (
+                  <div className="zsd-list-row" key={announcement.id}>
+                    <div
+                      className="zsd-row-icon"
+                      style={{ background: "#fcecef", color: "#b34d66" }}
+                    >
+                      <Bell size={17} />
+                    </div>
+                    <div className="zsd-row-body">
+                      <strong>{announcement.title}</strong>
+                      <span>{formatDate(announcement.created_at)}</span>
+                      <p className="zsd-ann-preview">{announcement.body}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="zsd-panel-link"
+              onClick={() => router.push("/student-dashboard/announcements")}
+            >
+              <span>View announcements</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+
+          {/* FEE SUMMARY */}
+          <div className="zsd-panel">
+            <div className="zsd-section-head">
+              <div className="zsd-section-title-group">
+                <div
+                  className="zsd-section-badge-icon"
+                  style={{
+                    background: "#e8f1fc",
+                    borderColor: "#cdddf5",
+                    color: "#2b6cb0",
+                  }}
+                >
+                  <Wallet size={19} />
+                </div>
+                <div>
+                  <h2>Fee Summary</h2>
+                  <p>Your fee payment information</p>
+                </div>
+              </div>
+            </div>
+
+            {!feesAvailable ? (
+              <div className="zsd-empty">
+                <Wallet size={26} />
+                <p>Fee information is not currently available.</p>
+              </div>
+            ) : fees.length === 0 ? (
+              <div className="zsd-empty">
+                <CheckCircle2 size={26} />
+                <p>No fee bills found.</p>
+              </div>
+            ) : (
+              <>
+                <div className="zsd-fee-banner">
+                  <span>Outstanding amount</span>
+                  <strong>Rs. {outstandingFees.toLocaleString()}</strong>
+                  <small>
+                    {unpaidFees} unpaid or partial fee bills
+                  </small>
                 </div>
 
-                <div className="module-text">
-                  <h3>{module.title}</h3>
-                  <p>{module.description}</p>
+                <div className="zsd-list">
+                  {fees.slice(0, 3).map((fee) => (
+                    <div className="zsd-list-row" key={fee.id}>
+                      <div
+                        className="zsd-row-icon"
+                        style={{ background: "#e8f1fc", color: "#2b6cb0" }}
+                      >
+                        <Wallet size={17} />
+                      </div>
+                      <div className="zsd-row-body">
+                        <strong>
+                          {fee.fee_month || fee.receipt_no || "Fee bill"}
+                        </strong>
+                        <span>
+                          Rs. {Number(fee.amount).toLocaleString()} ·{" "}
+                          {formatDate(fee.due_date)}
+                        </span>
+                      </div>
+                      <span
+                        className={`zsd-fee-badge ${
+                          fee.status === "paid" ? "paid" : "unpaid"
+                        }`}
+                      >
+                        {fee.status}
+                      </span>
+                    </div>
+                  ))}
                 </div>
-
-                <div className="module-footer">
-                  <span>Open Module</span>
-                  <ArrowRight size={17} />
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <footer>
-        <p>© 2026 ZAMORA · School & College Management</p>
-        <span>Contact your ZAMORA administrator for assistance.</span>
-      </footer>
-
-      <style jsx>{`
-        * {
-          box-sizing: border-box;
-        }
-
-        .dashboard {
-          min-height: 100vh;
-          padding: 24px;
-          background: #f4f8f6;
-          color: #193d32;
-          font-family: Arial, Helvetica, sans-serif;
-        }
-
-        .topbar {
-          max-width: 1200px;
-          margin: 0 auto 28px;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 15px;
-        }
-
-        .brand {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-
-        .brand-icon {
-          width: 48px;
-          height: 48px;
-          border-radius: 14px;
-          background: #174c3d;
-          color: white;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-
-        .brand h1 {
-          margin: 0;
-          font-size: 22px;
-          font-weight: 800;
-          letter-spacing: 2px;
-          color: #174c3d;
-        }
-
-        .brand span {
-          display: block;
-          margin-top: 4px;
-          font-size: 9px;
-          letter-spacing: 1.5px;
-          font-weight: 700;
-          color: #9a8250;
-        }
-
-        .top-actions {
-          display: flex;
-          align-items: center;
-          gap: 9px;
-        }
-
-        .logout,
-        .refresh-button {
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 8px;
-          border: 1px solid #dce7e1;
-          background: white;
-          color: #31574c;
-          border-radius: 10px;
-          padding: 11px 16px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-
-        .refresh-button {
-          padding: 11px;
-        }
-
-        button:disabled {
-          opacity: 0.7;
-          cursor: wait;
-        }
-
-        .button-spinner {
-          animation: spin 1s linear infinite;
-        }
-
-        .welcome-section {
-          max-width: 1200px;
-          min-height: 205px;
-          margin: 0 auto 24px;
-          padding: 32px 38px;
-          border-radius: 22px;
-          background: linear-gradient(115deg, #174c3d, #28765d);
-          color: white;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          overflow: hidden;
-          position: relative;
-        }
-
-        .welcome-content {
-          position: relative;
-          z-index: 1;
-        }
-
-        .welcome-label {
-          display: inline-block;
-          padding: 7px 12px;
-          border-radius: 20px;
-          background: rgba(255, 255, 255, 0.14);
-          font-size: 10px;
-          font-weight: 800;
-          letter-spacing: 1.5px;
-        }
-
-        .welcome-section h2 {
-          margin: 17px 0 9px;
-          font-size: clamp(24px, 4vw, 34px);
-        }
-
-        .welcome-section p {
-          margin: 0;
-          max-width: 520px;
-          color: #e0eee8;
-          font-size: 14px;
-          line-height: 1.7;
-        }
-
-        .welcome-date {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-          margin-top: 16px;
-          color: #d9eae1;
-          font-size: 12px;
-        }
-
-        .welcome-icon {
-          width: 125px;
-          height: 125px;
-          border-radius: 50%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: rgba(255, 255, 255, 0.85);
-          background: rgba(255, 255, 255, 0.1);
-          flex-shrink: 0;
-        }
-
-        .profile-card,
-        .attendance-card,
-        .content-card {
-          border: 1px solid #e6eee9;
-          border-radius: 18px;
-          background: white;
-          box-shadow: 0 5px 20px rgba(24, 65, 48, 0.035);
-        }
-
-        .profile-card {
-          max-width: 1200px;
-          margin: 0 auto 22px;
-          padding: 25px;
-        }
-
-        .profile-heading {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          margin-bottom: 23px;
-        }
-
-        .profile-icon {
-          width: 43px;
-          height: 43px;
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          border-radius: 12px;
-          background: #eaf5ef;
-          color: #28765d;
-        }
-
-        .profile-heading h3 {
-          margin: 0;
-          font-size: 17px;
-        }
-
-        .profile-heading p {
-          margin: 5px 0 0;
-          font-size: 12px;
-          color: #87958e;
-        }
-
-        .profile-details {
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 18px;
-        }
-
-        .detail {
-          padding: 15px;
-          border-radius: 12px;
-          background: #f7faf8;
-          min-width: 0;
-        }
-
-        .detail span {
-          display: block;
-          margin-bottom: 9px;
-          color: #829088;
-          font-size: 11px;
-        }
-
-        .detail strong {
-          display: block;
-          color: #244c3e;
-          font-size: 14px;
-          overflow-wrap: anywhere;
-        }
-
-        .stats-grid {
-          max-width: 1200px;
-          margin: 0 auto 22px;
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 15px;
-        }
-
-        .stat-card {
-          min-width: 0;
-          padding: 19px;
-          border: 1px solid #e5eee8;
-          border-radius: 16px;
-          background: white;
-        }
-
-        .stat-icon {
-          width: 41px;
-          height: 41px;
-          border-radius: 12px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          margin-bottom: 13px;
-        }
-
-        .stat-card > span,
-        .stat-card small {
-          display: block;
-          color: #849189;
-          font-size: 12px;
-        }
-
-        .stat-card > strong {
-          display: block;
-          margin: 7px 0;
-          color: #244c3e;
-          font-size: 25px;
-          overflow-wrap: anywhere;
-        }
-
-        .stat-card small {
-          font-size: 10px;
-        }
-
-        .attendance-stat .stat-icon {
-          color: #16794b;
-          background: #e9f8ef;
-        }
-
-        .homework-stat .stat-icon {
-          color: #c17a20;
-          background: #fff5e6;
-        }
-
-        .exam-stat .stat-icon {
-          color: #8056b5;
-          background: #f3edff;
-        }
-
-        .fees-stat .stat-icon {
-          color: #2563a6;
-          background: #eaf2ff;
-        }
-
-        .attendance-card {
-          max-width: 1200px;
-          margin: 0 auto 22px;
-          padding: 23px;
-        }
-
-        .section-title {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 12px;
-          color: #28765d;
-        }
-
-        .section-title h2 {
-          margin: 0;
-          color: #244c3e;
-          font-size: 17px;
-        }
-
-        .section-title p {
-          margin: 6px 0 0;
-          color: #8b9891;
-          font-size: 11px;
-        }
-
-        .attendance-breakdown {
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 13px;
-          margin: 23px 0;
-        }
-
-        .attendance-item {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          padding: 13px;
-          border-radius: 12px;
-          background: #edf8f1;
-          color: #18804d;
-        }
-
-        .attendance-item strong {
-          display: block;
-          font-size: 19px;
-        }
-
-        .attendance-item span {
-          display: block;
-          margin-top: 3px;
-          font-size: 10px;
-          color: #71847a;
-        }
-
-        .attendance-item.absent {
-          background: #fff0ef;
-          color: #d45b55;
-        }
-
-        .attendance-item.late {
-          background: #fff6e9;
-          color: #c17a20;
-        }
-
-        .attendance-item.leave {
-          background: #f1efff;
-          color: #8056b5;
-        }
-
-        .progress-track {
-          height: 9px;
-          border-radius: 20px;
-          overflow: hidden;
-          background: #edf1ee;
-        }
-
-        .progress-fill {
-          height: 100%;
-          border-radius: 20px;
-          background: linear-gradient(90deg, #28765d, #55ad7d);
-          transition: width 0.3s ease;
-        }
-
-        .progress-label {
-          display: flex;
-          justify-content: space-between;
-          margin-top: 10px;
-          color: #829088;
-          font-size: 11px;
-        }
-
-        .progress-label strong {
-          color: #28765d;
-        }
-
-        .content-grid {
-          max-width: 1200px;
-          margin: 0 auto 32px;
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 17px;
-        }
-
-        .content-card {
-          min-width: 0;
-          padding: 22px;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .item-list {
-          margin-top: 17px;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .list-item {
-          min-width: 0;
-          display: flex;
-          align-items: center;
-          gap: 11px;
-          padding: 13px 0;
-          border-bottom: 1px solid #eef2ef;
-        }
-
-        .list-item:last-child {
-          border-bottom: 0;
-        }
-
-        .list-icon {
-          width: 38px;
-          height: 38px;
-          border-radius: 11px;
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          flex-shrink: 0;
-        }
-
-        .homework-icon {
-          background: #fff5e6;
-          color: #c17a20;
-        }
-
-        .exam-icon {
-          background: #f3edff;
-          color: #8056b5;
-        }
-
-        .result-icon {
-          background: #eaf2ff;
-          color: #2563a6;
-        }
-
-        .timetable-icon {
-          background: #e8f8f8;
-          color: #168b91;
-        }
-
-        .announcement-icon {
-          background: #fff0f3;
-          color: #bd5570;
-        }
-
-        .fee-icon {
-          background: #eaf2ff;
-          color: #2563a6;
-        }
-
-        .list-content {
-          min-width: 0;
-          flex: 1;
-        }
-
-        .list-content strong {
-          display: block;
-          color: #315347;
-          font-size: 13px;
-          overflow-wrap: anywhere;
-        }
-
-        .list-content span {
-          display: block;
-          margin-top: 5px;
-          color: #8a9790;
-          font-size: 10px;
-          overflow-wrap: anywhere;
-        }
-
-        .announcement-preview {
-          margin: 7px 0 0;
-          color: #829088;
-          font-size: 11px;
-          line-height: 1.5;
-          overflow-wrap: anywhere;
-        }
-
-        .upcoming-label {
-          padding: 5px 8px;
-          border-radius: 20px;
-          background: #edf8f1;
-          color: #28765d;
-          font-size: 9px;
-          font-weight: 700;
-        }
-
-        .result-percentage {
-          color: #28765d;
-          font-size: 13px;
-        }
-
-        .fee-summary {
-          margin-top: 18px;
-          padding: 17px;
-          border-radius: 13px;
-          background: #f0f6ff;
-        }
-
-        .fee-summary span,
-        .fee-summary small {
-          display: block;
-          color: #74869b;
-          font-size: 11px;
-        }
-
-        .fee-summary strong {
-          display: block;
-          margin: 7px 0;
-          color: #245d94;
-          font-size: 24px;
-          overflow-wrap: anywhere;
-        }
-
-        .fee-status {
-          flex-shrink: 0;
-          padding: 5px 8px;
-          border-radius: 20px;
-          font-size: 9px;
-          font-weight: 700;
-          text-transform: capitalize;
-        }
-
-        .fee-status.paid {
-          color: #16794b;
-          background: #e9f8ef;
-        }
-
-        .fee-status.unpaid {
-          color: #b87920;
-          background: #fff5e6;
-        }
-
-        .empty-state {
-          min-height: 115px;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: center;
-          gap: 9px;
-          color: #a2b1a9;
-          text-align: center;
-        }
-
-        .empty-state p {
-          margin: 0;
-          color: #8a9890;
-          font-size: 12px;
-        }
-
-        .text-link {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-          margin-top: auto;
-          padding: 17px 0 0;
-          border: 0;
-          background: transparent;
-          color: #28765d;
-          font-size: 11px;
-          font-weight: 800;
-          cursor: pointer;
-          text-align: left;
-        }
-
-        .modules-section {
-          max-width: 1200px;
-          margin: 0 auto;
-        }
-
-        .section-heading {
-          margin-bottom: 18px;
-        }
-
-        .section-heading h2 {
-          margin: 0;
-          font-size: 22px;
-          color: #193d32;
-        }
-
-        .section-heading p {
-          margin: 7px 0 0;
-          font-size: 13px;
-          color: #85928b;
-        }
-
-        .modules-grid {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 17px;
-        }
-
-        .module-card {
-          min-width: 0;
-          min-height: 195px;
-          padding: 21px;
-          border: 1px solid #e5eee8;
-          border-radius: 17px;
-          background: white;
-          text-align: left;
-          display: flex;
-          flex-direction: column;
-          cursor: pointer;
-          transition: transform 0.2s, box-shadow 0.2s;
-        }
-
-        .module-card:hover {
-          transform: translateY(-3px);
-          box-shadow: 0 9px 24px rgba(25, 70, 50, 0.09);
-        }
-
-        .module-icon {
-          width: 48px;
-          height: 48px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 14px;
-          margin-bottom: 16px;
-        }
-
-        .module-text h3 {
-          margin: 0 0 8px;
-          color: #244c3e;
-          font-size: 16px;
-        }
-
-        .module-text p {
-          margin: 0;
-          color: #849189;
-          font-size: 12px;
-          line-height: 1.65;
-        }
-
-        .module-footer {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-top: auto;
-          padding-top: 17px;
-          color: #28765d;
-          font-size: 11px;
-          font-weight: 800;
-        }
-
-        footer {
-          max-width: 1200px;
-          margin: 35px auto 0;
-          padding: 20px 0 5px;
-          border-top: 1px solid #e2ebe5;
-          text-align: center;
-        }
-
-        footer p {
-          margin: 0 0 7px;
-          color: #547267;
-          font-size: 12px;
-          font-weight: 700;
-        }
-
-        footer span {
-          color: #99a49e;
-          font-size: 11px;
-        }
-
-        @keyframes spin {
-          to {
-            transform: rotate(360deg);
-          }
-        }
-
-        @media (max-width: 850px) {
-          .profile-details,
-          .stats-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-
-          .modules-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-        }
-
-        @media (max-width: 600px) {
-          .dashboard {
-            padding: 15px;
-          }
-
-          .topbar {
-            margin-bottom: 20px;
-          }
-
-          .brand-icon {
-            width: 42px;
-            height: 42px;
-          }
-
-          .brand h1 {
-            font-size: 19px;
-          }
-
-          .brand span {
-            font-size: 8px;
-          }
-
-          .logout {
-            padding: 10px;
-          }
-
-          .logout span {
-            display: none;
-          }
-
-          .welcome-section {
-            min-height: 175px;
-            padding: 25px 21px;
-            border-radius: 17px;
-          }
-
-          .welcome-section h2 {
-            font-size: 25px;
-          }
-
-          .welcome-section p {
-            font-size: 12px;
-          }
-
-          .welcome-icon {
-            width: 65px;
-            height: 65px;
-          }
-
-          .welcome-icon :global(svg) {
-            width: 42px;
-            height: 42px;
-          }
-
-          .profile-card,
-          .attendance-card,
-          .content-card {
-            padding: 18px;
-          }
-
-          .profile-details {
-            gap: 10px;
-          }
-
-          .detail {
-            padding: 12px;
-          }
-
-          .detail strong {
-            font-size: 12px;
-          }
-
-          .stats-grid {
-            gap: 10px;
-          }
-
-          .stat-card {
-            padding: 14px;
-          }
-
-          .stat-card > strong {
-            font-size: 21px;
-          }
-
-          .attendance-breakdown {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 9px;
-          }
-
-          .attendance-item {
-            padding: 11px;
-          }
-
-          .content-grid {
-            grid-template-columns: 1fr;
-            gap: 13px;
-          }
-
-          .modules-grid {
-            grid-template-columns: 1fr;
-            gap: 12px;
-          }
-
-          .module-card {
-            min-height: 175px;
-          }
-
-          .section-heading h2 {
-            font-size: 20px;
-          }
-        }
-      `}</style>
+              </>
+            )}
+
+            <button
+              type="button"
+              className="zsd-panel-link"
+              onClick={() => router.push("/student-dashboard/fees")}
+            >
+              <span>View fee details</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+        </section>
+
+        {/* STUDENT SERVICES MODULES */}
+        <section className="zsd-modules-section">
+          <div className="zsd-section-head">
+            <div className="zsd-section-title-group">
+              <div className="zsd-section-badge-icon">
+                <GraduationCap size={20} />
+              </div>
+              <div>
+                <h2>Student Services</h2>
+                <p>Access all your student portal modules</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="zsd-modules-grid">
+            {MODULES.map((module) => {
+              const Icon = module.icon;
+
+              return (
+                <button
+                  type="button"
+                  key={module.title}
+                  className="zsd-module-card"
+                  onClick={() => router.push(module.href)}
+                >
+                  <div
+                    className="zsd-module-icon"
+                    style={{
+                      color: module.color,
+                      background: module.background,
+                    }}
+                  >
+                    <Icon size={23} />
+                  </div>
+
+                  <div>
+                    <h3>{module.title}</h3>
+                    <p>{module.description}</p>
+                  </div>
+
+                  <div className="zsd-module-footer">
+                    <span>Open Module</span>
+                    <ArrowRight size={16} />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <footer className="zsd-footer">
+          <p>© 2026 ZAMORA · School &amp; College Management</p>
+          <span>Contact your ZAMORA administrator for assistance.</span>
+        </footer>
+      </div>
     </main>
   );
 }
