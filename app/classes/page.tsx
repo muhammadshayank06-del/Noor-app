@@ -1,10 +1,8 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
-import ManagementLayout from "../components/ManagementLayout";
 
 type SchoolClass = {
   id: string;
@@ -12,6 +10,518 @@ type SchoolClass = {
   section: string | null;
   academic_year: string;
 };
+
+const ZAMORA_CLASSES_CSS = `
+  .zamora-classes-page {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 24px 16px 56px;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .zamora-classes-page *,
+  .zamora-classes-page *::before,
+  .zamora-classes-page *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-classes-page {
+      padding: 32px 24px 68px;
+    }
+  }
+
+  /* Hero Banner */
+  .zc-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 22px;
+    margin-bottom: 20px;
+    border: 1px solid #dfc99f;
+    border-radius: 18px;
+    background:
+      radial-gradient(ellipse at 90% 10%, #f1dfbb 0%, transparent 42%),
+      radial-gradient(ellipse at 10% 100%, #e9e7f3 0%, transparent 45%),
+      linear-gradient(120deg, #fffdf7 0%, #f7f0e3 55%, #f4edf0 100%);
+    box-shadow: 0 10px 28px rgba(128, 107, 66, 0.08), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zc-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 34px;
+    }
+  }
+
+  .zc-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    margin-bottom: 10px;
+    border: 1px solid #ddc99f;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #92713f;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zc-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #c5a05d;
+  }
+
+  .zc-title {
+    margin: 0;
+    color: #454258;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    line-height: 1.2;
+  }
+
+  @media (min-width: 640px) {
+    .zc-title {
+      font-size: 28px;
+    }
+  }
+
+  .zc-subtitle {
+    margin: 6px 0 0;
+    max-width: 580px;
+    color: #7d798a;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  /* KPI Summary Cards */
+  .zc-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  @media (min-width: 640px) {
+    .zc-stats-grid {
+      gap: 16px;
+    }
+  }
+
+  .zc-stat-card {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 16px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  .zc-stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zc-stat-card.gold::before {
+    background: linear-gradient(90deg, #efd18f, #bf934c);
+  }
+
+  .zc-stat-card.green::before {
+    background: linear-gradient(90deg, #70b99a, #31866a);
+  }
+
+  .zc-stat-label {
+    margin: 0;
+    color: #85899b;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zc-stat-value {
+    margin: 6px 0 0;
+    color: #3d3a4f;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  @media (min-width: 640px) {
+    .zc-stat-value {
+      font-size: 25px;
+    }
+  }
+
+  .zc-stat-icon {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+  }
+
+  .zc-stat-icon.gold {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zc-stat-icon.green {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  /* Panels */
+  .zc-panel {
+    padding: 20px;
+    margin-bottom: 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  @media (min-width: 640px) {
+    .zc-panel {
+      padding: 24px;
+    }
+  }
+
+  .zc-panel-title {
+    margin: 0;
+    color: #454258;
+    font-size: 17px;
+    font-weight: 800;
+  }
+
+  .zc-panel-subtitle {
+    margin: 5px 0 0;
+    color: #85899b;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* Form Elements */
+  .zc-form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-top: 18px;
+  }
+
+  @media (min-width: 768px) {
+    .zc-form-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zc-label {
+    display: block;
+    margin-bottom: 7px;
+    color: #5c576b;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .zc-input {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid #e3d8c5;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zc-input:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  .zc-form-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  @media (min-width: 640px) {
+    .zc-form-actions {
+      flex-direction: row;
+      align-items: center;
+    }
+  }
+
+  .zc-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 46px;
+    padding: 0 22px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(167, 134, 75, 0.25);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  @media (min-width: 640px) {
+    .zc-btn-primary {
+      width: auto;
+      min-width: 180px;
+    }
+  }
+
+  .zc-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(167, 134, 75, 0.35);
+  }
+
+  .zc-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .zc-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 46px;
+    padding: 0 18px;
+    border: 1px solid #e1d5c0;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #5c5569;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease;
+  }
+
+  @media (min-width: 640px) {
+    .zc-btn-secondary {
+      width: auto;
+    }
+  }
+
+  .zc-btn-secondary:hover:not(:disabled) {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zc-notice {
+    margin-top: 14px;
+    padding: 12px 15px;
+    border: 1px solid #dfc99f;
+    border-radius: 12px;
+    background: #fdf8ee;
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  /* Table & Mobile Cards */
+  .zc-list-card {
+    overflow: hidden;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: #fffefa;
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  .zc-list-head {
+    padding: 20px;
+    border-bottom: 1px solid #ebe2d2;
+    background: linear-gradient(120deg, #fffdf8, #f8f2e6);
+  }
+
+  .zc-desktop-table-wrap {
+    display: none;
+  }
+
+  .zc-mobile-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  @media (min-width: 680px) {
+    .zc-desktop-table-wrap {
+      display: block;
+      overflow-x: auto;
+    }
+
+    .zc-mobile-list {
+      display: none;
+    }
+  }
+
+  .zc-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+
+  .zc-table th {
+    padding: 14px 20px;
+    border-bottom: 1px solid #ebe2d2;
+    background: #faf5eb;
+    color: #8b734b;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+  }
+
+  .zc-table td {
+    padding: 15px 20px;
+    border-bottom: 1px solid #f2ece0;
+    color: #3d3a4f;
+    font-size: 14px;
+    vertical-align: middle;
+  }
+
+  .zc-table tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .zc-table tr:hover td {
+    background: #fffcf5;
+  }
+
+  /* Mobile Class Card Item */
+  .zc-mobile-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 18px;
+    border-bottom: 1px solid #f2ece0;
+  }
+
+  .zc-mobile-item:last-child {
+    border-bottom: 0;
+  }
+
+  .zc-class-title {
+    margin: 0;
+    color: #3d3a4f;
+    font-size: 15px;
+    font-weight: 800;
+  }
+
+  .zc-class-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 5px;
+    color: #85899b;
+    font-size: 12.5px;
+  }
+
+  .zc-section-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border: 1px solid #e2d3b5;
+    border-radius: 999px;
+    background: #faf2e1;
+    color: #806131;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .zc-actions-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .zc-btn-edit {
+    padding: 7px 13px;
+    border: 1px solid #d5dff2;
+    border-radius: 9px;
+    background: #eff5ff;
+    color: #2659a8;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .zc-btn-edit:hover:not(:disabled) {
+    background: #e1ecff;
+  }
+
+  .zc-btn-delete {
+    padding: 7px 13px;
+    border: 1px solid #f4c7cb;
+    border-radius: 9px;
+    background: #fff1f2;
+    color: #b42318;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .zc-btn-delete:hover:not(:disabled) {
+    background: #ffe4e6;
+  }
+
+  .zc-btn-edit:disabled,
+  .zc-btn-delete:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .zc-empty-msg {
+    padding: 24px 20px;
+    margin: 0;
+    color: #85899b;
+    font-size: 13.5px;
+  }
+`;
 
 export default function ClassesPage() {
   const router = useRouter();
@@ -33,8 +543,7 @@ export default function ClassesPage() {
       return false;
     }
 
-    const { data: userData, error: userError } =
-      await supabase.auth.getUser();
+    const { data: userData, error: userError } = await supabase.auth.getUser();
 
     if (userError || !userData.user) {
       await supabase.auth.signOut();
@@ -92,6 +601,7 @@ export default function ClassesPage() {
 
   useEffect(() => {
     loadClasses();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function startEditing(schoolClass: SchoolClass) {
@@ -136,19 +646,14 @@ export default function ClassesPage() {
     };
 
     const result = editingId
-      ? await supabase
-          .from("classes")
-          .update(classData)
-          .eq("id", editingId)
+      ? await supabase.from("classes").update(classData).eq("id", editingId)
       : await supabase.from("classes").insert(classData);
 
     if (result.error) {
       setNotice(result.error.message);
     } else {
       setNotice(
-        editingId
-          ? "Class updated successfully."
-          : "Class added successfully."
+        editingId ? "Class updated successfully." : "Class added successfully."
       );
 
       setEditingId(null);
@@ -235,64 +740,148 @@ export default function ClassesPage() {
 
   if (!authorized && loading) {
     return (
-      <ManagementLayout
-        title="Class Management"
-        description="Create and manage college classes and sections."
-      >
-        <p>Verifying administrator access...</p>
-      </ManagementLayout>
+      <main className="zamora-classes-page">
+        <style dangerouslySetInnerHTML={{ __html: ZAMORA_CLASSES_CSS }} />
+        <section className="zc-hero">
+          <div>
+            <div className="zc-badge">
+              <span className="zc-badge-dot" />
+              ZAMORA Management
+            </div>
+            <h1 className="zc-title">Class Management</h1>
+            <p className="zc-subtitle">Verifying administrator access...</p>
+          </div>
+        </section>
+      </main>
     );
   }
 
   return (
-    <ManagementLayout
-      title="Class Management"
-      description="Create and manage college classes and sections."
-    >
-      <section className="panel" style={{ padding: 20, marginBottom: 20 }}>
-        <h2 style={{ marginTop: 0 }}>
+    <main className="zamora-classes-page">
+      <style dangerouslySetInnerHTML={{ __html: ZAMORA_CLASSES_CSS }} />
+
+      {/* HERO BANNER */}
+      <section className="zc-hero">
+        <div>
+          <div className="zc-badge">
+            <span className="zc-badge-dot" />
+            ZAMORA Management
+          </div>
+          <h1 className="zc-title">Class Management</h1>
+          <p className="zc-subtitle">
+            Create and manage college classes, sections, and active academic
+            years.
+          </p>
+        </div>
+      </section>
+
+      {/* KPI SUMMARY CARDS */}
+      <section className="zc-stats-grid">
+        <div className="zc-stat-card gold">
+          <div>
+            <p className="zc-stat-label">Total Classes</p>
+            <p className="zc-stat-value">{loading ? "-" : classes.length}</p>
+          </div>
+          <div className="zc-stat-icon gold">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              aria-hidden="true"
+            >
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="zc-stat-card green">
+          <div>
+            <p className="zc-stat-label">Academic Session</p>
+            <p className="zc-stat-value">{academicYear || "2026-2027"}</p>
+          </div>
+          <div className="zc-stat-icon green">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      {/* ADD / EDIT CLASS FORM */}
+      <section className="zc-panel">
+        <h2 className="zc-panel-title">
           {editingId ? "Edit Class" : "Add New Class"}
         </h2>
+        <p className="zc-panel-subtitle">
+          {editingId
+            ? "Update the selected class name, section, or academic year."
+            : "Enter class details below to add a new class to the portal."}
+        </p>
 
         <form onSubmit={handleSubmit}>
-          <div style={{ display: "grid", gap: 14 }}>
-            <label>
-              Class Name
+          <div className="zc-form-grid">
+            <div>
+              <label className="zc-label">Class Name</label>
               <input
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Class 12"
-                style={fieldStyle}
+                className="zc-input"
               />
-            </label>
+            </div>
 
-            <label>
-              Section (Optional)
+            <div>
+              <label className="zc-label">Section (Optional)</label>
               <input
                 value={section}
                 onChange={(e) => setSection(e.target.value)}
                 placeholder="e.g. A or B"
-                style={fieldStyle}
+                className="zc-input"
               />
-            </label>
+            </div>
 
-            <label>
-              Academic Year
+            <div>
+              <label className="zc-label">Academic Year</label>
               <input
                 required
                 value={academicYear}
                 onChange={(e) => setAcademicYear(e.target.value)}
                 placeholder="2026-2027"
-                style={fieldStyle}
+                className="zc-input"
               />
-            </label>
+            </div>
+          </div>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="primary-btn"
-            >
+          <div className="zc-form-actions">
+            <button type="submit" disabled={saving} className="zc-btn-primary">
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                aria-hidden="true"
+              >
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
               {saving
                 ? "Saving..."
                 : editingId
@@ -305,7 +894,7 @@ export default function ClassesPage() {
                 type="button"
                 onClick={cancelEditing}
                 disabled={saving}
-                style={secondaryButtonStyle}
+                className="zc-btn-secondary"
               >
                 Cancel Editing
               </button>
@@ -314,119 +903,120 @@ export default function ClassesPage() {
         </form>
 
         {notice && (
-          <p role="status" style={{ marginTop: 14 }}>
+          <div role="status" className="zc-notice">
             {notice}
-          </p>
-        )}
-      </section>
-
-      <section className="panel" style={{ padding: 20 }}>
-        <h2 style={{ marginTop: 0 }}>Existing Classes</h2>
-
-        {loading ? (
-          <p>Loading classes...</p>
-        ) : classes.length === 0 ? (
-          <p>No classes found.</p>
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr>
-                  <th style={cellStyle}>Class Name</th>
-                  <th style={cellStyle}>Section</th>
-                  <th style={cellStyle}>Academic Year</th>
-                  <th style={cellStyle}>Actions</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {classes.map((schoolClass) => (
-                  <tr key={schoolClass.id}>
-                    <td style={cellStyle}>{schoolClass.name}</td>
-
-                    <td style={cellStyle}>
-                      {schoolClass.section || "—"}
-                    </td>
-
-                    <td style={cellStyle}>
-                      {schoolClass.academic_year}
-                    </td>
-
-                    <td style={cellStyle}>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <button
-                          type="button"
-                          onClick={() => startEditing(schoolClass)}
-                          disabled={!!deletingId}
-                          style={editButtonStyle}
-                        >
-                          Edit
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => deleteClass(schoolClass)}
-                          disabled={deletingId === schoolClass.id}
-                          style={deleteButtonStyle}
-                        >
-                          {deletingId === schoolClass.id
-                            ? "Deleting..."
-                            : "Delete"}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         )}
       </section>
-    </ManagementLayout>
+
+      {/* EXISTING CLASSES LIST */}
+      <section className="zc-list-card">
+        <div className="zc-list-head">
+          <h2 className="zc-panel-title">Existing Classes</h2>
+          <p className="zc-panel-subtitle">
+            All active classes and sections currently registered in ZAMORA.
+          </p>
+        </div>
+
+        {loading ? (
+          <p className="zc-empty-msg">Loading classes...</p>
+        ) : classes.length === 0 ? (
+          <p className="zc-empty-msg">No classes found.</p>
+        ) : (
+          <>
+            {/* DESKTOP TABLE */}
+            <div className="zc-desktop-table-wrap">
+              <table className="zc-table">
+                <thead>
+                  <tr>
+                    <th>Class Name</th>
+                    <th>Section</th>
+                    <th>Academic Year</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {classes.map((schoolClass) => (
+                    <tr key={schoolClass.id}>
+                      <td style={{ fontWeight: 700 }}>{schoolClass.name}</td>
+                      <td>
+                        {schoolClass.section ? (
+                          <span className="zc-section-pill">
+                            Section {schoolClass.section}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td>{schoolClass.academic_year}</td>
+                      <td>
+                        <div className="zc-actions-row">
+                          <button
+                            type="button"
+                            onClick={() => startEditing(schoolClass)}
+                            disabled={!!deletingId}
+                            className="zc-btn-edit"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteClass(schoolClass)}
+                            disabled={deletingId === schoolClass.id}
+                            className="zc-btn-delete"
+                          >
+                            {deletingId === schoolClass.id
+                              ? "Deleting..."
+                              : "Delete"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* MOBILE CARDS (NO HORIZONTAL OVERFLOW) */}
+            <div className="zc-mobile-list">
+              {classes.map((schoolClass) => (
+                <div key={schoolClass.id} className="zc-mobile-item">
+                  <div>
+                    <p className="zc-class-title">{schoolClass.name}</p>
+                    <div className="zc-class-meta">
+                      {schoolClass.section && (
+                        <span className="zc-section-pill">
+                          Section {schoolClass.section}
+                        </span>
+                      )}
+                      <span>{schoolClass.academic_year}</span>
+                    </div>
+                  </div>
+
+                  <div className="zc-actions-row">
+                    <button
+                      type="button"
+                      onClick={() => startEditing(schoolClass)}
+                      disabled={!!deletingId}
+                      className="zc-btn-edit"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteClass(schoolClass)}
+                      disabled={deletingId === schoolClass.id}
+                      className="zc-btn-delete"
+                    >
+                      {deletingId === schoolClass.id ? "..." : "Delete"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+    </main>
   );
 }
-
-const fieldStyle: React.CSSProperties = {
-  display: "block",
-  width: "100%",
-  padding: 12,
-  marginTop: 6,
-  border: "1px solid #d5ddd8",
-  borderRadius: 8,
-  background: "white",
-  color: "#172b27",
-};
-
-const cellStyle: React.CSSProperties = {
-  padding: 12,
-  borderBottom: "1px solid #e5eae7",
-  textAlign: "left",
-  whiteSpace: "nowrap",
-};
-
-const editButtonStyle: React.CSSProperties = {
-  padding: "8px 12px",
-  border: "none",
-  borderRadius: 6,
-  background: "#e5efff",
-  color: "#174ea6",
-  cursor: "pointer",
-};
-
-const deleteButtonStyle: React.CSSProperties = {
-  padding: "8px 12px",
-  border: "none",
-  borderRadius: 6,
-  background: "#fee8e7",
-  color: "#b42318",
-  cursor: "pointer",
-};
-
-const secondaryButtonStyle: React.CSSProperties = {
-  padding: 12,
-  border: "1px solid #d5ddd8",
-  borderRadius: 8,
-  background: "white",
-  color: "#172b27",
-  cursor: "pointer",
-};
