@@ -730,6 +730,7 @@ export default function MessagesPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [institutionId, setInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [recipients, setRecipients] = useState<Recipient[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
 
@@ -835,11 +836,20 @@ export default function MessagesPage() {
 
         if (list.length > 0) {
           setInstitutionId(list[0].id);
+          setInstitutionName(list[0].name);
         } else {
           setError("No institutions are available yet.");
         }
       } else if (currentProfile.institution_id) {
         setInstitutionId(currentProfile.institution_id);
+        const { data: inst } = await supabase
+          .from("institutions")
+          .select("name")
+          .eq("id", currentProfile.institution_id)
+          .maybeSingle();
+        if (active && inst?.name) {
+          setInstitutionName(inst.name);
+        }
       } else {
         setError("Your account is not assigned to an institution.");
       }
@@ -907,11 +917,13 @@ export default function MessagesPage() {
     return map;
   }, [recipients]);
 
-  const getPersonName = (id: string) => {
-    if (id === userId) return profile?.full_name || "You";
-
-    return recipientMap.get(id)?.full_name || "Unknown user";
-  };
+  const getPersonName = useCallback(
+    (id: string) => {
+      if (id === userId) return profile?.full_name || "You";
+      return recipientMap.get(id)?.full_name || "Unknown user";
+    },
+    [userId, profile?.full_name, recipientMap]
+  );
 
   const inboxMessages = useMemo(
     () => messages.filter((item) => item.receiver_id === userId),
@@ -927,7 +939,6 @@ export default function MessagesPage() {
 
   const visibleMessages = useMemo(() => {
     const source = tab === "inbox" ? inboxMessages : sentMessages;
-
     const term = search.trim().toLowerCase();
 
     if (!term) return source;
@@ -941,7 +952,7 @@ export default function MessagesPage() {
         item.message.toLowerCase().includes(term)
       );
     });
-  }, [tab, inboxMessages, sentMessages, search, recipientMap, userId]);
+  }, [tab, inboxMessages, sentMessages, search, getPersonName]);
 
   const conversationMessages = useMemo(() => {
     if (!selectedUser) return [];
@@ -965,7 +976,7 @@ export default function MessagesPage() {
     setSuccess("");
     setReplyText("");
 
-    if (!supabase || !userId) return;
+    if (!supabase || !userId || !institutionId) return;
 
     const unreadIds = messages
       .filter(
@@ -981,7 +992,9 @@ export default function MessagesPage() {
     const { error: updateError } = await supabase
       .from("messages")
       .update({ is_read: true })
-      .in("id", unreadIds);
+      .in("id", unreadIds)
+      .eq("institution_id", institutionId)
+      .eq("receiver_id", userId);
 
     if (updateError) {
       setError("Could not update read status: " + updateError.message);
@@ -1010,6 +1023,11 @@ export default function MessagesPage() {
       return;
     }
 
+    if (!recipientMap.has(recipientId)) {
+      setError("Selected recipient does not belong to this institution.");
+      return;
+    }
+
     setSending(true);
     setError("");
     setSuccess("");
@@ -1028,13 +1046,14 @@ export default function MessagesPage() {
       return;
     }
 
+    const sentToId = recipientId;
     setSuccess("Message sent successfully.");
     setRecipientId("");
     setSubject("");
     setMessageText("");
     setShowCompose(false);
     setTab("sent");
-    setSelectedUser(recipientId);
+    setSelectedUser(sentToId);
 
     await loadMessages();
     setSending(false);
@@ -1046,6 +1065,11 @@ export default function MessagesPage() {
     if (!supabase || !userId || !institutionId || !selectedUser) return;
 
     if (!replyText.trim()) return;
+
+    if (!recipientMap.has(selectedUser)) {
+      setError("Recipient does not belong to this institution.");
+      return;
+    }
 
     setSending(true);
     setError("");
@@ -1085,7 +1109,7 @@ export default function MessagesPage() {
           <div>
             <div className="zm-badge">
               <span className="zm-badge-dot" />
-              ZAMORA Management
+              {institutionName} Management
             </div>
             <h1 className="zm-title">Messages</h1>
             <p className="zm-subtitle">Loading your institution mailbox...</p>
@@ -1104,7 +1128,7 @@ export default function MessagesPage() {
         <div>
           <div className="zm-badge">
             <span className="zm-badge-dot" />
-            ZAMORA Management
+            {institutionName} Management
           </div>
           <h1 className="zm-title">Messages</h1>
           <p className="zm-subtitle">
@@ -1229,7 +1253,14 @@ export default function MessagesPage() {
           <label className="zm-label">Select Institution</label>
           <select
             value={institutionId}
-            onChange={(event) => setInstitutionId(event.target.value)}
+            onChange={(event) => {
+              const nextId = event.target.value;
+              setInstitutionId(nextId);
+              const chosen = institutions.find((i) => i.id === nextId);
+              setInstitutionName(chosen?.name || "ZAMORA");
+              setShowCompose(false);
+              setRecipientId("");
+            }}
             className="zm-control"
           >
             {institutions.map((item) => (
