@@ -34,6 +34,7 @@ type SchoolClass = {
 
 type Student = {
   id: string;
+  profile_id: string | null;
   admission_no: string;
   full_name: string | null;
   father_name: string | null;
@@ -161,9 +162,10 @@ export default function StudentsManagementPage() {
       return;
     }
 
-    const [classRes, studentRes] = await Promise.all([
+    const [classRes, studentRes, profilesRes] = await Promise.all([
       supabase.from("classes").select("id, name, section, institution_id").order("name"),
       supabase.from("students").select("*").order("full_name", { ascending: true }),
+      supabase.from("profiles").select("id, username, email").eq("role", "student"),
     ]);
 
     if (classRes.error || studentRes.error) {
@@ -184,6 +186,17 @@ export default function StudentsManagementPage() {
           return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
         });
 
+      const profileMap = new Map<string, { username?: string | null; email?: string | null }>();
+      if (!profilesRes.error && Array.isArray(profilesRes.data)) {
+        for (const p of profilesRes.data as Array<{
+          id: string;
+          username?: string | null;
+          email?: string | null;
+        }>) {
+          profileMap.set(p.id, p);
+        }
+      }
+
       const rawStudents = (studentRes.data || []) as Record<string, unknown>[];
 
       const detectedCols = new Set<string>();
@@ -192,68 +205,82 @@ export default function StudentsManagementPage() {
       });
       setAvailableCols(detectedCols);
 
-      const normalizedStudents: Student[] = rawStudents.map((row) => ({
-        id: String(row.id ?? ""),
-        admission_no: String(row.admission_no ?? ""),
-        full_name: row.full_name != null ? String(row.full_name) : null,
-        father_name:
-          row.father_name != null
-            ? String(row.father_name)
-            : row.guardian_name != null
-            ? String(row.guardian_name)
-            : null,
-        guardian_name:
-          row.guardian_name != null
-            ? String(row.guardian_name)
-            : row.father_name != null
-            ? String(row.father_name)
-            : null,
-        date_of_birth:
-          row.date_of_birth != null
-            ? String(row.date_of_birth)
-            : row.dob != null
-            ? String(row.dob)
-            : null,
-        admission_date:
-          row.admission_date != null ? String(row.admission_date) : null,
-        gender: row.gender != null ? String(row.gender) : null,
-        class_id: row.class_id != null ? String(row.class_id) : null,
-        institution_id:
-          row.institution_id != null ? String(row.institution_id) : null,
-        roll_no: row.roll_no != null ? String(row.roll_no) : null,
-        phone: row.phone != null ? String(row.phone) : null,
-        guardian_phone:
-          row.guardian_phone != null
-            ? String(row.guardian_phone)
-            : row.phone != null
-            ? String(row.phone)
-            : null,
-        email: row.email != null ? String(row.email) : null,
-        username:
-          row.username != null
-            ? String(row.username)
-            : row.login_username != null
-            ? String(row.login_username)
-            : null,
-        portal_password:
-          row.portal_password != null
-            ? String(row.portal_password)
-            : row.initial_password != null
-            ? String(row.initial_password)
-            : row.password != null
-            ? String(row.password)
-            : null,
-        cnic_bform:
-          row.cnic_bform != null
-            ? String(row.cnic_bform)
-            : row.b_form != null
-            ? String(row.b_form)
-            : null,
-        blood_group: row.blood_group != null ? String(row.blood_group) : null,
-        address: row.address != null ? String(row.address) : null,
-        status: row.status != null ? String(row.status).toLowerCase() : "active",
-        created_at: row.created_at != null ? String(row.created_at) : null,
-      }));
+      const normalizedStudents: Student[] = rawStudents.map((row) => {
+        const profId = row.profile_id != null ? String(row.profile_id) : null;
+        const linkedProf = profId ? profileMap.get(profId) : undefined;
+        const profUsername =
+          linkedProf?.username ||
+          (linkedProf?.email ? linkedProf.email.split("@")[0] : null);
+
+        return {
+          id: String(row.id ?? ""),
+          profile_id: profId,
+          admission_no: String(row.admission_no ?? ""),
+          full_name: row.full_name != null ? String(row.full_name) : null,
+          father_name:
+            row.father_name != null
+              ? String(row.father_name)
+              : row.guardian_name != null
+              ? String(row.guardian_name)
+              : null,
+          guardian_name:
+            row.guardian_name != null
+              ? String(row.guardian_name)
+              : row.father_name != null
+              ? String(row.father_name)
+              : null,
+          date_of_birth:
+            row.date_of_birth != null
+              ? String(row.date_of_birth)
+              : row.dob != null
+              ? String(row.dob)
+              : null,
+          admission_date:
+            row.admission_date != null ? String(row.admission_date) : null,
+          gender: row.gender != null ? String(row.gender) : null,
+          class_id: row.class_id != null ? String(row.class_id) : null,
+          institution_id:
+            row.institution_id != null ? String(row.institution_id) : null,
+          roll_no: row.roll_no != null ? String(row.roll_no) : null,
+          phone: row.phone != null ? String(row.phone) : null,
+          guardian_phone:
+            row.guardian_phone != null
+              ? String(row.guardian_phone)
+              : row.phone != null
+              ? String(row.phone)
+              : null,
+          email:
+            row.email != null
+              ? String(row.email)
+              : linkedProf?.email != null
+              ? String(linkedProf.email)
+              : null,
+          username:
+            row.username != null && String(row.username).trim()
+              ? String(row.username).trim()
+              : row.login_username != null && String(row.login_username).trim()
+              ? String(row.login_username).trim()
+              : profUsername || null,
+          portal_password:
+            row.portal_password != null && String(row.portal_password).trim()
+              ? String(row.portal_password).trim()
+              : row.initial_password != null && String(row.initial_password).trim()
+              ? String(row.initial_password).trim()
+              : row.password != null && String(row.password).trim()
+              ? String(row.password).trim()
+              : null,
+          cnic_bform:
+            row.cnic_bform != null
+              ? String(row.cnic_bform)
+              : row.b_form != null
+              ? String(row.b_form)
+              : null,
+          blood_group: row.blood_group != null ? String(row.blood_group) : null,
+          address: row.address != null ? String(row.address) : null,
+          status: row.status != null ? String(row.status).toLowerCase() : "active",
+          created_at: row.created_at != null ? String(row.created_at) : null,
+        };
+      });
 
       setClasses(loadedClasses);
       setStudents(normalizedStudents);
@@ -287,7 +314,7 @@ export default function StudentsManagementPage() {
 
   function resolveStudentLoginUsername(st: Student): string {
     if (st.username && st.username.trim()) return st.username.trim();
-    if (st.email && st.email.trim()) return st.email.trim();
+    if (st.email && st.email.trim()) return st.email.trim().split("@")[0];
     const cleanAdm = (st.admission_no || "student")
       .trim()
       .toLowerCase()
@@ -299,7 +326,7 @@ export default function StudentsManagementPage() {
     if (st.portal_password && st.portal_password.trim()) {
       return st.portal_password.trim();
     }
-    return "Set in Edit / Excel";
+    return "Not saved yet (Edit to set)";
   }
 
   function openNewAdmissionForm() {
@@ -338,7 +365,7 @@ export default function StudentsManagementPage() {
     setRollNo(st.roll_no || "");
     setGuardianPhone(st.guardian_phone || st.phone || "");
     setEmail(st.email || "");
-    setUsername(st.username || "");
+    setUsername(resolveStudentLoginUsername(st));
     setPortalPassword(st.portal_password || "");
     setCnicBform(st.cnic_bform || "");
     setBloodGroup(st.blood_group || "");
@@ -467,9 +494,28 @@ export default function StudentsManagementPage() {
           }
         }
 
+        const editedStudentObj = students.find((s) => s.id === editingStudentId);
+        if (
+          editedStudentObj &&
+          !editedStudentObj.profile_id &&
+          /^[a-z0-9._-]{3,30}$/.test(cleanUsername) &&
+          portalPassword.trim().length >= 8
+        ) {
+          await fetch("/api/login-accounts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              record_id: editingStudentId,
+              username: cleanUsername,
+              password: portalPassword.trim(),
+              account_type: "student",
+            }),
+          }).catch(() => null);
+        }
+
         setNotice({
           type: "ok",
-          text: `Updated profile for ${fullName.trim()} (${admissionNo.trim()})!`,
+          text: `Updated profile & login credentials for ${fullName.trim()} (${admissionNo.trim()})!`,
         });
       } else {
         let insertedStudentId: string | null = null;
@@ -500,7 +546,8 @@ export default function StudentsManagementPage() {
               })
               .select("id")
               .single();
-            if (retryErr || !retryRow) throw retryErr || new Error("Unable to create student.");
+            if (retryErr || !retryRow)
+              throw retryErr || new Error("Unable to create student.");
             insertedStudentId = retryRow.id;
           } else {
             throw error;
@@ -509,7 +556,6 @@ export default function StudentsManagementPage() {
           insertedStudentId = insertedRow.id;
         }
 
-        // Create login account via /api/login-accounts
         if (insertedStudentId && cleanUsername && portalPassword.trim().length >= 8) {
           const response = await fetch("/api/login-accounts", {
             method: "POST",
@@ -759,7 +805,7 @@ export default function StudentsManagementPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel sheet for "${clsName}" (${rowsToExport.length} student(s)). Edit any details or login credentials on your laptop, save, and click "Choose File & Upload" to update directly!`,
+      text: `Downloaded Excel sheet for "${clsName}" (${rowsToExport.length} student(s)). Edit any details, Login_Username, or Login_Password on your laptop, save, and click "Choose File & Upload" to update directly!`,
     });
   }
 
@@ -899,8 +945,8 @@ export default function StudentsManagementPage() {
           ["roll_no", rNo || null],
           ["cnic_bform", cnicVal || null],
           ["blood_group", bloodVal || null],
-          ["username", loginUserVal || null],
-          ["portal_password", loginPassVal || null],
+          ["username", loginUserVal || existing?.username || null],
+          ["portal_password", loginPassVal || existing?.portal_password || null],
         ];
 
         for (const [k, v] of extras) {
@@ -937,6 +983,24 @@ export default function StudentsManagementPage() {
               throw error;
             }
           }
+
+          if (
+            !existing.profile_id &&
+            /^[a-z0-9._-]{3,30}$/.test(loginUserVal) &&
+            loginPassVal.length >= 8
+          ) {
+            await fetch("/api/login-accounts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                record_id: existing.id,
+                username: loginUserVal,
+                password: loginPassVal,
+                account_type: "student",
+              }),
+            }).catch(() => null);
+          }
+
           updatedCount++;
         } else {
           let newInsertedId: string | null = null;
@@ -975,7 +1039,6 @@ export default function StudentsManagementPage() {
             newInsertedId = insData?.id || null;
           }
 
-          // Automatically provision login account if valid username + 8-char password were supplied in Excel
           if (
             newInsertedId &&
             /^[a-z0-9._-]{3,30}$/.test(loginUserVal) &&
@@ -1167,7 +1230,7 @@ export default function StudentsManagementPage() {
       { label: "Father Name", x: 46 + Math.round(innerWidth * 0.30) },
       { label: "Class / Section", x: 46 + Math.round(innerWidth * 0.47) },
       { label: "Portal Username", x: 46 + Math.round(innerWidth * 0.62) },
-      { label: "Login Password", x: 46 + Math.round(innerWidth * 0.82) },
+      { label: "Login Password", x: 46 + Math.round(innerWidth * 0.80) },
     ];
 
     ctx.textAlign = "left";
@@ -1209,7 +1272,7 @@ export default function StudentsManagementPage() {
         ctx.fillStyle = st.portal_password ? "#735318" : "#7c6b56";
         ctx.font = st.portal_password
           ? "800 13px monospace"
-          : "italic 12px system-ui, -apple-system, sans-serif";
+          : "italic 11.5px system-ui, -apple-system, sans-serif";
         ctx.fillText(resolveStudentLoginPassword(st), cols[5].x, y + 23);
 
         y += rowHeight;
