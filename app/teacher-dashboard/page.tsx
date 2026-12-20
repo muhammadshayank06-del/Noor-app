@@ -23,6 +23,7 @@ import { supabase } from "../../lib/supabase";
 
 type TeacherData = {
   id: string;
+  institution_id?: string | null;
   full_name: string;
   employee_no: string;
   designation: string | null;
@@ -865,6 +866,7 @@ const ZAMORA_TEACHER_PORTAL_CSS = `
 export default function TeacherDashboard() {
   const router = useRouter();
 
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [teacher, setTeacher] = useState<TeacherData | null>(null);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [loading, setLoading] = useState(true);
@@ -878,7 +880,7 @@ export default function TeacherDashboard() {
         const text = (el.textContent || "").trim().toLowerCase();
         if (text === "back to sidebar" || text === "← back to sidebar") {
           const bar = el.closest("header, nav, div");
-          if (bar && !bar.closest(".ztd-shell") && bar.textContent?.trim().length! < 60) {
+          if (bar && !bar.closest(".ztd-shell") && (bar.textContent?.trim().length ?? 0) < 60) {
             (bar as HTMLElement).style.display = "none";
           } else {
             (el as HTMLElement).style.display = "none";
@@ -919,7 +921,7 @@ export default function TeacherDashboard() {
 
         const { data: profile, error: profileError } = await client
           .from("profiles")
-          .select("role")
+          .select("role, institution_id")
           .eq("id", user.id)
           .maybeSingle();
 
@@ -944,23 +946,49 @@ export default function TeacherDashboard() {
           return;
         }
 
-        const { data: teacherData, error: teacherError } = await client
+        let teacherQuery = client
           .from("teachers")
           .select(
-            "id, full_name, employee_no, designation, qualification, email, phone, status"
+            "id, institution_id, full_name, employee_no, designation, qualification, email, phone, status"
           )
-          .eq("profile_id", user.id)
-          .maybeSingle();
+          .eq("profile_id", user.id);
+
+        if (profile.institution_id) {
+          teacherQuery = teacherQuery.eq("institution_id", profile.institution_id);
+        }
+
+        const { data: teacherData, error: teacherError } =
+          await teacherQuery.maybeSingle();
 
         if (teacherError) throw teacherError;
 
         if (!teacherData) {
           throw new Error(
-            "Your teacher profile could not be found. Please contact your ZAMORA administrator."
+            "Your teacher profile could not be found. Please contact your institution administrator."
           );
         }
 
+        const activeInstitutionId =
+          (teacherData as TeacherData).institution_id ||
+          profile.institution_id ||
+          null;
+
+        if (!activeInstitutionId) {
+          throw new Error(
+            "Your teacher account is not linked to an institution. Please contact your administrator."
+          );
+        }
+
+        const { data: inst } = await client
+          .from("institutions")
+          .select("name")
+          .eq("id", activeInstitutionId)
+          .maybeSingle();
+
         if (active) {
+          if (inst?.name) {
+            setInstitutionName(inst.name);
+          }
           setTeacher(teacherData as TeacherData);
         }
 
@@ -969,6 +997,7 @@ export default function TeacherDashboard() {
           .select(
             "id, class_id, subject, day_of_week, start_time, end_time, room"
           )
+          .eq("institution_id", activeInstitutionId)
           .eq("teacher_id", teacherData.id);
 
         if (lessonError) throw lessonError;
@@ -987,6 +1016,7 @@ export default function TeacherDashboard() {
           const { data: classData, error: classError } = await client
             .from("classes")
             .select("id, name, section")
+            .eq("institution_id", activeInstitutionId)
             .in("id", classIds);
 
           if (classError) throw classError;
@@ -1162,7 +1192,7 @@ export default function TeacherDashboard() {
               <GraduationCap size={24} />
             </div>
             <div>
-              <h1 className="ztd-brand-title">ZAMORA</h1>
+              <h1 className="ztd-brand-title">{institutionName}</h1>
               <span className="ztd-brand-sub">LEARN • GROW • SUCCEED</span>
             </div>
           </div>
@@ -1465,8 +1495,8 @@ export default function TeacherDashboard() {
         </section>
 
         <footer className="ztd-footer">
-          <p>© 2026 ZAMORA · School &amp; College Management</p>
-          <span>Contact your ZAMORA administrator for assistance.</span>
+          <p>© 2026 {institutionName} · School &amp; College Management</p>
+          <span>Contact your {institutionName} administrator for assistance.</span>
         </footer>
       </div>
     </main>
