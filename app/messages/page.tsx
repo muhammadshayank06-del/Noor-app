@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import ManagementLayout from "../components/ManagementLayout";
 import { supabase } from "../../lib/supabase";
 
 type Profile = {
@@ -37,19 +36,98 @@ type Message = {
 type Tab = "inbox" | "sent";
 
 const ZAMORA_MESSAGES_CSS = `
-  .zamora-messages-wrap {
+  .zamora-messages-page {
     width: 100%;
     max-width: 1180px;
     margin: 0 auto;
-    padding-bottom: 48px;
+    padding: 24px 16px 64px;
     color: #30344b;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
 
-  .zamora-messages-wrap *,
-  .zamora-messages-wrap *::before,
-  .zamora-messages-wrap *::after {
+  .zamora-messages-page *,
+  .zamora-messages-page *::before,
+  .zamora-messages-page *::after {
     box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-messages-page {
+      padding: 32px 24px 76px;
+    }
+  }
+
+  /* Hero Banner */
+  .zm-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 22px;
+    margin-bottom: 20px;
+    border: 1px solid #dfc99f;
+    border-radius: 18px;
+    background:
+      radial-gradient(ellipse at 90% 10%, #f1dfbb 0%, transparent 42%),
+      radial-gradient(ellipse at 10% 100%, #e9e7f3 0%, transparent 45%),
+      linear-gradient(120deg, #fffdf7 0%, #f7f0e3 55%, #f4edf0 100%);
+    box-shadow: 0 10px 28px rgba(128, 107, 66, 0.08), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 860px) {
+    .zm-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 34px;
+    }
+  }
+
+  .zm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    margin-bottom: 10px;
+    border: 1px solid #ddc99f;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #92713f;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zm-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #c5a05d;
+  }
+
+  .zm-title {
+    margin: 0;
+    color: #454258;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    line-height: 1.2;
+  }
+
+  @media (min-width: 640px) {
+    .zm-title {
+      font-size: 28px;
+    }
+  }
+
+  .zm-subtitle {
+    margin: 6px 0 0;
+    max-width: 580px;
+    color: #7d798a;
+    font-size: 13px;
+    line-height: 1.55;
   }
 
   /* Notice Banners */
@@ -646,17 +724,6 @@ const ZAMORA_MESSAGES_CSS = `
     font-size: 13.5px;
     line-height: 1.55;
   }
-
-  .zm-loading-box {
-    padding: 36px 24px;
-    border: 1px solid #e8dfd0;
-    border-radius: 18px;
-    background: linear-gradient(145deg, #fffefa, #fbf8f1);
-    text-align: center;
-    color: #6b4f26;
-    font-size: 14px;
-    font-weight: 700;
-  }
 `;
 
 export default function MessagesPage() {
@@ -1012,425 +1079,456 @@ export default function MessagesPage() {
 
   if (loading) {
     return (
-      <ManagementLayout title="Messages" description="ZAMORA Messaging Centre">
-        <div className="zamora-messages-wrap">
-          <style dangerouslySetInnerHTML={{ __html: ZAMORA_MESSAGES_CSS }} />
-          <div className="zm-loading-box">Loading Messages...</div>
-        </div>
-      </ManagementLayout>
+      <main className="zamora-messages-page">
+        <style dangerouslySetInnerHTML={{ __html: ZAMORA_MESSAGES_CSS }} />
+        <section className="zm-hero">
+          <div>
+            <div className="zm-badge">
+              <span className="zm-badge-dot" />
+              ZAMORA Management
+            </div>
+            <h1 className="zm-title">Messages</h1>
+            <p className="zm-subtitle">Loading your institution mailbox...</p>
+          </div>
+        </section>
+      </main>
     );
   }
 
   return (
-    <ManagementLayout
-      title="Messages"
-      description="Communicate with your institution"
-    >
-      <div className="zamora-messages-wrap">
-        <style dangerouslySetInnerHTML={{ __html: ZAMORA_MESSAGES_CSS }} />
+    <main className="zamora-messages-page">
+      <style dangerouslySetInnerHTML={{ __html: ZAMORA_MESSAGES_CSS }} />
 
-        {/* NOTICE BANNERS */}
-        {error && (
-          <div role="alert" className="zm-notice error">
-            <span>{error}</span>
+      {/* HERO BANNER */}
+      <header className="zm-hero">
+        <div>
+          <div className="zm-badge">
+            <span className="zm-badge-dot" />
+            ZAMORA Management
+          </div>
+          <h1 className="zm-title">Messages</h1>
+          <p className="zm-subtitle">
+            Communicate privately with teachers, students, and staff across
+            your institution.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowCompose(true);
+            setSelectedUser("");
+            setError("");
+            setSuccess("");
+          }}
+          disabled={!institutionId || recipients.length === 0}
+          className="zm-btn-gold"
+        >
+          + Compose Message
+        </button>
+      </header>
+
+      {/* NOTICE BANNERS */}
+      {error && (
+        <div role="alert" className="zm-notice error">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError("")}
+            className="zm-notice-close"
+            aria-label="Dismiss error"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {success && (
+        <div role="status" className="zm-notice success">
+          <span>{success}</span>
+          <button
+            type="button"
+            onClick={() => setSuccess("")}
+            className="zm-notice-close"
+            aria-label="Dismiss notice"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* KPI SUMMARY STRIP */}
+      <section className="zm-stats-grid">
+        <div className="zm-stat-card gold">
+          <div>
+            <p className="zm-stat-label">Inbox</p>
+            <p className="zm-stat-value">{inboxMessages.length}</p>
+          </div>
+          <div className="zm-stat-icon gold">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              aria-hidden="true"
+            >
+              <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+              <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="zm-stat-card green">
+          <div>
+            <p className="zm-stat-label">Unread</p>
+            <p className="zm-stat-value">{unreadCount}</p>
+          </div>
+          <div className="zm-stat-icon green">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              aria-hidden="true"
+            >
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+              <polyline points="22,6 12,13 2,6" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="zm-stat-card indigo span-mobile">
+          <div>
+            <p className="zm-stat-label">Sent</p>
+            <p className="zm-stat-value">{sentMessages.length}</p>
+          </div>
+          <div className="zm-stat-icon indigo">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              aria-hidden="true"
+            >
+              <line x1="22" y1="2" x2="11" y2="13" />
+              <polygon points="22 2 15 22 11 13 2 9 22 2" />
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      {/* PLATFORM OWNER INSTITUTION SELECTOR */}
+      {isPlatformOwner && (
+        <section className="zm-inst-panel">
+          <label className="zm-label">Select Institution</label>
+          <select
+            value={institutionId}
+            onChange={(event) => setInstitutionId(event.target.value)}
+            className="zm-control"
+          >
+            {institutions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </section>
+      )}
+
+      {/* SPLIT-PANE MAILBOX WORKSPACE */}
+      <div className="zm-workspace">
+        {/* LEFT: MAILBOX SIDEBAR */}
+        <section className="zm-panel">
+          <div className="zm-mailbox-head">
+            <div>
+              <h2 className="zm-panel-title">Mailbox</h2>
+              <p className="zm-panel-subtitle">
+                {unreadCount} unread message{unreadCount === 1 ? "" : "s"}
+              </p>
+            </div>
+
             <button
               type="button"
-              onClick={() => setError("")}
-              className="zm-notice-close"
-              aria-label="Dismiss error"
+              onClick={() => {
+                setShowCompose(true);
+                setSelectedUser("");
+                setError("");
+                setSuccess("");
+              }}
+              disabled={!institutionId || recipients.length === 0}
+              className="zm-btn-gold"
             >
-              ×
+              + Compose
             </button>
           </div>
-        )}
 
-        {success && (
-          <div role="status" className="zm-notice success">
-            <span>{success}</span>
+          <div className="zm-tabs">
             <button
               type="button"
-              onClick={() => setSuccess("")}
-              className="zm-notice-close"
-              aria-label="Dismiss notice"
+              onClick={() => {
+                setTab("inbox");
+                setSelectedUser("");
+                setShowCompose(false);
+              }}
+              className={`zm-tab-btn ${tab === "inbox" ? "active" : ""}`}
             >
-              ×
+              Inbox {unreadCount > 0 ? `(${unreadCount})` : ""}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTab("sent");
+                setSelectedUser("");
+                setShowCompose(false);
+              }}
+              className={`zm-tab-btn ${tab === "sent" ? "active" : ""}`}
+            >
+              Sent
             </button>
           </div>
-        )}
 
-        {/* KPI SUMMARY STRIP */}
-        <section className="zm-stats-grid">
-          <div className="zm-stat-card gold">
-            <div>
-              <p className="zm-stat-label">Inbox</p>
-              <p className="zm-stat-value">{inboxMessages.length}</p>
-            </div>
-            <div className="zm-stat-icon gold">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                aria-hidden="true"
-              >
-                <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
-                <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
-              </svg>
-            </div>
+          <div className="zm-search-box">
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search messages..."
+              className="zm-control"
+            />
           </div>
 
-          <div className="zm-stat-card green">
-            <div>
-              <p className="zm-stat-label">Unread</p>
-              <p className="zm-stat-value">{unreadCount}</p>
-            </div>
-            <div className="zm-stat-icon green">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                aria-hidden="true"
-              >
-                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-                <polyline points="22,6 12,13 2,6" />
-              </svg>
-            </div>
-          </div>
+          <div className="zm-thread-list">
+            {visibleMessages.length === 0 ? (
+              <div className="zm-list-empty">No messages found.</div>
+            ) : (
+              visibleMessages.map((item) => {
+                const otherId =
+                  tab === "inbox" ? item.sender_id : item.receiver_id;
+                const isSelected = selectedUser === otherId;
 
-          <div className="zm-stat-card indigo span-mobile">
-            <div>
-              <p className="zm-stat-label">Sent</p>
-              <p className="zm-stat-value">{sentMessages.length}</p>
-            </div>
-            <div className="zm-stat-icon indigo">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                aria-hidden="true"
-              >
-                <line x1="22" y1="2" x2="11" y2="13" />
-                <polygon points="22 2 15 22 11 13 2 9 22 2" />
-              </svg>
-            </div>
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openConversation(otherId)}
+                    className={`zm-thread-item ${
+                      isSelected ? "selected" : ""
+                    }`}
+                  >
+                    <div className="zm-thread-top">
+                      <span className="zm-thread-sender">
+                        {getPersonName(otherId)}
+                      </span>
+
+                      {!item.is_read && tab === "inbox" && (
+                        <span className="zm-unread-pill">New</span>
+                      )}
+                    </div>
+
+                    <p className="zm-thread-subject">
+                      {item.subject || "No subject"}
+                    </p>
+
+                    <p className="zm-thread-preview">{item.message}</p>
+
+                    <p className="zm-thread-date">
+                      {formatDate(item.created_at)}
+                    </p>
+                  </button>
+                );
+              })
+            )}
           </div>
         </section>
 
-        {/* PLATFORM OWNER INSTITUTION SELECTOR */}
-        {isPlatformOwner && (
-          <section className="zm-inst-panel">
-            <label className="zm-label">Select Institution</label>
-            <select
-              value={institutionId}
-              onChange={(event) => setInstitutionId(event.target.value)}
-              className="zm-control"
-            >
-              {institutions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </section>
-        )}
+        {/* RIGHT: COMPOSER / CONVERSATION / EMPTY STATE */}
+        <section className="zm-panel zm-detail-panel">
+          {showCompose ? (
+            <div className="zm-compose-body">
+              <h2 className="zm-panel-title">Compose New Message</h2>
+              <p className="zm-panel-subtitle">
+                Send a private message to an institution member.
+              </p>
 
-        {/* SPLIT-PANE MAILBOX WORKSPACE */}
-        <div className="zm-workspace">
-          {/* LEFT: MAILBOX SIDEBAR */}
-          <section className="zm-panel">
-            <div className="zm-mailbox-head">
-              <div>
-                <h2 className="zm-panel-title">Mailbox</h2>
-                <p className="zm-panel-subtitle">
-                  {unreadCount} unread message{unreadCount === 1 ? "" : "s"}
-                </p>
+              <form onSubmit={sendMessage} className="zm-form-stack">
+                <div>
+                  <label className="zm-label">Recipient *</label>
+                  <select
+                    value={recipientId}
+                    onChange={(event) => setRecipientId(event.target.value)}
+                    required
+                    className="zm-control"
+                  >
+                    <option value="">Select a recipient</option>
+                    {recipients.map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.full_name || "Unnamed user"} —{" "}
+                        {person.role || "Member"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="zm-label">Subject</label>
+                  <input
+                    value={subject}
+                    onChange={(event) => setSubject(event.target.value)}
+                    maxLength={200}
+                    placeholder="Message subject"
+                    className="zm-control"
+                  />
+                </div>
+
+                <div>
+                  <label className="zm-label">Message *</label>
+                  <textarea
+                    value={messageText}
+                    onChange={(event) => setMessageText(event.target.value)}
+                    required
+                    maxLength={10000}
+                    rows={7}
+                    placeholder="Write your message..."
+                    className="zm-textarea"
+                  />
+                </div>
+
+                <div className="zm-form-actions">
+                  <button
+                    type="submit"
+                    disabled={sending || !recipientId || !messageText.trim()}
+                    className="zm-btn-gold"
+                  >
+                    {sending ? "Sending..." : "Send Message"}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCompose(false)}
+                    className="zm-btn-pearl"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : selectedUser ? (
+            <>
+              <div className="zm-conv-head">
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUser("")}
+                    className="zm-back-btn"
+                  >
+                    ← Back to mailbox
+                  </button>
+                  <h2 className="zm-panel-title">
+                    {getPersonName(selectedUser)}
+                  </h2>
+                  <p className="zm-panel-subtitle">Direct Conversation</p>
+                </div>
               </div>
+
+              <div className="zm-chat-stream">
+                {conversationMessages.length === 0 ? (
+                  <p className="zm-list-empty">
+                    No conversation messages yet.
+                  </p>
+                ) : (
+                  conversationMessages.map((item) => {
+                    const mine = item.sender_id === userId;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`zm-bubble-row ${
+                          mine ? "mine" : "theirs"
+                        }`}
+                      >
+                        <div
+                          className={`zm-bubble ${mine ? "mine" : "theirs"}`}
+                        >
+                          <p className="zm-bubble-meta">
+                            {mine ? "You" : getPersonName(item.sender_id)} ·{" "}
+                            {formatDate(item.created_at)}
+                          </p>
+
+                          {item.subject && (
+                            <p className="zm-bubble-subject">
+                              {item.subject}
+                            </p>
+                          )}
+
+                          <p className="zm-bubble-text">{item.message}</p>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <form onSubmit={sendReply} className="zm-reply-bar">
+                <textarea
+                  value={replyText}
+                  onChange={(event) => setReplyText(event.target.value)}
+                  rows={2}
+                  maxLength={10000}
+                  placeholder="Write a reply..."
+                  className="zm-textarea"
+                />
+
+                <button
+                  type="submit"
+                  disabled={sending || !replyText.trim()}
+                  className="zm-btn-gold"
+                >
+                  {sending ? "Sending..." : "Reply"}
+                </button>
+              </form>
+            </>
+          ) : (
+            <div className="zm-empty-state">
+              <div className="zm-empty-icon">
+                <svg
+                  width="28"
+                  height="28"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  aria-hidden="true"
+                >
+                  <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                  <polyline points="22,6 12,13 2,6" />
+                </svg>
+              </div>
+
+              <h2 className="zm-empty-title">Your Messages</h2>
+
+              <p className="zm-empty-desc">
+                Select a message from your mailbox or compose a new message to
+                start a conversation.
+              </p>
 
               <button
                 type="button"
-                onClick={() => {
-                  setShowCompose(true);
-                  setSelectedUser("");
-                  setError("");
-                  setSuccess("");
-                }}
+                onClick={() => setShowCompose(true)}
                 disabled={!institutionId || recipients.length === 0}
                 className="zm-btn-gold"
               >
-                + Compose
+                Compose Message
               </button>
             </div>
-
-            <div className="zm-tabs">
-              <button
-                type="button"
-                onClick={() => {
-                  setTab("inbox");
-                  setSelectedUser("");
-                  setShowCompose(false);
-                }}
-                className={`zm-tab-btn ${tab === "inbox" ? "active" : ""}`}
-              >
-                Inbox {unreadCount > 0 ? `(${unreadCount})` : ""}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setTab("sent");
-                  setSelectedUser("");
-                  setShowCompose(false);
-                }}
-                className={`zm-tab-btn ${tab === "sent" ? "active" : ""}`}
-              >
-                Sent
-              </button>
-            </div>
-
-            <div className="zm-search-box">
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search messages..."
-                className="zm-control"
-              />
-            </div>
-
-            <div className="zm-thread-list">
-              {visibleMessages.length === 0 ? (
-                <div className="zm-list-empty">No messages found.</div>
-              ) : (
-                visibleMessages.map((item) => {
-                  const otherId =
-                    tab === "inbox" ? item.sender_id : item.receiver_id;
-                  const isSelected = selectedUser === otherId;
-
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => openConversation(otherId)}
-                      className={`zm-thread-item ${
-                        isSelected ? "selected" : ""
-                      }`}
-                    >
-                      <div className="zm-thread-top">
-                        <span className="zm-thread-sender">
-                          {getPersonName(otherId)}
-                        </span>
-
-                        {!item.is_read && tab === "inbox" && (
-                          <span className="zm-unread-pill">New</span>
-                        )}
-                      </div>
-
-                      <p className="zm-thread-subject">
-                        {item.subject || "No subject"}
-                      </p>
-
-                      <p className="zm-thread-preview">{item.message}</p>
-
-                      <p className="zm-thread-date">
-                        {formatDate(item.created_at)}
-                      </p>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </section>
-
-          {/* RIGHT: COMPOSER / CONVERSATION / EMPTY STATE */}
-          <section className="zm-panel zm-detail-panel">
-            {showCompose ? (
-              <div className="zm-compose-body">
-                <h2 className="zm-panel-title">Compose New Message</h2>
-                <p className="zm-panel-subtitle">
-                  Send a private message to an institution member.
-                </p>
-
-                <form onSubmit={sendMessage} className="zm-form-stack">
-                  <div>
-                    <label className="zm-label">Recipient *</label>
-                    <select
-                      value={recipientId}
-                      onChange={(event) => setRecipientId(event.target.value)}
-                      required
-                      className="zm-control"
-                    >
-                      <option value="">Select a recipient</option>
-                      {recipients.map((person) => (
-                        <option key={person.id} value={person.id}>
-                          {person.full_name || "Unnamed user"} —{" "}
-                          {person.role || "Member"}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="zm-label">Subject</label>
-                    <input
-                      value={subject}
-                      onChange={(event) => setSubject(event.target.value)}
-                      maxLength={200}
-                      placeholder="Message subject"
-                      className="zm-control"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="zm-label">Message *</label>
-                    <textarea
-                      value={messageText}
-                      onChange={(event) => setMessageText(event.target.value)}
-                      required
-                      maxLength={10000}
-                      rows={7}
-                      placeholder="Write your message..."
-                      className="zm-textarea"
-                    />
-                  </div>
-
-                  <div className="zm-form-actions">
-                    <button
-                      type="submit"
-                      disabled={sending || !recipientId || !messageText.trim()}
-                      className="zm-btn-gold"
-                    >
-                      {sending ? "Sending..." : "Send Message"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowCompose(false)}
-                      className="zm-btn-pearl"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              </div>
-            ) : selectedUser ? (
-              <>
-                <div className="zm-conv-head">
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedUser("")}
-                      className="zm-back-btn"
-                    >
-                      ← Back to mailbox
-                    </button>
-                    <h2 className="zm-panel-title">
-                      {getPersonName(selectedUser)}
-                    </h2>
-                    <p className="zm-panel-subtitle">Direct Conversation</p>
-                  </div>
-                </div>
-
-                <div className="zm-chat-stream">
-                  {conversationMessages.length === 0 ? (
-                    <p className="zm-list-empty">
-                      No conversation messages yet.
-                    </p>
-                  ) : (
-                    conversationMessages.map((item) => {
-                      const mine = item.sender_id === userId;
-
-                      return (
-                        <div
-                          key={item.id}
-                          className={`zm-bubble-row ${
-                            mine ? "mine" : "theirs"
-                          }`}
-                        >
-                          <div
-                            className={`zm-bubble ${mine ? "mine" : "theirs"}`}
-                          >
-                            <p className="zm-bubble-meta">
-                              {mine ? "You" : getPersonName(item.sender_id)} ·{" "}
-                              {formatDate(item.created_at)}
-                            </p>
-
-                            {item.subject && (
-                              <p className="zm-bubble-subject">
-                                {item.subject}
-                              </p>
-                            )}
-
-                            <p className="zm-bubble-text">{item.message}</p>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-
-                <form onSubmit={sendReply} className="zm-reply-bar">
-                  <textarea
-                    value={replyText}
-                    onChange={(event) => setReplyText(event.target.value)}
-                    rows={2}
-                    maxLength={10000}
-                    placeholder="Write a reply..."
-                    className="zm-textarea"
-                  />
-
-                  <button
-                    type="submit"
-                    disabled={sending || !replyText.trim()}
-                    className="zm-btn-gold"
-                  >
-                    {sending ? "Sending..." : "Reply"}
-                  </button>
-                </form>
-              </>
-            ) : (
-              <div className="zm-empty-state">
-                <div className="zm-empty-icon">
-                  <svg
-                    width="28"
-                    height="28"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    aria-hidden="true"
-                  >
-                    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-                    <polyline points="22,6 12,13 2,6" />
-                  </svg>
-                </div>
-
-                <h2 className="zm-empty-title">Your Messages</h2>
-
-                <p className="zm-empty-desc">
-                  Select a message from your mailbox or compose a new message
-                  to start a conversation.
-                </p>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCompose(true)}
-                  disabled={!institutionId || recipients.length === 0}
-                  className="zm-btn-gold"
-                >
-                  Compose Message
-                </button>
-              </div>
-            )}
-          </section>
-        </div>
+          )}
+        </section>
       </div>
-    </ManagementLayout>
+    </main>
   );
 }
