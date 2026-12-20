@@ -1260,7 +1260,7 @@ const ZAMORA_DASHBOARD_CSS = `
   .zamora-shell .activity-row {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     padding: 13px 0;
     border-bottom: 1px solid #efe7d8;
   }
@@ -1346,11 +1346,22 @@ const ZAMORA_DASHBOARD_CSS = `
   }
 
   .zamora-shell .activity-row time {
+    flex-shrink: 0;
+    max-width: 82px;
     color: #85899b;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
+    line-height: 1.3;
     text-align: right;
-    white-space: nowrap;
+    white-space: normal;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .activity-row time {
+      max-width: none;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
   }
 
   .zamora-shell .muted {
