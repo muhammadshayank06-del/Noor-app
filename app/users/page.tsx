@@ -1,482 +1,215 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { createClient as createServerSupabase } from "../../../lib/supabase/server";
 
-"use client";
-
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import { supabase } from "../../lib/supabase";
-import ManagementLayout from "../components/ManagementLayout";
-
-type Institution = {
-  id: string;
-  name: string;
+type CreateUserBody = {
+  full_name?: string;
+  username?: string;
+  password?: string;
+  role?: string;
+  institution_id?: string | null;
 };
 
-type UserProfile = {
-  id: string;
-  full_name: string | null;
-  email: string | null;
-  role: string | null;
-  institution_id: string | null;
-};
+const ALLOWED_CALLER_ROLES = new Set(["admin", "platform_owner"]);
+const ALLOWED_TARGET_ROLES = new Set(["admin", "teacher", "student", "parent"]);
 
-const roles = ["admin", "teacher", "student", "parent"];
+function normalizeString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
 
-export default function UsersPage() {
-  const router = useRouter();
+function getServiceRoleClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
 
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [institutions, setInstitutions] = useState<Institution[]>([]);
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [search, setSearch] = useState("");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
 
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("teacher");
-  const [institutionId, setInstitutionId] = useState("");
+export async function POST(request: NextRequest) {
+  let adminClient: ReturnType<typeof getServiceRoleClient> = null;
+  let newUserId: string | null = null;
 
-  const loadData = useCallback(async () => {
-    const client = supabase;
+  try {
+    const supabaseServer = await createServerSupabase();
+    const {
+      data: { user: caller },
+      error: authError,
+    } = await supabaseServer.auth.getUser();
 
-    if (!client) {
-      setError("Supabase is not configured.");
-      setLoading(false);
-      return;
+    if (authError || !caller) {
+      return NextResponse.json({ error: "Please sign in again." }, { status: 401 });
     }
 
-    setLoading(true);
-    setError("");
+    const { data: callerProfile, error: profileError } = await supabaseServer
+      .from("profiles")
+      .select("role, institution_id")
+      .eq("id", caller.id)
+      .maybeSingle();
 
-    try {
-      const { data: authData, error: authError } =
-        await client.auth.getUser();
+    if (profileError || !callerProfile) {
+      return NextResponse.json({ error: "Unable to verify admin profile." }, { status: 403 });
+    }
 
-      if (authError || !authData.user) {
-        router.replace("/login");
-        return;
-      }
+    const callerRole = String(callerProfile.role ?? "").toLowerCase();
+    if (!ALLOWED_CALLER_ROLES.has(callerRole)) {
+      return NextResponse.json({ error: "Admin privileges are required." }, { status: 403 });
+    }
 
-      const { data: profile, error: profileError } = await client
-        .from("profiles")
-        .select("role")
-        .eq("id", authData.user.id)
-        .single();
-
-      if (profileError || profile?.role !== "platform_owner") {
-        setError("Access denied. Only the platform owner can manage users.");
-        setLoading(false);
-        return;
-      }
-
-      const [institutionResult, userResult] = await Promise.all([
-        client
-          .from("institutions")
-          .select("id, name")
-          .order("name", { ascending: true }),
-
-        client
-          .from("profiles")
-          .select("id, full_name, email, role, institution_id")
-          .order("full_name", { ascending: true }),
-      ]);
-
-      if (institutionResult.error) {
-        throw new Error(institutionResult.error.message);
-      }
-
-      if (userResult.error) {
-        throw new Error(userResult.error.message);
-      }
-
-      const institutionData = (institutionResult.data || []) as Institution[];
-      const userData = (userResult.data || []) as UserProfile[];
-
-      setInstitutions(institutionData);
-      setUsers(userData);
-
-      if (!institutionId && institutionData.length > 0) {
-        setInstitutionId(institutionData[0].id);
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unable to load user information."
+    adminClient = getServiceRoleClient();
+    if (!adminClient) {
+      return NextResponse.json(
+        { error: "Server configuration missing SUPABASE_SERVICE_ROLE_KEY." },
+        { status: 500 }
       );
-    } finally {
-      setLoading(false);
     }
-  }, [router, institutionId]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+    const body = (await request.json()) as CreateUserBody;
+    const fullName = normalizeString(body.full_name);
+    const username = normalizeString(body.username)?.toLowerCase() ?? "";
+    const password = body.password ?? "";
+    const targetRole = normalizeString(body.role)?.toLowerCase() ?? "teacher";
 
-  const filteredUsers = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    // Strict multi-tenant scoping: campus admins are locked to their own institution_id
+    const callerInstId = callerProfile.institution_id ? String(callerProfile.institution_id) : null;
+    const requestedInstId = normalizeString(body.institution_id);
+    const institutionId = callerRole === "admin" ? callerInstId : requestedInstId;
 
-    if (!term) return users;
-
-    return users.filter((user) => {
-      const institution = institutions.find(
-        (item) => item.id === user.institution_id
+    if (!institutionId) {
+      return NextResponse.json(
+        {
+          error:
+            callerRole === "admin"
+              ? "Your admin account is not linked to an institution."
+              : "Please select an institution.",
+        },
+        { status: 400 }
       );
+    }
 
-      return (
-        (user.full_name || "").toLowerCase().includes(term) ||
-        (user.email || "").toLowerCase().includes(term) ||
-        (user.role || "").toLowerCase().includes(term) ||
-        (institution?.name || "").toLowerCase().includes(term)
+    if (!fullName || !username || !password) {
+      return NextResponse.json(
+        { error: "Full name, username, and password are required." },
+        { status: 400 }
       );
-    });
-  }, [users, institutions, search]);
-
-  async function createUser(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const client = supabase;
-
-    if (!client) {
-      setError("Supabase is not configured.");
-      return;
     }
 
-    if (!fullName.trim() || !email.trim() || !institutionId) {
-      setError("Please complete all required fields.");
-      return;
+    if (!ALLOWED_TARGET_ROLES.has(targetRole)) {
+      return NextResponse.json({ error: "Invalid user role selected." }, { status: 400 });
     }
 
-    setSaving(true);
-    setError("");
-    setMessage("");
-
-    try {
-      const { data, error: functionError } =
-        await client.functions.invoke("create-institution-user", {
-          body: {
-            full_name: fullName.trim(),
-            email: email.trim().toLowerCase(),
-            role,
-            institution_id: institutionId,
-          },
-        });
-
-      if (functionError) {
-        throw new Error(
-          data?.error || functionError.message || "User creation failed."
-        );
-      }
-
-      if (data?.error || !data?.success) {
-        throw new Error(data?.error || "User creation failed.");
-      }
-
-      setMessage(data.message || "User created successfully.");
-      setFullName("");
-      setEmail("");
-      setRole("teacher");
-
-      await loadData();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unable to create this user."
+    if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+      return NextResponse.json(
+        {
+          error:
+            "Username must be 3–30 characters (letters, numbers, dots, underscores, or hyphens).",
+        },
+        { status: 400 }
       );
-    } finally {
-      setSaving(false);
     }
+
+    if (password.length < 8) {
+      return NextResponse.json(
+        { error: "Password must be at least 8 characters." },
+        { status: 400 }
+      );
+    }
+
+    // Check global username uniqueness
+    const { data: existingUsername, error: userCheckError } = await adminClient
+      .from("user_login_accounts")
+      .select("id")
+      .ilike("username", username)
+      .maybeSingle();
+
+    if (userCheckError) {
+      return NextResponse.json({ error: userCheckError.message }, { status: 500 });
+    }
+    if (existingUsername) {
+      return NextResponse.json({ error: "This username is already taken." }, { status: 409 });
+    }
+
+    const internalEmail = `${username}@zamora-login.example.com`;
+
+    // 1. Create confirmed Auth account
+    const { data: authData, error: authCreateError } =
+      await adminClient.auth.admin.createUser({
+        email: internalEmail,
+        password,
+        email_confirm: true,
+        user_metadata: {
+          full_name: fullName,
+          username,
+          role: targetRole,
+          institution_id: institutionId,
+        },
+      });
+
+    if (authCreateError || !authData.user) {
+      return NextResponse.json(
+        { error: authCreateError?.message ?? "Failed to create login account." },
+        { status: 400 }
+      );
+    }
+
+    newUserId = authData.user.id;
+
+    // 2. Upsert profile scoped to institution
+    const { error: upsertProfileError } = await adminClient.from("profiles").upsert(
+      {
+        id: newUserId,
+        email: internalEmail,
+        full_name: fullName,
+        role: targetRole,
+        institution_id: institutionId,
+      },
+      { onConflict: "id" }
+    );
+
+    if (upsertProfileError) {
+      throw new Error(`Profile creation failed: ${upsertProfileError.message}`);
+    }
+
+    // 3. Insert login username mapping scoped to institution
+    const { error: loginAccountError } = await adminClient
+      .from("user_login_accounts")
+      .insert({
+        user_id: newUserId,
+        username,
+        role: targetRole,
+        institution_id: institutionId,
+      });
+
+    if (loginAccountError) {
+      throw new Error(`Username setup failed: ${loginAccountError.message}`);
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: `Account created for ${fullName} (@${username}). Ready to sign in immediately.`,
+        user: {
+          id: newUserId,
+          full_name: fullName,
+          username,
+          role: targetRole,
+          institution_id: institutionId,
+        },
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unexpected server error.";
+
+    if (adminClient && newUserId) {
+      await adminClient.from("user_login_accounts").delete().eq("user_id", newUserId);
+      await adminClient.from("profiles").delete().eq("id", newUserId);
+      await adminClient.auth.admin.deleteUser(newUserId);
+    }
+
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-
-  const selectedInstitution = institutions.find(
-    (item) => item.id === institutionId
-  );
-
-  const cardStyle = {
-    background: "#ffffff",
-    border: "1px solid #e5e7eb",
-    borderRadius: "14px",
-    padding: "18px",
-    marginBottom: "20px",
-  } as const;
-
-  const fieldStyle = {
-    width: "100%",
-    padding: "11px 12px",
-    border: "1px solid #d1d5db",
-    borderRadius: "8px",
-    background: "#ffffff",
-    color: "#111827",
-    fontSize: "14px",
-    boxSizing: "border-box" as const,
-  };
-
-  const labelStyle = {
-    display: "block",
-    marginBottom: "7px",
-    color: "#374151",
-    fontSize: "13px",
-    fontWeight: 600,
-  } as const;
-
-  return (
-    <ManagementLayout
-      title="User Management"
-      description="Create and manage accounts for ZAMORA institutions."
-    >
-      {loading ? (
-        <div style={cardStyle}>Loading user management...</div>
-      ) : error && institutions.length === 0 && users.length === 0 ? (
-        <div style={{ ...cardStyle, color: "#b91c1c" }}>{error}</div>
-      ) : (
-        <>
-          {error && (
-            <div
-              style={{
-                ...cardStyle,
-                color: "#b91c1c",
-                background: "#fef2f2",
-                borderColor: "#fecaca",
-              }}
-            >
-              {error}
-            </div>
-          )}
-
-          {message && (
-            <div
-              style={{
-                ...cardStyle,
-                color: "#166534",
-                background: "#f0fdf4",
-                borderColor: "#bbf7d0",
-              }}
-            >
-              {message}
-            </div>
-          )}
-
-          <section
-            style={{
-              ...cardStyle,
-              background: "#fffbeb",
-              borderColor: "#fde68a",
-            }}
-          >
-            <strong style={{ color: "#92400e" }}>
-              Email invitation notice
-            </strong>
-            <p
-              style={{
-                margin: "7px 0 0",
-                color: "#78350f",
-                fontSize: "13px",
-                lineHeight: 1.6,
-              }}
-            >
-              User creation sends an invitation email through Supabase.
-              Custom SMTP is not configured yet, so do not create real
-              institution accounts until email delivery is configured.
-            </p>
-          </section>
-
-          <section style={cardStyle}>
-            <h2 style={{ margin: "0 0 16px", fontSize: "19px", color: "#123c35" }}>
-              Create Institution User
-            </h2>
-
-            {institutions.length === 0 ? (
-              <p style={{ color: "#b45309", fontSize: "14px" }}>
-                No institutions found. Add an institution before creating users.
-              </p>
-            ) : (
-              <form onSubmit={createUser}>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                    gap: "14px",
-                  }}
-                >
-                  <div>
-                    <label style={labelStyle}>Full Name *</label>
-                    <input
-                      style={fieldStyle}
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Enter full name"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label style={labelStyle}>Email Address *</label>
-                    <input
-                      style={fieldStyle}
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="user@example.com"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label style={labelStyle}>Institution *</label>
-                    <select
-                      style={fieldStyle}
-                      value={institutionId}
-                      onChange={(e) => setInstitutionId(e.target.value)}
-                      required
-                    >
-                      {institutions.map((institution) => (
-                        <option key={institution.id} value={institution.id}>
-                          {institution.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label style={labelStyle}>User Role *</label>
-                    <select
-                      style={fieldStyle}
-                      value={role}
-                      onChange={(e) => setRole(e.target.value)}
-                    >
-                      {roles.map((item) => (
-                        <option key={item} value={item}>
-                          {item.charAt(0).toUpperCase() + item.slice(1)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={saving || institutions.length === 0}
-                  style={{
-                    marginTop: "18px",
-                    padding: "12px 20px",
-                    border: "none",
-                    borderRadius: "8px",
-                    background: saving ? "#9ca3af" : "#123c35",
-                    color: "#ffffff",
-                    fontWeight: 600,
-                    cursor: saving ? "not-allowed" : "pointer",
-                  }}
-                >
-                  {saving ? "Creating User..." : "Create User"}
-                </button>
-              </form>
-            )}
-          </section>
-
-          <section style={cardStyle}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "12px",
-                marginBottom: "15px",
-              }}
-            >
-              <div>
-                <h2 style={{ margin: 0, fontSize: "19px", color: "#123c35" }}>
-                  Institution Users
-                </h2>
-                <p style={{ margin: "5px 0 0", color: "#6b7280", fontSize: "13px" }}>
-                  {users.length} user account{users.length === 1 ? "" : "s"}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={loadData}
-                style={{
-                  padding: "9px 13px",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "8px",
-                  background: "#ffffff",
-                  color: "#123c35",
-                  cursor: "pointer",
-                }}
-              >
-                Refresh
-              </button>
-            </div>
-
-            <input
-              style={{ ...fieldStyle, marginBottom: "15px" }}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, email, role or institution..."
-            />
-
-            {filteredUsers.length === 0 ? (
-              <p style={{ color: "#6b7280", fontSize: "14px" }}>
-                {users.length === 0
-                  ? "No user profiles found yet."
-                  : "No matching users found."}
-              </p>
-            ) : (
-              <div style={{ overflowX: "auto" }}>
-                <table
-                  style={{
-                    width: "100%",
-                    borderCollapse: "collapse",
-                    minWidth: "620px",
-                    fontSize: "13px",
-                  }}
-                >
-                  <thead>
-                    <tr style={{ background: "#f3f4f6", textAlign: "left" }}>
-                      {["Name", "Email", "Role", "Institution"].map((heading) => (
-                        <th
-                          key={heading}
-                          style={{
-                            padding: "12px 10px",
-                            borderBottom: "1px solid #e5e7eb",
-                            color: "#374151",
-                          }}
-                        >
-                          {heading}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {filteredUsers.map((user) => {
-                      const institution = institutions.find(
-                        (item) => item.id === user.institution_id
-                      );
-
-                      return (
-                        <tr key={user.id}>
-                          <td style={{ padding: "12px 10px", borderBottom: "1px solid #e5e7eb" }}>
-                            {user.full_name || "—"}
-                          </td>
-                          <td style={{ padding: "12px 10px", borderBottom: "1px solid #e5e7eb" }}>
-                            {user.email || "—"}
-                          </td>
-                          <td style={{ padding: "12px 10px", borderBottom: "1px solid #e5e7eb" }}>
-                            {user.role || "—"}
-                          </td>
-                          <td style={{ padding: "12px 10px", borderBottom: "1px solid #e5e7eb" }}>
-                            {institution?.name || "Not assigned"}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
-      )}
-    </ManagementLayout>
-  );
 }
