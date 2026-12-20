@@ -405,7 +405,7 @@ export default function ExaminationsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel Date Sheet (${classLabel}). Edit the dates/subjects on your laptop, save it, and click "Choose File" to upload & update automatically!`,
+      text: `Downloaded Excel Date Sheet (${classLabel}). Edit the dates/subjects, save it, and click "Choose File" to upload & update automatically!`,
     });
   }
 
@@ -510,7 +510,6 @@ export default function ExaminationsPage() {
         );
       }
 
-      // Sync: update existing matching subjects for this exam + class, insert new ones
       for (const row of parsedRows) {
         const existing = schedules.find(
           (s) =>
@@ -592,9 +591,85 @@ export default function ExaminationsPage() {
   }
 
   return (
-    <div style={pageShell}>
-      {/* Print-only stylesheet so "Print Class Date Sheet" prints ONLY the official ZAMORA Date Sheet */}
+    <div style={pageShell} className="zex-shell">
       <style>{`
+        .zex-shell, .zex-shell * {
+          box-sizing: border-box;
+        }
+        .zex-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px;
+          margin-top: 18px;
+        }
+        @media (min-width: 768px) {
+          .zex-kpi-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 14px;
+          }
+        }
+        .zex-filter-bar {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+          background: #faf6ed;
+          border: 1px solid #eadec6;
+          border-radius: 12px;
+          padding: 14px;
+          margin-bottom: 16px;
+        }
+        @media (min-width: 700px) {
+          .zex-filter-bar {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            padding: 16px;
+          }
+        }
+        .zex-paper-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+          margin-bottom: 20px;
+          padding-bottom: 18px;
+          border-bottom: 1px dashed #e2d5bc;
+        }
+        @media (min-width: 640px) {
+          .zex-paper-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        @media (min-width: 1024px) {
+          .zex-paper-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+          }
+        }
+        .zex-two-col {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 18px;
+        }
+        @media (min-width: 960px) {
+          .zex-two-col {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+            gap: 22px;
+          }
+        }
+        .zex-btn-group {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          width: 100%;
+        }
+        @media (min-width: 640px) {
+          .zex-btn-group {
+            width: auto;
+          }
+        }
+        .zex-table-wrap {
+          width: 100%;
+          max-width: 100%;
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+        }
         @media print {
           body * {
             visibility: hidden !important;
@@ -621,8 +696,8 @@ export default function ExaminationsPage() {
       <div style={containerStyle}>
         {/* Top Luxury Header */}
         <header style={headerCard} className="no-print">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16 }}>
-            <div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
+            <div style={{ minWidth: 0, flex: "1 1 260px" }}>
               <div style={eyebrowBadge}>
                 <Sparkles size={13} /> ZAMORA EXAMINATION & DATE SHEET SUITE
               </div>
@@ -631,7 +706,7 @@ export default function ExaminationsPage() {
                 Create exams, generate separate class-wise date sheets, download or upload via Excel, and print official schedules.
               </p>
             </div>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <div className="zex-btn-group">
               <Link href="/results" style={goldOutlineBtn}>
                 Manage Exam Results
               </Link>
@@ -642,13 +717,13 @@ export default function ExaminationsPage() {
           </div>
 
           {/* KPI Strip */}
-          <div style={kpiGrid}>
+          <div className="zex-kpi-grid">
             <div style={kpiBox}>
               <span style={kpiLabel}>Total Examinations</span>
               <strong style={kpiValue}>{examinations.length}</strong>
             </div>
             <div style={kpiBox}>
-              <span style={kpiLabel}>Scheduled Date Sheet Papers</span>
+              <span style={kpiLabel}>Scheduled Papers</span>
               <strong style={kpiValue}>{schedules.length}</strong>
             </div>
             <div style={kpiBox}>
@@ -673,30 +748,31 @@ export default function ExaminationsPage() {
               color: notice.type === "ok" ? "#1e5b3f" : "#992626",
             }}
           >
-            <CheckCircle2 size={18} />
-            <span>{notice.text}</span>
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{notice.text}</span>
           </div>
         )}
 
         {/* SECTION 1: SEPARATE CLASS DATE SHEET BUILDER, EXCEL SYNC & PRINTABLE SHEET */}
         <section style={cardStyle}>
-          <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 20 }}>
-            <div>
+          <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 18 }}>
+            <div style={{ minWidth: 0, flex: "1 1 260px" }}>
               <h2 style={sectionHeading}>
-                <Calendar size={20} color="#b68d40" /> Separate Class Date Sheet & Excel Sync
+                <Calendar size={20} color="#b68d40" style={{ flexShrink: 0 }} />
+                <span>Separate Class Date Sheet & Excel Sync</span>
               </h2>
               <p style={mutedText}>
                 Choose an examination and a separate class to build, download in Excel, upload updates, or print its official Date Sheet.
               </p>
             </div>
 
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <div className="zex-btn-group">
               <button
                 type="button"
                 onClick={handleDownloadExcelTemplate}
                 style={excelBtn}
               >
-                <Download size={16} /> Download Excel Sheet
+                <Download size={16} /> Download Excel
               </button>
 
               <button
@@ -721,13 +797,13 @@ export default function ExaminationsPage() {
                 onClick={handlePrintDateSheet}
                 style={goldPrimaryBtn}
               >
-                <Printer size={16} /> Print Class Date Sheet
+                <Printer size={16} /> Print Date Sheet
               </button>
             </div>
           </div>
 
           {/* Filter Bar: Select Examination + Separate Class */}
-          <div className="no-print" style={filterBar}>
+          <div className="no-print zex-filter-bar">
             <label style={labelStyle}>
               1. Select Examination (e.g. First Term Exam)
               <select
@@ -762,7 +838,7 @@ export default function ExaminationsPage() {
           </div>
 
           {/* Add Single Subject Row Form */}
-          <form onSubmit={handleSaveSchedule} className="no-print" style={paperFormGrid}>
+          <form onSubmit={handleSaveSchedule} className="no-print zex-paper-grid">
             <label style={labelStyle}>
               Subject Name
               <input
@@ -818,9 +894,9 @@ export default function ExaminationsPage() {
               />
             </label>
             <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
-              <button type="submit" disabled={savingPaper} style={goldPrimaryBtn}>
+              <button type="submit" disabled={savingPaper} style={{ ...goldPrimaryBtn, flex: 1 }}>
                 <Plus size={16} />
-                {savingPaper ? "Saving..." : editingScheduleId ? "Update" : "Add Paper"}
+                {savingPaper ? "Saving..." : editingScheduleId ? "Update Paper" : "Add Paper"}
               </button>
               {editingScheduleId && (
                 <button type="button" onClick={resetPaperForm} style={backBtn}>
@@ -833,13 +909,13 @@ export default function ExaminationsPage() {
           {/* PRINTABLE OFFICIAL ZAMORA CLASS DATE SHEET */}
           <div id="printable-datesheet" style={printableSheetBox}>
             <div style={sheetLetterhead}>
-              <div style={{ fontSize: 11, letterSpacing: 2.5, color: "#9c752b", fontWeight: 700 }}>
+              <div style={{ fontSize: 10.5, letterSpacing: 2, color: "#9c752b", fontWeight: 700 }}>
                 ZAMORA INSTITUTE OF EXCELLENCE • OFFICIAL EXAMINATION SCHEDULE
               </div>
-              <h3 style={{ margin: "6px 0 4px", fontSize: 22, color: "#2b2115" }}>
+              <h3 style={{ margin: "6px 0 4px", fontSize: 20, color: "#2b2115", overflowWrap: "anywhere" }}>
                 {selectedExam ? selectedExam.name.toUpperCase() : "EXAMINATION DATE SHEET"}
               </h3>
-              <div style={{ display: "flex", justifyContent: "center", gap: 20, flexWrap: "wrap", fontSize: 13, color: "#5c4d3c", marginTop: 6 }}>
+              <div style={{ display: "flex", justifyContent: "center", gap: 14, flexWrap: "wrap", fontSize: 13, color: "#5c4d3c", marginTop: 6 }}>
                 <span>
                   <strong>Class:</strong>{" "}
                   {selectedClassObj
@@ -856,15 +932,15 @@ export default function ExaminationsPage() {
             </div>
 
             {activeClassSchedules.length === 0 ? (
-              <div style={{ padding: 28, textAlign: "center", color: "#7c6b56" }}>
+              <div style={{ padding: "24px 12px", textAlign: "center", color: "#7c6b56" }}>
                 <FileSpreadsheet size={28} color="#b68d40" style={{ marginBottom: 8 }} />
                 <p style={{ margin: 0, fontWeight: 600 }}>No papers scheduled for this class yet.</p>
                 <p style={{ margin: "4px 0 0", fontSize: 13 }}>
-                  Add subjects above or click <strong>Download Excel Sheet</strong>, fill it on your laptop, and upload it with <strong>Choose File</strong>.
+                  Add subjects above or click <strong>Download Excel</strong>, fill it in, and upload it with <strong>Choose File</strong>.
                 </p>
               </div>
             ) : (
-              <div style={{ overflowX: "auto" }}>
+              <div className="zex-table-wrap">
                 <table style={tableStyle}>
                   <thead>
                     <tr style={{ background: "#f7f2e7" }}>
@@ -922,10 +998,10 @@ export default function ExaminationsPage() {
             )}
 
             <div style={sheetFooter}>
-              <div>
+              <div style={{ minWidth: 0, flex: "1 1 220px" }}>
                 <strong>Important Instructions:</strong> Students must arrive 15 minutes before the paper starts with their ZAMORA Admit Card.
               </div>
-              <div style={{ textAlign: "right", minWidth: 180 }}>
+              <div style={{ textAlign: "right", minWidth: 160 }}>
                 <div style={{ borderTop: "1px solid #8a7356", paddingTop: 4, marginTop: 22, fontSize: 12, fontWeight: 600 }}>
                   Controller of Examinations
                 </div>
@@ -935,7 +1011,7 @@ export default function ExaminationsPage() {
         </section>
 
         {/* SECTION 2: CREATE / EDIT EXAMINATIONS & ALL EXAMS LIST */}
-        <div className="no-print" style={twoColGrid}>
+        <div className="no-print zex-two-col">
           <section style={cardStyle}>
             <h2 style={sectionHeading}>
               {editingId ? "Update Examination" : "Create New Examination"}
@@ -1013,7 +1089,7 @@ export default function ExaminationsPage() {
           <section style={cardStyle}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
               <h2 style={{ ...sectionHeading, margin: 0 }}>All Examinations</h2>
-              <div style={{ position: "relative", minWidth: 230, flex: 1, maxWidth: 320 }}>
+              <div style={{ position: "relative", width: "100%", maxWidth: 320 }}>
                 <Search
                   size={15}
                   color="#8c7a64"
@@ -1034,7 +1110,7 @@ export default function ExaminationsPage() {
             ) : filteredExaminations.length === 0 ? (
               <p style={mutedText}>No examinations found.</p>
             ) : (
-              <div style={{ overflowX: "auto" }}>
+              <div className="zex-table-wrap">
                 <table style={tableStyle}>
                   <thead>
                     <tr style={{ background: "#f7f2e7" }}>
@@ -1107,24 +1183,31 @@ export default function ExaminationsPage() {
 // --- ZAMORA PEARL & GOLD LUXURY STYLES ---
 const pageShell: React.CSSProperties = {
   minHeight: "100vh",
+  width: "100%",
+  maxWidth: "100vw",
+  overflowX: "hidden",
   background: "linear-gradient(180deg, #faf8f3 0%, #f3ede0 100%)",
   color: "#2b2115",
-  padding: "28px 18px 60px",
+  padding: "16px 12px 56px",
   fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
 };
 
 const containerStyle: React.CSSProperties = {
+  width: "100%",
   maxWidth: 1220,
+  minWidth: 0,
   margin: "0 auto",
   display: "grid",
-  gap: 22,
+  gap: 18,
 };
 
 const headerCard: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
   background: "#fffdf9",
   border: "1px solid #e6dcc8",
   borderRadius: 18,
-  padding: 24,
+  padding: "20px 16px",
   boxShadow: "0 10px 30px rgba(84, 63, 30, 0.06)",
 };
 
@@ -1132,115 +1215,92 @@ const eyebrowBadge: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: 6,
-  padding: "5px 12px",
+  padding: "5px 11px",
   borderRadius: 999,
   background: "#f7f0df",
   border: "1px solid #e2cfa4",
   color: "#8f6922",
-  fontSize: 11,
+  fontSize: 10.5,
   fontWeight: 700,
-  letterSpacing: 1.1,
+  letterSpacing: 0.9,
   marginBottom: 8,
+  maxWidth: "100%",
 };
 
 const titleStyle: React.CSSProperties = {
   margin: "0 0 6px",
-  fontSize: 28,
+  fontSize: "clamp(22px, 5.5vw, 28px)",
   fontWeight: 800,
   color: "#2b2115",
+  lineHeight: 1.2,
+  overflowWrap: "anywhere",
 };
 
 const subtitleStyle: React.CSSProperties = {
   margin: 0,
   color: "#6d5c46",
-  fontSize: 14.5,
+  fontSize: 14,
   lineHeight: 1.5,
 };
 
-const kpiGrid: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-  gap: 12,
-  marginTop: 20,
-};
-
 const kpiBox: React.CSSProperties = {
+  minWidth: 0,
   background: "#faf6ed",
   border: "1px solid #eadec6",
   borderRadius: 12,
-  padding: "12px 16px",
+  padding: "12px 13px",
   display: "flex",
   flexDirection: "column",
   gap: 4,
 };
 
 const kpiLabel: React.CSSProperties = {
-  fontSize: 12,
+  fontSize: 11.5,
   color: "#7a6850",
   fontWeight: 600,
 };
 
 const kpiValue: React.CSSProperties = {
-  fontSize: 22,
+  fontSize: 20,
   color: "#2b2115",
   fontWeight: 800,
 };
 
 const cardStyle: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
   background: "#fffdf9",
   border: "1px solid #e6dcc8",
   borderRadius: 18,
-  padding: 24,
+  padding: "20px 16px",
   boxShadow: "0 8px 24px rgba(84, 63, 30, 0.05)",
 };
 
 const sectionHeading: React.CSSProperties = {
   margin: "0 0 6px",
-  fontSize: 19,
+  fontSize: 18,
   fontWeight: 700,
   color: "#2b2115",
   display: "flex",
   alignItems: "center",
   gap: 8,
+  lineHeight: 1.25,
 };
 
 const mutedText: React.CSSProperties = {
   margin: 0,
   fontSize: 13.5,
   color: "#6d5c46",
-};
-
-const filterBar: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
-  gap: 14,
-  background: "#faf6ed",
-  border: "1px solid #eadec6",
-  borderRadius: 12,
-  padding: 16,
-  marginBottom: 16,
-};
-
-const paperFormGrid: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
-  gap: 12,
-  marginBottom: 20,
-  paddingBottom: 18,
-  borderBottom: "1px dashed #e2d5bc",
-};
-
-const twoColGrid: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
-  gap: 22,
+  lineHeight: 1.45,
 };
 
 const printableSheetBox: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
   background: "#ffffff",
   border: "1.5px solid #d9c59a",
   borderRadius: 14,
-  padding: 22,
+  padding: "18px 14px",
 };
 
 const sheetLetterhead: React.CSSProperties = {
@@ -1265,6 +1325,7 @@ const sheetFooter: React.CSSProperties = {
 
 const labelStyle: React.CSSProperties = {
   display: "block",
+  minWidth: 0,
   fontSize: 12.5,
   fontWeight: 600,
   color: "#4a3b28",
@@ -1273,6 +1334,7 @@ const labelStyle: React.CSSProperties = {
 const inputStyle: React.CSSProperties = {
   display: "block",
   width: "100%",
+  maxWidth: "100%",
   boxSizing: "border-box",
   padding: "10px 12px",
   marginTop: 5,
@@ -1289,13 +1351,13 @@ const goldPrimaryBtn: React.CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
   gap: 7,
-  padding: "10px 16px",
+  padding: "10px 14px",
   borderRadius: 10,
   border: "1px solid #9f782d",
   background: "linear-gradient(135deg, #c59b43 0%, #9f782d 100%)",
   color: "#ffffff",
   fontWeight: 700,
-  fontSize: 13.5,
+  fontSize: 13,
   cursor: "pointer",
   textDecoration: "none",
   minHeight: 42,
@@ -1306,13 +1368,13 @@ const goldOutlineBtn: React.CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
   gap: 7,
-  padding: "10px 15px",
+  padding: "10px 13px",
   borderRadius: 10,
   border: "1px solid #c59b43",
   background: "#fbf6ea",
   color: "#7d5b1b",
   fontWeight: 700,
-  fontSize: 13.5,
+  fontSize: 13,
   cursor: "pointer",
   textDecoration: "none",
   minHeight: 42,
@@ -1323,13 +1385,13 @@ const excelBtn: React.CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
   gap: 7,
-  padding: "10px 15px",
+  padding: "10px 13px",
   borderRadius: 10,
   border: "1px solid #2b6e49",
   background: "#eef8f2",
   color: "#1f5939",
   fontWeight: 700,
-  fontSize: 13.5,
+  fontSize: 13,
   cursor: "pointer",
   minHeight: 42,
 };
@@ -1339,13 +1401,13 @@ const backBtn: React.CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
   gap: 7,
-  padding: "10px 15px",
+  padding: "10px 13px",
   borderRadius: 10,
   border: "1px solid #dccfb8",
   background: "#faf6ed",
   color: "#4a3b28",
   fontWeight: 600,
-  fontSize: 13.5,
+  fontSize: 13,
   cursor: "pointer",
   textDecoration: "none",
   minHeight: 42,
@@ -1388,31 +1450,32 @@ const noticeBanner: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: 10,
-  padding: "13px 16px",
+  padding: "13px 14px",
   borderRadius: 12,
   border: "1px solid",
-  fontSize: 14,
+  fontSize: 13.5,
   fontWeight: 600,
 };
 
 const tableStyle: React.CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
-  minWidth: 620,
+  minWidth: 560,
 };
 
 const thStyle: React.CSSProperties = {
-  padding: "11px 12px",
+  padding: "10px 10px",
   textAlign: "left",
-  fontSize: 12.5,
+  fontSize: 12,
   fontWeight: 700,
   color: "#5c4d3c",
   borderBottom: "1px solid #e4d7be",
+  whiteSpace: "nowrap",
 };
 
 const tdStyle: React.CSSProperties = {
-  padding: "11px 12px",
-  fontSize: 13.5,
+  padding: "10px 10px",
+  fontSize: 13,
   color: "#2b2115",
   borderBottom: "1px solid #f0e8d8",
 };
@@ -1425,5 +1488,5 @@ const subjectPill: React.CSSProperties = {
   border: "1px solid #e2cfa4",
   color: "#735318",
   fontWeight: 700,
-  fontSize: 12.5,
+  fontSize: 12,
 };
