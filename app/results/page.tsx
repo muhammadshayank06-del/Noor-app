@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Building2,
   Calendar,
   Check,
   CheckCircle2,
@@ -23,6 +24,17 @@ import {
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+type AuthContext = {
+  role: "platform_owner" | "admin";
+  institutionId: string | null;
+};
+
 type SchoolClass = {
   id: string;
   name: string;
@@ -34,6 +46,7 @@ type Examination = {
   name: string;
   class_id: string | null;
   academic_year?: string | null;
+  institution_id?: string | null;
 };
 
 type ExamSchedule = {
@@ -42,6 +55,7 @@ type ExamSchedule = {
   class_id: string | null;
   subject_name: string;
   total_marks: number;
+  institution_id?: string | null;
 };
 
 type Student = {
@@ -49,6 +63,7 @@ type Student = {
   full_name: string | null;
   admission_no: string;
   class_id: string | null;
+  institution_id?: string | null;
 };
 
 type ExamResult = {
@@ -60,6 +75,7 @@ type ExamResult = {
   theory_marks?: number | null;
   total_marks: number;
   obtained_marks: number;
+  institution_id?: string | null;
 };
 
 type SubjectMarksDraft = {
@@ -93,6 +109,11 @@ const ALL_STANDARD_SUBJECTS = [
 export default function ResultsPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [institutionName, setInstitutionName] = useState<string>("ZAMORA");
 
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [examinations, setExaminations] = useState<Examination[]>([]);
@@ -135,23 +156,23 @@ export default function ResultsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState(false);
 
-  async function verifyAdmin() {
+  async function verifyAdmin(): Promise<AuthContext | null> {
     if (!supabase) {
       setNotice({ type: "err", text: "Supabase is not configured." });
       setLoading(false);
-      return false;
+      return null;
     }
 
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, institution_id")
       .eq("id", authData.user.id)
       .maybeSingle();
 
@@ -162,32 +183,51 @@ export default function ResultsPage() {
     ) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
-    return true;
+    const role = profile.role as "platform_owner" | "admin";
+    setUserRole(role);
+
+    return {
+      role,
+      institutionId: profile.institution_id ?? null,
+    };
   }
 
-  async function loadData() {
-    if (!supabase) {
-      setNotice({ type: "err", text: "Supabase is not configured." });
+  async function loadData(targetInstitutionId: string, preserveSelections = false) {
+    if (!supabase || !targetInstitutionId) {
+      setClasses([]);
+      setExaminations([]);
+      setSchedules([]);
+      setStudents([]);
+      setResults([]);
       setLoading(false);
       return;
     }
 
+    setLoading(true);
+
     const [classRes, examRes, scheduleRes, studentRes] = await Promise.all([
-      supabase.from("classes").select("id, name, section").order("name"),
+      supabase
+        .from("classes")
+        .select("id, name, section")
+        .eq("institution_id", targetInstitutionId)
+        .order("name"),
       supabase
         .from("examinations")
-        .select("id, name, class_id, academic_year")
+        .select("id, name, class_id, academic_year, institution_id")
+        .eq("institution_id", targetInstitutionId)
         .order("created_at", { ascending: false }),
       supabase
         .from("exam_schedules")
-        .select("id, examination_id, class_id, subject_name, total_marks")
+        .select("id, examination_id, class_id, subject_name, total_marks, institution_id")
+        .eq("institution_id", targetInstitutionId)
         .order("exam_date", { ascending: true }),
       supabase
         .from("students")
-        .select("id, full_name, admission_no, class_id")
+        .select("id, full_name, admission_no, class_id, institution_id")
+        .eq("institution_id", targetInstitutionId)
         .order("full_name"),
     ]);
 
@@ -198,15 +238,17 @@ export default function ResultsPage() {
     const primaryRes = await supabase
       .from("exam_results")
       .select(
-        "id, examination_id, student_id, subject, mcqs_marks, theory_marks, total_marks, obtained_marks"
+        "id, examination_id, student_id, subject, mcqs_marks, theory_marks, total_marks, obtained_marks, institution_id"
       )
+      .eq("institution_id", targetInstitutionId)
       .order("created_at", { ascending: false });
 
     if (primaryRes.error && primaryRes.error.message.includes("column")) {
       splitSupported = false;
       const fallbackRes = await supabase
         .from("exam_results")
-        .select("id, examination_id, student_id, subject, total_marks, obtained_marks")
+        .select("id, examination_id, student_id, subject, total_marks, obtained_marks, institution_id")
+        .eq("institution_id", targetInstitutionId)
         .order("created_at", { ascending: false });
 
       if (fallbackRes.error) {
@@ -221,6 +263,7 @@ export default function ResultsPage() {
           obtained_marks: Number(r.obtained_marks),
           mcqs_marks: 0,
           theory_marks: Number(r.obtained_marks),
+          institution_id: r.institution_id,
         }));
       }
     } else if (primaryRes.error) {
@@ -242,18 +285,23 @@ export default function ResultsPage() {
           "Could not load examination results.",
       });
     } else {
+      const loadedClasses = classRes.data || [];
       const loadedExams = examRes.data || [];
       const loadedSchedules = scheduleRes.data || [];
-      setClasses(classRes.data || []);
+      const loadedStudents = studentRes.data || [];
+
+      setClasses(loadedClasses);
       setExaminations(loadedExams);
       setSchedules(loadedSchedules);
-      setStudents(studentRes.data || []);
+      setStudents(loadedStudents);
       setResults(loadedResults);
 
-      if (!selectedExamId && loadedExams.length > 0) {
-        const firstExamId = loadedExams[0].id;
+      if (!preserveSelections) {
+        const firstExamId = loadedExams[0]?.id || "";
         setSelectedExamId(firstExamId);
         setFormExamId(firstExamId);
+        setSelectedClassId("");
+        setFormStudentId("");
 
         const scheduledForExam = loadedSchedules
           .filter((s) => s.examination_id === firstExamId)
@@ -262,7 +310,26 @@ export default function ResultsPage() {
 
         if (scheduledForExam.length > 0) {
           setSelectedSubjects(Array.from(new Set(scheduledForExam)));
+        } else {
+          setSelectedSubjects(["Mathematics", "English", "Urdu"]);
         }
+      } else {
+        setSelectedExamId((prev) =>
+          prev === "" || loadedExams.some((e) => e.id === prev)
+            ? prev
+            : loadedExams[0]?.id || ""
+        );
+        setFormExamId((prev) =>
+          prev === "" || loadedExams.some((e) => e.id === prev)
+            ? prev
+            : loadedExams[0]?.id || ""
+        );
+        setSelectedClassId((prev) =>
+          prev === "" || loadedClasses.some((c) => c.id === prev) ? prev : ""
+        );
+        setFormStudentId((prev) =>
+          prev === "" || loadedStudents.some((s) => s.id === prev) ? prev : ""
+        );
       }
     }
 
@@ -272,11 +339,63 @@ export default function ResultsPage() {
   useEffect(() => {
     let active = true;
     async function initialize() {
-      const isAdmin = await verifyAdmin();
+      const auth = await verifyAdmin();
+      if (!active || !auth || !supabase) return;
+
+      setAuthorized(true);
+
+      if (auth.role === "admin") {
+        if (!auth.institutionId) {
+          setNotice({
+            type: "err",
+            text: "Your administrator account has no institution assigned.",
+          });
+          setLoading(false);
+          return;
+        }
+
+        const { data: inst } = await supabase
+          .from("institutions")
+          .select("name")
+          .eq("id", auth.institutionId)
+          .maybeSingle();
+
+        if (!active) return;
+
+        setSelectedInstitutionId(auth.institutionId);
+        setInstitutionName(inst?.name || "ZAMORA");
+        await loadData(auth.institutionId, false);
+        return;
+      }
+
+      // Platform Owner: load institutions for campus switcher
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
       if (!active) return;
-      if (isAdmin) {
-        setAuthorized(true);
-        await loadData();
+
+      if (instError) {
+        setNotice({ type: "err", text: instError.message });
+        setLoading(false);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInst = available[0];
+      if (defaultInst) {
+        setSelectedInstitutionId(defaultInst.id);
+        setInstitutionName(defaultInst.name);
+        await loadData(defaultInst.id, false);
+      } else {
+        setNotice({
+          type: "err",
+          text: "No institutions registered yet. Create an institution in the Platform Owner Console first.",
+        });
+        setLoading(false);
       }
     }
     void initialize();
@@ -286,19 +405,35 @@ export default function ResultsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
-  // Helper to ensure an Examination ID exists even if user hasn't created one yet
-  async function ensureActiveExamId(preferredId: string): Promise<string | null> {
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    const chosen = institutions.find((i) => i.id === newInstitutionId);
+    setInstitutionName(chosen?.name || "ZAMORA");
+    cancelSingleEdit();
+    setCustomSubjectsList([]);
+    setSubjectDrafts({});
+    setSearchTerm("");
+    setNotice(null);
+    await loadData(newInstitutionId, false);
+  }
+
+  // Helper to ensure an Examination ID exists within the active institution
+  async function ensureActiveExamId(
+    preferredId: string,
+    activeInstitutionId: string
+  ): Promise<string | null> {
     if (preferredId) return preferredId;
     if (examinations.length > 0) return examinations[0].id;
-    if (!supabase) return null;
+    if (!supabase || !activeInstitutionId) return null;
 
     const { data, error } = await supabase
       .from("examinations")
       .insert({
         name: "Annual Examination",
         academic_year: "2026-2027",
+        institution_id: activeInstitutionId,
       })
-      .select("id, name, class_id, academic_year")
+      .select("id, name, class_id, academic_year, institution_id")
       .single();
 
     if (error || !data) {
@@ -505,8 +640,16 @@ export default function ResultsPage() {
       return;
     }
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({ type: "err", text: "Please select an institution first." });
+      return;
+    }
 
     if (editingResultId) {
       const total = Number(editTotal);
@@ -548,6 +691,7 @@ export default function ResultsPage() {
             theory_marks: theory,
             total_marks: total,
             obtained_marks: obtained,
+            institution_id: activeInstitutionId,
           }
         : {
             examination_id: formExamId,
@@ -555,19 +699,21 @@ export default function ResultsPage() {
             subject: editSubject.trim(),
             total_marks: total,
             obtained_marks: obtained,
+            institution_id: activeInstitutionId,
           };
 
       const { error } = await supabase
         .from("exam_results")
         .update(updateData)
-        .eq("id", editingResultId);
+        .eq("id", editingResultId)
+        .eq("institution_id", activeInstitutionId);
 
       if (error) {
         setNotice({ type: "err", text: error.message });
       } else {
         setNotice({ type: "ok", text: "Student result updated successfully." });
         cancelSingleEdit();
-        await loadData();
+        await loadData(activeInstitutionId, true);
       }
       setSaving(false);
       return;
@@ -648,7 +794,10 @@ export default function ResultsPage() {
     setNotice(null);
 
     try {
-      const resolvedExamId = await ensureActiveExamId(formExamId || selectedExamId);
+      const resolvedExamId = await ensureActiveExamId(
+        formExamId || selectedExamId,
+        activeInstitutionId
+      );
       if (!resolvedExamId) throw new Error("Unable to resolve an Examination.");
 
       for (const item of entriesToSave) {
@@ -675,13 +824,15 @@ export default function ResultsPage() {
           const { error } = await supabase
             .from("exam_results")
             .update(payloadFields)
-            .eq("id", existing.id);
+            .eq("id", existing.id)
+            .eq("institution_id", activeInstitutionId);
           if (error) throw error;
         } else {
           const { error } = await supabase.from("exam_results").insert({
             examination_id: resolvedExamId,
             student_id: formStudentId,
             subject: item.subject,
+            institution_id: activeInstitutionId,
             ...payloadFields,
           });
           if (error) throw error;
@@ -692,7 +843,7 @@ export default function ResultsPage() {
         type: "ok",
         text: `Saved ${entriesToSave.length} subject result(s) at once for ${studentName(formStudentId)}!`,
       });
-      await loadData();
+      await loadData(activeInstitutionId, true);
     } catch (err: unknown) {
       setNotice({
         type: "err",
@@ -710,29 +861,40 @@ export default function ResultsPage() {
     );
     if (!confirmed) return;
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) return;
 
     setDeletingId(row.id);
     setNotice(null);
 
-    const { error } = await supabase.from("exam_results").delete().eq("id", row.id);
+    const { error } = await supabase
+      .from("exam_results")
+      .delete()
+      .eq("id", row.id)
+      .eq("institution_id", activeInstitutionId);
+
     if (error) {
       setNotice({ type: "err", text: error.message });
     } else {
       setNotice({ type: "ok", text: "Exam result deleted." });
       if (editingResultId === row.id) cancelSingleEdit();
-      await loadData();
+      await loadData(activeInstitutionId, true);
     }
     setDeletingId(null);
   }
 
-  // --- OFFLINE EXCEL / CSV TEMPLATE DOWNLOAD (WORKS EVEN WITH ALL EXAMINATIONS SELECTED) ---
+  // --- OFFLINE EXCEL / CSV TEMPLATE DOWNLOAD ---
   function handleDownloadExcelSheet() {
     const activeExam = selectedExam || examinations[0] || null;
+    const cleanInstPrefix = institutionName.replace(/[^a-zA-Z0-9_-]+/g, "_");
     const examFilePrefix = activeExam
       ? activeExam.name.replace(/\s+/g, "_")
-      : "ZAMORA_Examination";
+      : `${cleanInstPrefix}_Examination`;
 
     const classLabel = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
@@ -855,8 +1017,17 @@ export default function ResultsPage() {
     const file = e.target.files?.[0];
     if (!file || !supabase) return;
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) {
+    const auth = await verifyAdmin();
+    if (!auth) {
+      e.target.value = "";
+      return;
+    }
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({ type: "err", text: "Please select an institution first." });
       e.target.value = "";
       return;
     }
@@ -865,7 +1036,10 @@ export default function ResultsPage() {
     setNotice(null);
 
     try {
-      const targetExamId = await ensureActiveExamId(selectedExamId || formExamId);
+      const targetExamId = await ensureActiveExamId(
+        selectedExamId || formExamId,
+        activeInstitutionId
+      );
       if (!targetExamId) {
         throw new Error("Could not find or create an Examination record.");
       }
@@ -984,13 +1158,15 @@ export default function ResultsPage() {
           const { error } = await supabase
             .from("exam_results")
             .update(updateFields)
-            .eq("id", existing.id);
+            .eq("id", existing.id)
+            .eq("institution_id", activeInstitutionId);
           if (error) throw error;
         } else {
           const { error } = await supabase.from("exam_results").insert({
             examination_id: targetExamId,
             student_id: matchedStudent.id,
             subject: subj,
+            institution_id: activeInstitutionId,
             ...updateFields,
           });
           if (error) throw error;
@@ -1023,7 +1199,7 @@ export default function ResultsPage() {
         }`,
       });
 
-      await loadData();
+      await loadData(activeInstitutionId, true);
     } catch (err: unknown) {
       setNotice({
         type: "err",
@@ -1078,7 +1254,7 @@ export default function ResultsPage() {
     ctx.fillStyle = "#9c752b";
     ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      "ZAMORA INSTITUTE OF EXCELLENCE  •  OFFICIAL EXAMINATION RESULT SHEET",
+      `${institutionName.toUpperCase()}  •  OFFICIAL EXAMINATION RESULT SHEET`,
       width / 2,
       34
     );
@@ -1185,7 +1361,7 @@ export default function ResultsPage() {
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      "Official ZAMORA Academic Record • Verified by Examination Control Office",
+      `Official ${institutionName} Academic Record • Verified by Examination Control Office`,
       32,
       footerY + 24
     );
@@ -1273,8 +1449,9 @@ export default function ResultsPage() {
   }
 
   function handlePrintLandscapeResults() {
+    const cleanInstPrefix = institutionName.replace(/[^a-zA-Z0-9_-]+/g, "_");
     const originalTitle = document.title;
-    document.title = "ZAMORA_Examination_Results_Landscape";
+    document.title = `${cleanInstPrefix}_Examination_Results_Landscape`;
     setTimeout(() => {
       window.print();
       setTimeout(() => {
@@ -1495,7 +1672,7 @@ export default function ResultsPage() {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
               <div style={eyebrowBadge}>
-                <Sparkles size={13} /> ZAMORA EXAMINATION RESULT CENTER
+                <Sparkles size={13} /> {institutionName.toUpperCase()} EXAMINATION RESULT CENTER
               </div>
               <h1 style={titleStyle}>Student Examination Results</h1>
               <p style={subtitleStyle}>
@@ -1511,6 +1688,50 @@ export default function ResultsPage() {
               </Link>
             </div>
           </div>
+
+          {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
+          {userRole === "platform_owner" && institutions.length > 0 && (
+            <div
+              style={{
+                marginTop: 16,
+                padding: "12px 14px",
+                borderRadius: 12,
+                border: "1px solid #e2cfa4",
+                background: "#fbf6ea",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#7d5b1b",
+                  letterSpacing: 0.6,
+                }}
+              >
+                <Building2 size={15} /> VIEWING INSTITUTION CAMPUS
+              </span>
+              <select
+                value={selectedInstitutionId}
+                onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+                style={{ ...inputStyle, marginTop: 0, width: "auto", minWidth: 240, fontWeight: 700 }}
+              >
+                {institutions.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
+                    {inst.code ? ` (${inst.code})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* KPI Strip */}
           <div className="zres-kpi-grid">
@@ -1913,7 +2134,7 @@ export default function ResultsPage() {
             )}
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
-              <button type="submit" disabled={saving} style={goldPrimaryBtn}>
+              <button type="submit" disabled={saving || !selectedInstitutionId} style={goldPrimaryBtn}>
                 <Plus size={16} />
                 {saving
                   ? "Saving..."
@@ -2062,7 +2283,7 @@ export default function ResultsPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleDeleteResult(row)}
+                                onClick={() => void handleDeleteResult(row)}
                                 disabled={deletingId === row.id}
                                 style={iconDeleteBtn}
                                 title="Delete result"
@@ -2149,7 +2370,7 @@ export default function ResultsPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteResult(row)}
+                            onClick={() => void handleDeleteResult(row)}
                             disabled={deletingId === row.id}
                             style={iconDeleteBtn}
                             title="Delete result"
