@@ -29,6 +29,7 @@ import {
   Grid2X2,
   Home as HomeIcon,
   FileCheck2,
+  Building2,
 } from "lucide-react";
 
 type NavItem = {
@@ -55,6 +56,12 @@ type RecentActivity = {
 
 const nav: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard },
+  {
+    label: "Institutions & Codes",
+    icon: Building2,
+    href: "/owner",
+    ownerOnly: true,
+  },
   { label: "Students", icon: GraduationCap, href: "/students" },
   {
     label: "Student Applications",
@@ -248,12 +255,18 @@ const ZAMORA_DASHBOARD_CSS = `
     font-size: 12.5px;
     font-weight: 800;
     color: #3d3a4f;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .zamora-shell .school-copy small {
     display: block;
     font-size: 11px;
     color: #85899b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .zamora-shell .nav-caption {
@@ -788,16 +801,10 @@ const ZAMORA_DASHBOARD_CSS = `
   }
 
   .zamora-shell .welcome-buttons {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: 10px;
-  }
-
-  @media (min-width: 640px) {
-    .zamora-shell .welcome-buttons {
-      display: flex;
-      align-items: center;
-    }
+    align-items: center;
   }
 
   .zamora-shell .outline-btn {
@@ -1560,6 +1567,9 @@ export default function Home() {
   const [searchTerm, setSearchTerm] = useState("");
   const [userRole, setUserRole] = useState<string | null>(null);
   const [userName, setUserName] = useState("ZAMORA Admin");
+  const [institutionName, setInstitutionName] = useState("ZAMORA Workspace");
+  const [institutionSubtitle, setInstitutionSubtitle] = useState("Multi-Institution SaaS");
+  const [totalInstitutions, setTotalInstitutions] = useState<number>(0);
 
   const [totalStudents, setTotalStudents] = useState<number | null>(null);
   const [totalTeachers, setTotalTeachers] = useState<number | null>(null);
@@ -1642,7 +1652,7 @@ export default function Home() {
 
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
-        .select("role, full_name")
+        .select("role, full_name, institution_id")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -1670,8 +1680,46 @@ export default function Home() {
 
       if (!activeRequest) return;
 
+      const isOwner = profile.role === "platform_owner";
+      const scopedInstitutionId = isOwner ? null : profile.institution_id || null;
+
+      if (!isOwner && !scopedInstitutionId) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      if (scopedInstitutionId) {
+        const { data: instRow } = await supabase
+          .from("institutions")
+          .select("name, code, status")
+          .eq("id", scopedInstitutionId)
+          .maybeSingle();
+
+        if (instRow?.status === "suspended") {
+          await supabase.auth.signOut();
+          router.replace("/login");
+          return;
+        }
+
+        if (instRow) {
+          setInstitutionName(instRow.name || "ZAMORA Institution");
+          setInstitutionSubtitle(instRow.code || "School Management");
+        }
+      } else if (isOwner) {
+        setInstitutionName("ZAMORA Global Owner");
+        setInstitutionSubtitle("All Institutions");
+        const { count: instCount } = await supabase
+          .from("institutions")
+          .select("*", { count: "exact", head: true });
+        setTotalInstitutions(instCount ?? 0);
+      }
+
       setUserRole(profile.role);
-      setUserName(profile.full_name || "ZAMORA Admin");
+      setUserName(
+        profile.full_name ||
+          (isOwner ? "ZAMORA Platform Owner" : "Institution Admin")
+      );
 
       const today = new Date();
       const todayKey = getDateKey(today);
@@ -1687,6 +1735,66 @@ export default function Home() {
         1
       );
 
+      let studentsQuery = supabase
+        .from("students")
+        .select("*", { count: "exact", head: true });
+      let teachersQuery = supabase
+        .from("teachers")
+        .select("*", { count: "exact", head: true });
+      let attendanceQuery = supabase
+        .from("attendance")
+        .select("attendance_date, status, institution_id")
+        .gte("attendance_date", startDate)
+        .lte("attendance_date", endDate);
+      let feesQuery = supabase
+        .from("fee_records")
+        .select("amount, institution_id")
+        .eq("status", "paid")
+        .gte("paid_at", monthStart.toISOString())
+        .lt("paid_at", nextMonthStart.toISOString());
+      let pendingAppsQuery = supabase
+        .from("student_applications")
+        .select("*", { count: "exact", head: true })
+        .eq("status", "Pending");
+      let recentStudentsQuery = supabase
+        .from("students")
+        .select("full_name, created_at")
+        .order("created_at", { ascending: false })
+        .limit(5);
+      let recentTeachersQuery = supabase
+        .from("teachers")
+        .select("full_name, created_at")
+        .order("created_at", { ascending: false })
+        .limit(5);
+      let recentAttendanceQuery = supabase
+        .from("attendance")
+        .select("attendance_date, status, created_at")
+        .order("created_at", { ascending: false })
+        .limit(5);
+      let recentFeesQuery = supabase
+        .from("fee_records")
+        .select("amount, status, created_at")
+        .order("created_at", { ascending: false })
+        .limit(5);
+      let recentAppsQuery = supabase
+        .from("student_applications")
+        .select("student_name, application_type, created_at")
+        .order("created_at", { ascending: false })
+        .limit(4);
+
+      if (scopedInstitutionId) {
+        studentsQuery = studentsQuery.eq("institution_id", scopedInstitutionId);
+        teachersQuery = teachersQuery.eq("institution_id", scopedInstitutionId);
+        attendanceQuery = attendanceQuery.eq("institution_id", scopedInstitutionId);
+        feesQuery = feesQuery.eq("institution_id", scopedInstitutionId);
+        pendingAppsQuery = pendingAppsQuery.eq("institution_id", scopedInstitutionId);
+        recentStudentsQuery = recentStudentsQuery.eq("institution_id", scopedInstitutionId);
+        recentTeachersQuery = recentTeachersQuery.eq("institution_id", scopedInstitutionId);
+        recentAttendanceQuery = recentAttendanceQuery.eq("institution_id", scopedInstitutionId);
+        recentFeesQuery = recentFeesQuery.eq("institution_id", scopedInstitutionId);
+        recentAppsQuery = recentAppsQuery.eq("institution_id", scopedInstitutionId);
+      }
+
       const [
         studentsResult,
         teachersResult,
@@ -1700,63 +1808,21 @@ export default function Home() {
         recentFees,
         recentApplications,
       ] = await Promise.all([
-        supabase.from("students").select("*", { count: "exact", head: true }),
-
-        supabase.from("teachers").select("*", { count: "exact", head: true }),
-
-        supabase
-          .from("attendance")
-          .select("attendance_date, status")
-          .gte("attendance_date", startDate)
-          .lte("attendance_date", endDate),
-
-        supabase
-          .from("fee_records")
-          .select("amount")
-          .eq("status", "paid")
-          .gte("paid_at", monthStart.toISOString())
-          .lt("paid_at", nextMonthStart.toISOString()),
-
+        studentsQuery,
+        teachersQuery,
+        attendanceQuery,
+        feesQuery,
         supabase
           .from("messages")
           .select("*", { count: "exact", head: true })
           .eq("receiver_id", user.id)
           .eq("is_read", false),
-
-        supabase
-          .from("student_applications")
-          .select("*", { count: "exact", head: true })
-          .eq("status", "Pending"),
-
-        supabase
-          .from("students")
-          .select("full_name, created_at")
-          .order("created_at", { ascending: false })
-          .limit(5),
-
-        supabase
-          .from("teachers")
-          .select("full_name, created_at")
-          .order("created_at", { ascending: false })
-          .limit(5),
-
-        supabase
-          .from("attendance")
-          .select("attendance_date, status, created_at")
-          .order("created_at", { ascending: false })
-          .limit(5),
-
-        supabase
-          .from("fee_records")
-          .select("amount, status, created_at")
-          .order("created_at", { ascending: false })
-          .limit(5),
-
-        supabase
-          .from("student_applications")
-          .select("student_name, application_type, created_at")
-          .order("created_at", { ascending: false })
-          .limit(4),
+        pendingAppsQuery,
+        recentStudentsQuery,
+        recentTeachersQuery,
+        recentAttendanceQuery,
+        recentFeesQuery,
+        recentAppsQuery,
       ]);
 
       if (!activeRequest) return;
@@ -1954,6 +2020,7 @@ export default function Home() {
   function handleExportReport() {
     const rows = [
       ["Metric", "Value"],
+      ["Institution", institutionName],
       ["Administrator", userName],
       ["Total Students", String(totalStudents ?? 0)],
       ["Pending Student Applications", String(pendingApplications)],
@@ -2019,7 +2086,9 @@ export default function Home() {
   const firstName = userName.trim().split(/\s+/)[0] || "Admin";
 
   const roleLabel =
-    userRole === "platform_owner" ? "Platform Owner" : "Administrator";
+    userRole === "platform_owner"
+      ? `Platform Owner • ${totalInstitutions} Institutions`
+      : `${institutionName} • Administrator`;
 
   return (
     <main className="shell zamora-shell">
@@ -2052,11 +2121,22 @@ export default function Home() {
           </button>
         </div>
 
-        <div className="school-switch">
-          <div className="school-avatar">Z</div>
+        <div
+          className="school-switch"
+          style={{ cursor: userRole === "platform_owner" ? "pointer" : "default" }}
+          onClick={() => {
+            if (userRole === "platform_owner") {
+              setMobileOpen(false);
+              router.push("/owner");
+            }
+          }}
+        >
+          <div className="school-avatar">
+            {institutionName.slice(0, 1).toUpperCase()}
+          </div>
           <div className="school-copy">
-            <b>ZAMORA Workspace</b>
-            <small>School Management</small>
+            <b>{institutionName}</b>
+            <small>{institutionSubtitle}</small>
           </div>
           <ChevronDown size={16} />
         </div>
@@ -2077,6 +2157,9 @@ export default function Home() {
               >
                 <Icon size={18} />
                 <span className="nav-title">{item.label}</span>
+                {item.label === "Institutions & Codes" && (
+                  <i className="gold-pill">{totalInstitutions}</i>
+                )}
                 {item.label === "Student Applications" &&
                   pendingApplications > 0 && (
                     <i className="gold-pill">{pendingApplications}</i>
@@ -2116,7 +2199,9 @@ export default function Home() {
             </div>
             <div className="profile-copy">
               <b>{userName}</b>
-              <small>{roleLabel}</small>
+              <small>
+                {userRole === "platform_owner" ? "Platform Owner" : "Administrator"}
+              </small>
             </div>
             <MoreHorizontal size={19} />
           </div>
@@ -2143,7 +2228,7 @@ export default function Home() {
             </button>
 
             <div className="crumb">
-              Workspace <span>/</span> <b>{active}</b>
+              {institutionName} <span>/</span> <b>{active}</b>
             </div>
           </div>
 
@@ -2156,6 +2241,17 @@ export default function Home() {
                 placeholder="Filter recent activity..."
               />
             </label>
+
+            {userRole === "platform_owner" && (
+              <button
+                className="icon-button"
+                onClick={() => router.push("/owner")}
+                title="Institutions & Admin Codes"
+                aria-label="Institutions & Admin Codes"
+              >
+                <Building2 size={18} />
+              </button>
+            )}
 
             <button
               className={`icon-button ${
@@ -2188,7 +2284,9 @@ export default function Home() {
               </div>
               <div>
                 <b>{firstName}</b>
-                <small>{roleLabel}</small>
+                <small>
+                  {userRole === "platform_owner" ? "Owner" : "Admin"}
+                </small>
               </div>
               <ChevronDown size={15} />
             </div>
@@ -2224,14 +2322,29 @@ export default function Home() {
 
               <div className="welcome-row">
                 <div>
-                  <p className="eyebrow">YOUR SCHOOL AT A GLANCE</p>
+                  <p className="eyebrow">
+                    {userRole === "platform_owner"
+                      ? "MULTI-INSTITUTION PLATFORM CONTROL"
+                      : `${institutionName.toUpperCase()} AT A GLANCE`}
+                  </p>
                   <h1>Dashboard Overview</h1>
                   <p className="subheading">
-                    Here&apos;s what&apos;s happening in your workspace today.
+                    {userRole === "platform_owner"
+                      ? "Manage registered institutions, issue Admin Codes, or inspect network-wide activity."
+                      : `Here's what's happening in ${institutionName} today.`}
                   </p>
                 </div>
 
                 <div className="welcome-buttons">
+                  {userRole === "platform_owner" && (
+                    <button
+                      className="primary-btn"
+                      onClick={() => router.push("/owner")}
+                    >
+                      <Building2 size={16} /> Manage Institutions ({totalInstitutions})
+                    </button>
+                  )}
+
                   <button
                     className="outline-btn"
                     onClick={handleExportReport}
@@ -2239,12 +2352,14 @@ export default function Home() {
                     <Download size={16} /> Export report
                   </button>
 
-                  <button
-                    className="primary-btn"
-                    onClick={() => router.push("/students")}
-                  >
-                    <Plus size={17} /> Add student
-                  </button>
+                  {userRole !== "platform_owner" && (
+                    <button
+                      className="primary-btn"
+                      onClick={() => router.push("/students")}
+                    >
+                      <Plus size={17} /> Add student
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -2265,7 +2380,11 @@ export default function Home() {
                       ? "Loading..."
                       : totalStudents.toLocaleString()
                   }
-                  note="Registered students"
+                  note={
+                    userRole === "platform_owner"
+                      ? "Across all institutions"
+                      : "Registered students"
+                  }
                   icon={<Users />}
                   tone="green"
                 />
@@ -2277,7 +2396,11 @@ export default function Home() {
                       ? "Loading..."
                       : totalTeachers.toLocaleString()
                   }
-                  note="Registered teachers"
+                  note={
+                    userRole === "platform_owner"
+                      ? "Across all institutions"
+                      : "Registered teachers"
+                  }
                   icon={<GraduationCap />}
                   tone="gold"
                 />
@@ -2363,12 +2486,21 @@ export default function Home() {
                   </div>
 
                   <div className="quick-grid">
-                    <Quick
-                      icon={<Users />}
-                      label="Add student"
-                      onClick={() => router.push("/students")}
-                      tone="mint"
-                    />
+                    {userRole === "platform_owner" ? (
+                      <Quick
+                        icon={<Building2 />}
+                        label={`Institutions (${totalInstitutions})`}
+                        onClick={() => router.push("/owner")}
+                        tone="gold"
+                      />
+                    ) : (
+                      <Quick
+                        icon={<Users />}
+                        label="Add student"
+                        onClick={() => router.push("/students")}
+                        tone="mint"
+                      />
+                    )}
 
                     <Quick
                       icon={<FileCheck2 />}
@@ -2402,7 +2534,11 @@ export default function Home() {
                 <div className="panel-head">
                   <div>
                     <h2>Recent activity</h2>
-                    <p>Latest updates from your institution</p>
+                    <p>
+                      {userRole === "platform_owner"
+                        ? "Latest updates across registered institutions"
+                        : `Latest updates from ${institutionName}`}
+                    </p>
                   </div>
 
                   <button
@@ -2515,13 +2651,27 @@ export default function Home() {
 
           <button
             className="bottom-nav-item"
-            onClick={() => router.push("/admin/applications")}
+            onClick={() =>
+              router.push(
+                userRole === "platform_owner"
+                  ? "/owner"
+                  : "/admin/applications"
+              )
+            }
           >
             <span className="bottom-message-icon">
-              <FileCheck2 size={21} />
-              {pendingApplications > 0 && <i>{pendingApplications}</i>}
+              {userRole === "platform_owner" ? (
+                <Building2 size={21} />
+              ) : (
+                <FileCheck2 size={21} />
+              )}
+              {userRole !== "platform_owner" && pendingApplications > 0 && (
+                <i>{pendingApplications}</i>
+              )}
             </span>
-            <span>Applications</span>
+            <span>
+              {userRole === "platform_owner" ? "Institutions" : "Applications"}
+            </span>
           </button>
 
           <button
