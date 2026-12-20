@@ -9,6 +9,18 @@ type SchoolClass = {
   name: string;
   section: string | null;
   academic_year: string;
+  institution_id?: string | null;
+};
+
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+type AuthContext = {
+  role: "platform_owner" | "admin";
+  institutionId: string | null;
 };
 
 const ZAMORA_CLASSES_CSS = `
@@ -104,6 +116,46 @@ const ZAMORA_CLASSES_CSS = `
     color: #7d798a;
     font-size: 13px;
     line-height: 1.55;
+  }
+
+  /* Tenant Context Bar */
+  .zc-tenant-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+    border: 1px solid #e3d5ba;
+    border-radius: 14px;
+    background: #fffdf7;
+  }
+
+  @media (min-width: 640px) {
+    .zc-tenant-bar {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+
+  .zc-tenant-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: #6b4f26;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .zc-tenant-select {
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid #d9c6a3;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #30344b;
+    font-size: 13.5px;
+    font-weight: 600;
+    outline: none;
   }
 
   /* KPI Summary Cards */
@@ -527,6 +579,10 @@ export default function ClassesPage() {
   const router = useRouter();
 
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+
   const [name, setName] = useState("");
   const [section, setSection] = useState("");
   const [academicYear, setAcademicYear] = useState("2026-2027");
@@ -537,10 +593,10 @@ export default function ClassesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  async function verifyAdmin() {
+  async function verifyAdmin(): Promise<AuthContext | null> {
     if (!supabase) {
       setNotice("Supabase is not configured.");
-      return false;
+      return null;
     }
 
     const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -548,12 +604,12 @@ export default function ClassesPage() {
     if (userError || !userData.user) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, institution_id")
       .eq("id", userData.user.id)
       .maybeSingle();
 
@@ -564,30 +620,31 @@ export default function ClassesPage() {
     ) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
+    const role = profile.role as "platform_owner" | "admin";
+    setUserRole(role);
     setAuthorized(true);
-    return true;
+
+    return {
+      role,
+      institutionId: profile.institution_id ?? null,
+    };
   }
 
-  async function loadClasses() {
-    if (!supabase) {
-      setNotice("Supabase is not configured.");
-      setLoading(false);
-      return;
-    }
+  async function fetchClassesForInstitution(targetInstitutionId: string) {
+    if (!supabase) return;
 
-    const isAdmin = await verifyAdmin();
-
-    if (!isAdmin) {
-      setLoading(false);
+    if (!targetInstitutionId) {
+      setClasses([]);
       return;
     }
 
     const { data, error } = await supabase
       .from("classes")
-      .select("id, name, section, academic_year")
+      .select("id, name, section, academic_year, institution_id")
+      .eq("institution_id", targetInstitutionId)
       .order("name", { ascending: true });
 
     if (error) {
@@ -595,14 +652,81 @@ export default function ClassesPage() {
     } else {
       setClasses(data || []);
     }
+  }
+
+  async function initializePage() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
+      setLoading(false);
+      return;
+    }
+
+    const auth = await verifyAdmin();
+
+    if (!auth) {
+      setLoading(false);
+      return;
+    }
+
+    if (auth.role === "admin") {
+      if (!auth.institutionId) {
+        setNotice(
+          "Your admin account is not linked to an institution. Please contact the Platform Owner."
+        );
+        setLoading(false);
+        return;
+      }
+
+      setSelectedInstitutionId(auth.institutionId);
+      await fetchClassesForInstitution(auth.institutionId);
+      setLoading(false);
+      return;
+    }
+
+    // Platform Owner: load available institutions so they can manage any campus
+    const { data: instList, error: instError } = await supabase
+      .from("institutions")
+      .select("id, name, code")
+      .order("name", { ascending: true });
+
+    if (instError) {
+      setNotice(instError.message);
+      setLoading(false);
+      return;
+    }
+
+    const available = instList || [];
+    setInstitutions(available);
+
+    const defaultInstId = available[0]?.id || "";
+    setSelectedInstitutionId(defaultInstId);
+
+    if (defaultInstId) {
+      await fetchClassesForInstitution(defaultInstId);
+    } else {
+      setNotice(
+        "No institutions found yet. Create an institution in the Platform Owner Console first."
+      );
+    }
 
     setLoading(false);
   }
 
   useEffect(() => {
-    loadClasses();
+    initializePage();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    setEditingId(null);
+    setName("");
+    setSection("");
+    setNotice("");
+    setLoading(true);
+    await fetchClassesForInstitution(newInstitutionId);
+    setLoading(false);
+  }
 
   function startEditing(schoolClass: SchoolClass) {
     setEditingId(schoolClass.id);
@@ -632,9 +756,18 @@ export default function ClassesPage() {
     setSaving(true);
     setNotice("");
 
-    const isAdmin = await verifyAdmin();
+    const auth = await verifyAdmin();
 
-    if (!isAdmin) {
+    if (!auth) {
+      setSaving(false);
+      return;
+    }
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice("Please select an institution before saving a class.");
       setSaving(false);
       return;
     }
@@ -643,10 +776,15 @@ export default function ClassesPage() {
       name: name.trim(),
       section: section.trim() || null,
       academic_year: academicYear.trim(),
+      institution_id: activeInstitutionId,
     };
 
     const result = editingId
-      ? await supabase.from("classes").update(classData).eq("id", editingId)
+      ? await supabase
+          .from("classes")
+          .update(classData)
+          .eq("id", editingId)
+          .eq("institution_id", activeInstitutionId)
       : await supabase.from("classes").insert(classData);
 
     if (result.error) {
@@ -661,7 +799,7 @@ export default function ClassesPage() {
       setSection("");
       setAcademicYear("2026-2027");
 
-      await loadClasses();
+      await fetchClassesForInstitution(activeInstitutionId);
     }
 
     setSaving(false);
@@ -681,9 +819,18 @@ export default function ClassesPage() {
     setDeletingId(schoolClass.id);
     setNotice("");
 
-    const isAdmin = await verifyAdmin();
+    const auth = await verifyAdmin();
 
-    if (!isAdmin) {
+    if (!auth) {
+      setDeletingId(null);
+      return;
+    }
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice("Institution context missing.");
       setDeletingId(null);
       return;
     }
@@ -721,7 +868,8 @@ export default function ClassesPage() {
     const { error } = await supabase
       .from("classes")
       .delete()
-      .eq("id", schoolClass.id);
+      .eq("id", schoolClass.id)
+      .eq("institution_id", activeInstitutionId);
 
     if (error) {
       setNotice(error.message);
@@ -732,7 +880,7 @@ export default function ClassesPage() {
         cancelEditing();
       }
 
-      await loadClasses();
+      await fetchClassesForInstitution(activeInstitutionId);
     }
 
     setDeletingId(null);
@@ -774,6 +922,25 @@ export default function ClassesPage() {
           </p>
         </div>
       </section>
+
+      {/* PLATFORM OWNER INSTITUTION SELECTOR */}
+      {userRole === "platform_owner" && institutions.length > 0 && (
+        <section className="zc-tenant-bar">
+          <span className="zc-tenant-label">Viewing Institution Campus</span>
+          <select
+            className="zc-tenant-select"
+            value={selectedInstitutionId}
+            onChange={(e) => handleInstitutionSwitch(e.target.value)}
+          >
+            {institutions.map((inst) => (
+              <option key={inst.id} value={inst.id}>
+                {inst.name}
+                {inst.code ? ` (${inst.code})` : ""}
+              </option>
+            ))}
+          </select>
+        </section>
+      )}
 
       {/* KPI SUMMARY CARDS */}
       <section className="zc-stats-grid">
@@ -869,7 +1036,11 @@ export default function ClassesPage() {
           </div>
 
           <div className="zc-form-actions">
-            <button type="submit" disabled={saving} className="zc-btn-primary">
+            <button
+              type="submit"
+              disabled={saving || !selectedInstitutionId}
+              className="zc-btn-primary"
+            >
               <svg
                 width="17"
                 height="17"
@@ -914,14 +1085,15 @@ export default function ClassesPage() {
         <div className="zc-list-head">
           <h2 className="zc-panel-title">Existing Classes</h2>
           <p className="zc-panel-subtitle">
-            All active classes and sections currently registered in ZAMORA.
+            All active classes and sections currently registered in this
+            institution.
           </p>
         </div>
 
         {loading ? (
           <p className="zc-empty-msg">Loading classes...</p>
         ) : classes.length === 0 ? (
-          <p className="zc-empty-msg">No classes found.</p>
+          <p className="zc-empty-msg">No classes found for this institution.</p>
         ) : (
           <>
             {/* DESKTOP TABLE */}
