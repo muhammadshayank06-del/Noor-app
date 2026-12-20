@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   ArrowLeft,
   GraduationCap,
@@ -10,6 +11,8 @@ import {
   BookOpen,
   CalendarDays,
   Award,
+  Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
 
@@ -25,12 +28,616 @@ type ExamResult = {
   } | null;
 };
 
+const ZAMORA_STUDENT_RESULTS_CSS = `
+  /* Suppress any global admin sidebar or "Back to Sidebar" bar on Student Portal */
+  body:has(.zsr-shell) aside,
+  body:has(.zsr-shell) [data-sidebar],
+  body:has(.zsr-shell) .sidebar-back-bar,
+  body:has(.zsr-shell) [aria-label*="sidebar" i],
+  body:has(.zsr-shell) [aria-label*="Back to Sidebar" i] {
+    display: none !important;
+  }
+
+  .zsr-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zsr-shell *,
+  .zsr-shell *::before,
+  .zsr-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zsr-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zsr-container {
+    width: 100%;
+    max-width: 1150px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zsr-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zsr-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zsr-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zsr-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  /* HERO HEADER */
+  .zsr-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 24px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zsr-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 36px;
+    }
+  }
+
+  .zsr-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zsr-hero-title {
+    margin: 11px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 31px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zsr-hero-subtitle {
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .zsr-hero-crest {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .zsr-hero-crest {
+      width: 68px;
+      height: 68px;
+      flex-shrink: 0;
+      border-radius: 18px;
+      border: 1px solid #dec99d;
+      background: rgba(255, 255, 255, 0.85);
+      color: #9b7435;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 20px rgba(132, 108, 63, 0.08);
+    }
+  }
+
+  /* 4-CARD KPI SUMMARY */
+  .zsr-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+    margin-bottom: 24px;
+  }
+
+  @media (min-width: 820px) {
+    .zsr-stats-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 15px;
+    }
+  }
+
+  .zsr-stat-card {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    padding: 17px 16px;
+    border: 1px solid #e8dfd0;
+    border-radius: 17px;
+    background: linear-gradient(145deg, #ffffff, #fcf9f2);
+    box-shadow: 0 6px 18px rgba(96, 78, 44, 0.04);
+  }
+
+  .zsr-stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zsr-stat-card.lavender::before {
+    background: linear-gradient(90deg, #b5a7de, #7b68b8);
+  }
+
+  .zsr-stat-card.sage::before {
+    background: linear-gradient(90deg, #7ec2a5, #3b8d6e);
+  }
+
+  .zsr-stat-card.azure::before {
+    background: linear-gradient(90deg, #8ab7e8, #2b6cb0);
+  }
+
+  .zsr-stat-card.gold::before {
+    background: linear-gradient(90deg, #ebd094, #c2954b);
+  }
+
+  .zsr-stat-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 11px;
+  }
+
+  .zsr-stat-icon.lavender {
+    background: #f0ecfb;
+    color: #6b56a8;
+  }
+
+  .zsr-stat-icon.sage {
+    background: #e7f5ee;
+    color: #2b7a5b;
+  }
+
+  .zsr-stat-icon.azure {
+    background: #e8f1fc;
+    color: #2b6cb0;
+  }
+
+  .zsr-stat-icon.gold {
+    background: #fbf0d8;
+    color: #9e7330;
+  }
+
+  .zsr-stat-label {
+    display: block;
+    color: #848799;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .zsr-stat-val {
+    display: block;
+    margin-top: 6px;
+    color: #363447;
+    font-size: 24px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  /* RESULTS SECTION */
+  .zsr-section {
+    padding: 20px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zsr-section {
+      padding: 26px;
+    }
+  }
+
+  .zsr-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .zsr-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .zsr-badge-icon {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zsr-section-head h2 {
+    margin: 0;
+    color: #3a374c;
+    font-size: 18.5px;
+    font-weight: 800;
+  }
+
+  .zsr-section-head p {
+    margin: 3px 0 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  .zsr-count-chip {
+    padding: 6px 12px;
+    border: 1px solid #e4cfa3;
+    border-radius: 999px;
+    background: #f8edd5;
+    color: #8b672e;
+    font-size: 11.5px;
+    font-weight: 800;
+  }
+
+  /* RESULT CARDS */
+  .zsr-results-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  @media (min-width: 820px) {
+    .zsr-results-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zsr-result-card {
+    min-width: 0;
+    padding: 19px 18px;
+    border: 1px solid #ebe2d0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefb, #faf6ed);
+  }
+
+  @media (min-width: 640px) {
+    .zsr-result-card {
+      padding: 21px;
+    }
+  }
+
+  .zsr-result-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .zsr-result-head h3 {
+    margin: 0 0 4px;
+    color: #363447;
+    font-size: 16.5px;
+    font-weight: 800;
+  }
+
+  .zsr-result-head span {
+    display: block;
+    color: #848799;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zsr-percent-pill {
+    flex-shrink: 0;
+    padding: 6px 11px;
+    border: 1px solid #c5e6d5;
+    border-radius: 999px;
+    background: #eefaf4;
+    color: #236b4c;
+    font-size: 12.5px;
+    font-weight: 800;
+  }
+
+  .zsr-subject-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .zsr-subject-name {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: #9b7435;
+    min-width: 0;
+  }
+
+  .zsr-subject-name strong {
+    color: #363447;
+    font-size: 14px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  .zsr-marks {
+    flex-shrink: 0;
+    color: #363447;
+    font-size: 15px;
+  }
+
+  .zsr-marks strong {
+    font-weight: 800;
+  }
+
+  .zsr-marks span {
+    color: #848799;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .zsr-progress-track {
+    height: 8px;
+    margin-top: 15px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #ede5d5;
+  }
+
+  .zsr-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #c7a25e, #3b8d6e);
+  }
+
+  .zsr-result-date {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 14px;
+    padding-top: 11px;
+    border-top: 1px solid #ebe2d0;
+    color: #848799;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  /* EMPTY & MESSAGE STATES */
+  .zsr-empty {
+    padding: 44px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 15px;
+    background: #fcfaf4;
+    text-align: center;
+  }
+
+  .zsr-empty-icon {
+    width: 60px;
+    height: 60px;
+    margin: 0 auto 14px;
+    border-radius: 16px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zsr-empty h3 {
+    margin: 0 0 6px;
+    color: #3a374c;
+    font-size: 16.5px;
+  }
+
+  .zsr-empty p {
+    max-width: 420px;
+    margin: 0 auto;
+    color: #848799;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .zsr-state-screen {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 20px;
+    background: #faf8f3;
+    color: #4b485c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .zsr-error-card {
+    width: 100%;
+    max-width: 420px;
+    padding: 30px 24px;
+    border: 1px solid #e8dfd0;
+    border-radius: 20px;
+    background: #ffffff;
+    text-align: center;
+    box-shadow: 0 10px 28px rgba(96, 78, 44, 0.06);
+  }
+
+  .zsr-error-card h2 {
+    margin: 12px 0 6px;
+    color: #3a374c;
+    font-size: 19px;
+  }
+
+  .zsr-error-card p {
+    margin: 0 0 16px;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .zsr-btn-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid #b9985d;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .zsr-btn-pearl {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    padding: 0 16px;
+    border: 1px solid #dfd2b8;
+    border-radius: 11px;
+    background: #faf6ed;
+    color: #6c5127;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zsr-footer {
+    margin-top: 32px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    color: #848799;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zsr-spin {
+    animation: zsrSpin 1s linear infinite;
+  }
+
+  @keyframes zsrSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+`;
+
 export default function StudentResultsPage() {
   const router = useRouter();
 
   const [results, setResults] = useState<ExamResult[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const removeBackToSidebar = () => {
+      document.querySelectorAll("a, button, div").forEach((el) => {
+        const text = (el.textContent || "").trim().toLowerCase();
+        if (text === "back to sidebar" || text === "← back to sidebar") {
+          const bar = el.closest("header, nav, div");
+          if (
+            bar &&
+            !bar.closest(".zsr-shell") &&
+            (bar.textContent?.trim().length ?? 0) < 60
+          ) {
+            (bar as HTMLElement).style.display = "none";
+          } else {
+            (el as HTMLElement).style.display = "none";
+          }
+        }
+      });
+    };
+
+    removeBackToSidebar();
+    const observer = new MutationObserver(removeBackToSidebar);
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -136,638 +743,219 @@ export default function StudentResultsPage() {
 
   if (loading) {
     return (
-      <main className="loading">
-        <Loader2 size={38} className="spinner" />
-        <p>Loading examination results...</p>
-
-        <style jsx>{`
-          .loading {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 12px;
-            background: #f4f8f6;
-            color: #174c3d;
-            font-family: Arial, sans-serif;
-          }
-
-          .spinner {
-            animation: spin 1s linear infinite;
-          }
-
-          @keyframes spin {
-            to {
-              transform: rotate(360deg);
-            }
-          }
-        `}</style>
+      <main className="zsr-state-screen">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_RESULTS_CSS }}
+        />
+        <Loader2 size={34} color="#b99250" className="zsr-spin" />
+        <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
+          Loading examination results...
+        </p>
       </main>
     );
   }
 
   if (error) {
     return (
-      <main className="message-page">
-        <div className="message-card">
-          <ClipboardList size={42} />
+      <main className="zsr-state-screen">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_RESULTS_CSS }}
+        />
+        <div className="zsr-error-card">
+          <ClipboardList
+            size={38}
+            color="#a83850"
+            style={{ margin: "0 auto" }}
+          />
           <h2>Unable to load results</h2>
           <p>{error}</p>
-          <button onClick={() => window.location.reload()}>
-            Try Again
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="zsr-btn-gold"
+          >
+            <RefreshCw size={15} />
+            <span>Try Again</span>
           </button>
-          <button className="secondary" onClick={() => router.push("/student-dashboard")}>
-            Back to Dashboard
+          <button
+            type="button"
+            className="zsr-btn-pearl"
+            onClick={() => router.push("/student-dashboard")}
+          >
+            <ArrowLeft size={15} />
+            <span>Back to Student Portal</span>
           </button>
         </div>
-
-        <style jsx>{`
-          .message-page {
-            min-height: 100vh;
-            display: grid;
-            place-items: center;
-            padding: 20px;
-            background: #f4f8f6;
-            font-family: Arial, sans-serif;
-          }
-
-          .message-card {
-            width: 100%;
-            max-width: 420px;
-            padding: 30px;
-            background: white;
-            border-radius: 18px;
-            text-align: center;
-            color: #174c3d;
-          }
-
-          p {
-            color: #78877f;
-            font-size: 14px;
-            line-height: 1.6;
-          }
-
-          button {
-            width: 100%;
-            padding: 12px;
-            margin-top: 12px;
-            border: 0;
-            border-radius: 9px;
-            background: #174c3d;
-            color: white;
-            font-weight: 700;
-            cursor: pointer;
-          }
-
-          .secondary {
-            background: #eaf2ed;
-            color: #174c3d;
-          }
-        `}</style>
       </main>
     );
   }
 
   return (
-    <main className="page">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-icon">
-            <GraduationCap size={27} />
+    <main className="zsr-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_RESULTS_CSS }}
+      />
+
+      <div className="zsr-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zsr-nav">
+          <Link href="/student-dashboard" className="zsr-back-link">
+            <ArrowLeft size={15} />
+            <span>Back to Student Portal</span>
+          </Link>
+
+          <div className="zsr-nav-brand">
+            <GraduationCap size={17} />
+            <span>ZAMORA</span>
           </div>
+        </nav>
+
+        {/* HERO HEADER */}
+        <section className="zsr-hero">
           <div>
-            <h1>ZAMORA</h1>
-            <span>LEARN • GROW • SUCCEED</span>
-          </div>
-        </div>
-
-        <button
-          className="back-button"
-          onClick={() => router.push("/student-dashboard")}
-        >
-          <ArrowLeft size={17} />
-          Dashboard
-        </button>
-      </header>
-
-      <section className="hero">
-        <div>
-          <span className="eyebrow">STUDENT PORTAL</span>
-          <h2>Examination Results</h2>
-          <p>Review your examination marks and academic performance.</p>
-        </div>
-        <ClipboardList size={65} className="hero-icon" />
-      </section>
-
-      <section className="summary-grid">
-        <div className="summary-card">
-          <div className="summary-icon purple">
-            <BookOpen size={23} />
-          </div>
-          <span>Total Subjects</span>
-          <strong>{results.length}</strong>
-        </div>
-
-        <div className="summary-card">
-          <div className="summary-icon green">
-            <Award size={23} />
-          </div>
-          <span>Marks Obtained</span>
-          <strong>{totalObtained}</strong>
-        </div>
-
-        <div className="summary-card">
-          <div className="summary-icon blue">
-            <ClipboardList size={23} />
-          </div>
-          <span>Total Marks</span>
-          <strong>{totalMarks}</strong>
-        </div>
-
-        <div className="summary-card">
-          <div className="summary-icon orange">
-            <GraduationCap size={23} />
-          </div>
-          <span>Overall Percentage</span>
-          <strong>{percentage}%</strong>
-        </div>
-      </section>
-
-      <section className="results-section">
-        <div className="section-heading">
-          <div>
-            <h2>My Results</h2>
-            <p>Your recorded examination marks</p>
-          </div>
-        </div>
-
-        {results.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-icon">
-              <ClipboardList size={35} />
-            </div>
-            <h3>No Results Available</h3>
-            <p>
-              Your examination results will appear here when they are
-              published by your school.
+            <span className="zsr-pill">
+              <Sparkles size={12} />
+              STUDENT PORTAL
+            </span>
+            <h1 className="zsr-hero-title">Examination Results</h1>
+            <p className="zsr-hero-subtitle">
+              Review your examination marks, subject scores, and overall
+              academic performance.
             </p>
           </div>
-        ) : (
-          <div className="results-list">
-            {results.map((result) => {
-              const obtained = Number(result.obtained_marks);
-              const total = Number(result.total_marks);
-              const percent =
-                total > 0 ? ((obtained / total) * 100).toFixed(2) : "0.00";
 
-              return (
-                <article className="result-card" key={result.id}>
-                  <div className="result-heading">
-                    <div>
-                      <h3>{result.examination?.name || "Examination"}</h3>
-                      <span>{result.examination?.academic_year || "—"}</span>
-                    </div>
-
-                    <div className="percentage-badge">
-                      {percent}%
-                    </div>
-                  </div>
-
-                  <div className="subject-row">
-                    <div className="subject-name">
-                      <BookOpen size={18} />
-                      <strong>{result.subject}</strong>
-                    </div>
-
-                    <div className="marks">
-                      <strong>{obtained}</strong>
-                      <span>/ {total} marks</span>
-                    </div>
-                  </div>
-
-                  <div className="progress-track">
-                    <div
-                      className="progress-fill"
-                      style={{
-                        width: `${Math.min(Number(percent), 100)}%`,
-                      }}
-                    />
-                  </div>
-
-                  <div className="result-date">
-                    <CalendarDays size={14} />
-                    <span>
-                      {result.examination?.exam_date
-                        ? new Date(
-                            result.examination.exam_date + "T00:00:00"
-                          ).toLocaleDateString()
-                        : "Date not specified"}
-                    </span>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="zsr-hero-crest">
+            <ClipboardList size={32} />
           </div>
-        )}
-      </section>
+        </section>
 
-      <footer>
-        © 2026 ZAMORA · School & College Management
-      </footer>
+        {/* 4-CARD KPI SUMMARY */}
+        <section className="zsr-stats-grid">
+          <div className="zsr-stat-card lavender">
+            <div className="zsr-stat-icon lavender">
+              <BookOpen size={20} />
+            </div>
+            <span className="zsr-stat-label">Total Subjects</span>
+            <strong className="zsr-stat-val">{results.length}</strong>
+          </div>
 
-      <style jsx>{`
-        * {
-          box-sizing: border-box;
-        }
+          <div className="zsr-stat-card sage">
+            <div className="zsr-stat-icon sage">
+              <Award size={20} />
+            </div>
+            <span className="zsr-stat-label">Marks Obtained</span>
+            <strong className="zsr-stat-val">{totalObtained}</strong>
+          </div>
 
-        .page {
-          min-height: 100vh;
-          padding: 24px;
-          background: #f4f8f6;
-          color: #193d32;
-          font-family: Arial, Helvetica, sans-serif;
-        }
+          <div className="zsr-stat-card azure">
+            <div className="zsr-stat-icon azure">
+              <ClipboardList size={20} />
+            </div>
+            <span className="zsr-stat-label">Total Marks</span>
+            <strong className="zsr-stat-val">{totalMarks}</strong>
+          </div>
 
-        .topbar {
-          max-width: 1200px;
-          margin: 0 auto 28px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 15px;
-        }
+          <div className="zsr-stat-card gold">
+            <div className="zsr-stat-icon gold">
+              <GraduationCap size={20} />
+            </div>
+            <span className="zsr-stat-label">Overall Percentage</span>
+            <strong className="zsr-stat-val">{percentage}%</strong>
+          </div>
+        </section>
 
-        .brand {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
+        {/* RESULTS LIST SECTION */}
+        <section className="zsr-section">
+          <div className="zsr-section-head">
+            <div className="zsr-title-group">
+              <div className="zsr-badge-icon">
+                <Award size={20} />
+              </div>
+              <div>
+                <h2>My Results</h2>
+                <p>Your recorded examination marks by subject</p>
+              </div>
+            </div>
 
-        .brand-icon {
-          width: 48px;
-          height: 48px;
-          display: grid;
-          place-items: center;
-          border-radius: 14px;
-          background: #174c3d;
-          color: white;
-        }
+            <span className="zsr-count-chip">{results.length} Records</span>
+          </div>
 
-        .brand h1 {
-          margin: 0;
-          color: #174c3d;
-          font-size: 22px;
-          letter-spacing: 2px;
-        }
+          {results.length === 0 ? (
+            <div className="zsr-empty">
+              <div className="zsr-empty-icon">
+                <ClipboardList size={30} />
+              </div>
+              <h3>No Results Available</h3>
+              <p>
+                Your examination results will appear here when they are
+                published by your school.
+              </p>
+            </div>
+          ) : (
+            <div className="zsr-results-grid">
+              {results.map((result) => {
+                const obtained = Number(result.obtained_marks);
+                const total = Number(result.total_marks);
+                const percent =
+                  total > 0 ? ((obtained / total) * 100).toFixed(2) : "0.00";
 
-        .brand span {
-          display: block;
-          margin-top: 4px;
-          color: #9a8250;
-          font-size: 9px;
-          font-weight: 700;
-          letter-spacing: 1.5px;
-        }
+                return (
+                  <article className="zsr-result-card" key={result.id}>
+                    <div className="zsr-result-head">
+                      <div>
+                        <h3>{result.examination?.name || "Examination"}</h3>
+                        <span>{result.examination?.academic_year || "—"}</span>
+                      </div>
 
-        .back-button {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 11px 15px;
-          border: 1px solid #dce7e1;
-          border-radius: 10px;
-          background: white;
-          color: #31574c;
-          font-weight: 700;
-          cursor: pointer;
-        }
+                      <div className="zsr-percent-pill">{percent}%</div>
+                    </div>
 
-        .hero {
-          max-width: 1200px;
-          min-height: 175px;
-          margin: 0 auto 23px;
-          padding: 30px 35px;
-          border-radius: 20px;
-          background: linear-gradient(115deg, #174c3d, #28765d);
-          color: white;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        }
+                    <div className="zsr-subject-row">
+                      <div className="zsr-subject-name">
+                        <BookOpen size={17} style={{ flexShrink: 0 }} />
+                        <strong>{result.subject}</strong>
+                      </div>
 
-        .eyebrow {
-          font-size: 10px;
-          font-weight: 800;
-          letter-spacing: 1.5px;
-          color: #d5e9de;
-        }
+                      <div className="zsr-marks">
+                        <strong>{obtained}</strong>{" "}
+                        <span>/ {total} marks</span>
+                      </div>
+                    </div>
 
-        .hero h2 {
-          margin: 13px 0 8px;
-          font-size: 30px;
-        }
+                    <div className="zsr-progress-track">
+                      <div
+                        className="zsr-progress-fill"
+                        style={{
+                          width: `${Math.min(Number(percent), 100)}%`,
+                        }}
+                      />
+                    </div>
 
-        .hero p {
-          margin: 0;
-          color: #e0eee8;
-          font-size: 13px;
-          line-height: 1.6;
-        }
+                    <div className="zsr-result-date">
+                      <CalendarDays size={14} />
+                      <span>
+                        {result.examination?.exam_date
+                          ? new Date(
+                              result.examination.exam_date + "T00:00:00"
+                            ).toLocaleDateString("en-PK", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                            })
+                          : "Date not specified"}
+                      </span>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
-        .hero-icon {
-          flex-shrink: 0;
-          color: rgba(255, 255, 255, 0.8);
-        }
-
-        .summary-grid {
-          max-width: 1200px;
-          margin: 0 auto 28px;
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 15px;
-        }
-
-        .summary-card {
-          min-width: 0;
-          padding: 19px;
-          border: 1px solid #e5eee8;
-          border-radius: 16px;
-          background: white;
-        }
-
-        .summary-icon {
-          width: 42px;
-          height: 42px;
-          display: grid;
-          place-items: center;
-          margin-bottom: 14px;
-          border-radius: 12px;
-        }
-
-        .purple {
-          background: #f1ebff;
-          color: #8056b5;
-        }
-
-        .green {
-          background: #e9f8ef;
-          color: #16794b;
-        }
-
-        .blue {
-          background: #eaf2ff;
-          color: #2563a6;
-        }
-
-        .orange {
-          background: #fff4e6;
-          color: #c17a20;
-        }
-
-        .summary-card span {
-          display: block;
-          color: #829088;
-          font-size: 12px;
-        }
-
-        .summary-card strong {
-          display: block;
-          margin-top: 7px;
-          color: #244c3e;
-          font-size: 23px;
-          overflow-wrap: anywhere;
-        }
-
-        .results-section {
-          max-width: 1200px;
-          margin: 0 auto;
-        }
-
-        .section-heading {
-          margin-bottom: 17px;
-        }
-
-        .section-heading h2 {
-          margin: 0;
-          font-size: 21px;
-        }
-
-        .section-heading p {
-          margin: 6px 0 0;
-          color: #849189;
-          font-size: 13px;
-        }
-
-        .results-list {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 15px;
-        }
-
-        .result-card {
-          min-width: 0;
-          padding: 21px;
-          border: 1px solid #e5eee8;
-          border-radius: 16px;
-          background: white;
-        }
-
-        .result-heading {
-          display: flex;
-          align-items: flex-start;
-          justify-content: space-between;
-          gap: 12px;
-          margin-bottom: 20px;
-        }
-
-        .result-heading h3 {
-          margin: 0 0 7px;
-          color: #244c3e;
-          font-size: 16px;
-        }
-
-        .result-heading span {
-          color: #89968f;
-          font-size: 11px;
-        }
-
-        .percentage-badge {
-          flex-shrink: 0;
-          padding: 8px 11px;
-          border-radius: 9px;
-          background: #e9f8ef;
-          color: #16794b;
-          font-size: 13px;
-          font-weight: 800;
-        }
-
-        .subject-row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-        }
-
-        .subject-name {
-          display: flex;
-          align-items: center;
-          gap: 9px;
-          color: #527467;
-          min-width: 0;
-        }
-
-        .subject-name strong {
-          color: #31574c;
-          font-size: 13px;
-          overflow-wrap: anywhere;
-        }
-
-        .marks {
-          flex-shrink: 0;
-          color: #244c3e;
-          font-size: 14px;
-        }
-
-        .marks span {
-          color: #8a968f;
-          font-size: 11px;
-        }
-
-        .progress-track {
-          height: 7px;
-          margin-top: 17px;
-          overflow: hidden;
-          border-radius: 10px;
-          background: #edf2ef;
-        }
-
-        .progress-fill {
-          height: 100%;
-          border-radius: 10px;
-          background: linear-gradient(90deg, #28765d, #60b58a);
-        }
-
-        .result-date {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-          margin-top: 15px;
-          color: #89968f;
-          font-size: 11px;
-        }
-
-        .empty-state {
-          padding: 55px 20px;
-          border: 1px solid #e5eee8;
-          border-radius: 17px;
-          background: white;
-          text-align: center;
-        }
-
-        .empty-icon {
-          width: 65px;
-          height: 65px;
-          margin: 0 auto 17px;
-          display: grid;
-          place-items: center;
-          border-radius: 18px;
-          background: #eaf5ef;
-          color: #28765d;
-        }
-
-        .empty-state h3 {
-          margin: 0 0 9px;
-          color: #244c3e;
-        }
-
-        .empty-state p {
-          max-width: 420px;
-          margin: auto;
-          color: #89968f;
-          font-size: 13px;
-          line-height: 1.7;
-        }
-
-        footer {
-          max-width: 1200px;
-          margin: 35px auto 0;
-          padding: 20px 0 5px;
-          border-top: 1px solid #e2ebe5;
-          text-align: center;
-          color: #547267;
-          font-size: 12px;
-          font-weight: 700;
-        }
-
-        @media (max-width: 850px) {
-          .summary-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-
-          .results-list {
-            grid-template-columns: 1fr;
-          }
-        }
-
-        @media (max-width: 520px) {
-          .page {
-            padding: 15px;
-          }
-
-          .brand-icon {
-            width: 42px;
-            height: 42px;
-          }
-
-          .brand h1 {
-            font-size: 19px;
-          }
-
-          .brand span {
-            font-size: 8px;
-          }
-
-          .back-button {
-            padding: 10px;
-            font-size: 12px;
-          }
-
-          .hero {
-            min-height: 155px;
-            padding: 23px 19px;
-          }
-
-          .hero h2 {
-            font-size: 23px;
-          }
-
-          .hero p {
-            max-width: 260px;
-            font-size: 12px;
-          }
-
-          .hero-icon {
-            width: 42px;
-          }
-
-          .summary-grid {
-            gap: 10px;
-          }
-
-          .summary-card {
-            padding: 14px;
-          }
-
-          .summary-card strong {
-            font-size: 20px;
-          }
-
-          .result-card {
-            padding: 17px;
-          }
-        }
-      `}</style>
+        <footer className="zsr-footer">
+          © 2026 ZAMORA · School &amp; College Management
+        </footer>
+      </div>
     </main>
   );
 }
