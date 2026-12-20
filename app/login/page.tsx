@@ -1,11 +1,10 @@
-
 "use client";
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
-type LoginRole = "admin" | "teacher" | "student";
+type LoginRole = "platform_owner" | "admin" | "teacher" | "student";
 
 type LoginResponse = {
   success?: boolean;
@@ -15,6 +14,13 @@ type LoginResponse = {
     refresh_token: string;
   };
 };
+
+const ROLE_TABS: { value: LoginRole; label: string }[] = [
+  { value: "platform_owner", label: "Owner" },
+  { value: "admin", label: "Admin" },
+  { value: "teacher", label: "Teacher" },
+  { value: "student", label: "Student" },
+];
 
 export default function LoginPage() {
   const router = useRouter();
@@ -45,8 +51,8 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      // ADMIN LOGIN
-      if (selectedRole === "admin") {
+      // 1. PLATFORM OWNER LOGIN (Email + Password)
+      if (selectedRole === "platform_owner") {
         const { data, error: loginError } =
           await supabase.auth.signInWithPassword({
             email: loginValue,
@@ -54,7 +60,7 @@ export default function LoginPage() {
           });
 
         if (loginError || !data.user) {
-          throw new Error("Invalid email or password.");
+          throw new Error("Invalid owner email or password.");
         }
 
         const { data: profile, error: profileError } = await supabase
@@ -63,16 +69,63 @@ export default function LoginPage() {
           .eq("id", data.user.id)
           .maybeSingle();
 
-        if (profileError || !profile || profile.role !== "admin") {
+        if (profileError || !profile || profile.role !== "platform_owner") {
           await supabase.auth.signOut();
-          throw new Error("This account does not have administrator access.");
+          throw new Error("This account does not have Platform Owner access.");
         }
 
         router.replace("/");
         return;
       }
 
-      // STUDENT / TEACHER LOGIN
+      // 2. INSTITUTION ADMIN LOGIN (Supports Admin Username + Admin Code OR Email)
+      if (selectedRole === "admin") {
+        const cleanAdmin = loginValue.toLowerCase();
+        const resolvedEmail = cleanAdmin.includes("@")
+          ? cleanAdmin
+          : `${cleanAdmin}@zamora-login.example.com`;
+
+        const { data, error: loginError } =
+          await supabase.auth.signInWithPassword({
+            email: resolvedEmail,
+            password,
+          });
+
+        if (loginError || !data.user) {
+          throw new Error("Invalid Admin Username/Email or Admin Code.");
+        }
+
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("role, institution_id")
+          .eq("id", data.user.id)
+          .maybeSingle();
+
+        if (profileError || !profile || profile.role !== "admin") {
+          await supabase.auth.signOut();
+          throw new Error("This account does not have Institution Admin access.");
+        }
+
+        if (profile.institution_id) {
+          const { data: inst } = await supabase
+            .from("institutions")
+            .select("status")
+            .eq("id", profile.institution_id)
+            .maybeSingle();
+
+          if (inst?.status === "suspended") {
+            await supabase.auth.signOut();
+            throw new Error(
+              "This institution is currently suspended. Please contact the Platform Owner."
+            );
+          }
+        }
+
+        router.replace("/");
+        return;
+      }
+
+      // 3. STUDENT / TEACHER LOGIN
       const response = await fetch("/api/auth/username-login", {
         method: "POST",
         headers: {
@@ -85,7 +138,6 @@ export default function LoginPage() {
         }),
       });
 
-      // Safely read the server response
       const responseText = await response.text();
 
       let result: LoginResponse;
@@ -99,12 +151,9 @@ export default function LoginPage() {
       }
 
       if (!response.ok || !result.success || !result.session) {
-        throw new Error(
-          result.error || "Invalid username or password."
-        );
+        throw new Error(result.error || "Invalid username or password.");
       }
 
-      // Save the Supabase session
       const { error: sessionError } = await supabase.auth.setSession({
         access_token: result.session.access_token,
         refresh_token: result.session.refresh_token,
@@ -114,7 +163,6 @@ export default function LoginPage() {
         throw new Error("Unable to complete login. Please try again.");
       }
 
-      // Verify authenticated user
       const { data: userData, error: userError } =
         await supabase.auth.getUser();
 
@@ -123,25 +171,17 @@ export default function LoginPage() {
         throw new Error("Unable to verify your account.");
       }
 
-      // Verify account role
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
         .select("role")
         .eq("id", userData.user.id)
         .maybeSingle();
 
-      if (
-        profileError ||
-        !profile ||
-        profile.role !== selectedRole
-      ) {
+      if (profileError || !profile || profile.role !== selectedRole) {
         await supabase.auth.signOut();
-        throw new Error(
-          "Your account does not have the selected login role."
-        );
+        throw new Error("Your account does not have the selected login role.");
       }
 
-      // Redirect to the appropriate dashboard
       if (selectedRole === "student") {
         router.replace("/student-dashboard");
       } else {
@@ -190,7 +230,7 @@ export default function LoginPage() {
 
         .login-card {
           width: 100%;
-          max-width: 440px;
+          max-width: 450px;
           padding: 38px 34px;
           border: 1px solid rgba(255, 255, 255, 0.85);
           border-radius: 25px;
@@ -263,8 +303,8 @@ export default function LoginPage() {
 
         .role-options {
           display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 8px;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 7px;
           margin-bottom: 23px;
         }
 
@@ -274,7 +314,7 @@ export default function LoginPage() {
           border-radius: 11px;
           background: #faf9fd;
           color: #716783;
-          font-size: 12px;
+          font-size: 11.5px;
           font-weight: 750;
           cursor: pointer;
           transition: 0.2s;
@@ -412,7 +452,7 @@ export default function LoginPage() {
           }
 
           .role-button {
-            font-size: 11px;
+            font-size: 10.5px;
           }
         }
       `}</style>
@@ -433,38 +473,42 @@ export default function LoginPage() {
           <label className="role-label">SELECT ACCOUNT TYPE</label>
 
           <div className="role-options">
-            {(["admin", "teacher", "student"] as LoginRole[]).map(
-              (role) => (
-                <button
-                  key={role}
-                  type="button"
-                  className={`role-button ${
-                    selectedRole === role ? "active" : ""
-                  }`}
-                  onClick={() => {
-                    setSelectedRole(role);
-                    setError("");
-                    setUsername("");
-                    setPassword("");
-                  }}
-                >
-                  {role.charAt(0).toUpperCase() + role.slice(1)}
-                </button>
-              )
-            )}
+            {ROLE_TABS.map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                className={`role-button ${
+                  selectedRole === tab.value ? "active" : ""
+                }`}
+                onClick={() => {
+                  setSelectedRole(tab.value);
+                  setError("");
+                  setUsername("");
+                  setPassword("");
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <div className="field">
             <label htmlFor="username">
-              {selectedRole === "admin" ? "Email Address" : "Username"}
+              {selectedRole === "platform_owner"
+                ? "Platform Owner Email"
+                : selectedRole === "admin"
+                ? "Admin Username or Email"
+                : "Username"}
             </label>
 
             <input
               id="username"
-              type={selectedRole === "admin" ? "email" : "text"}
+              type={selectedRole === "platform_owner" ? "email" : "text"}
               placeholder={
-                selectedRole === "admin"
-                  ? "Enter your admin email"
+                selectedRole === "platform_owner"
+                  ? "Enter platform owner email"
+                  : selectedRole === "admin"
+                  ? "Enter institution admin username"
                   : "Enter your assigned username"
               }
               value={username}
@@ -475,14 +519,20 @@ export default function LoginPage() {
           </div>
 
           <div className="field">
-            <label htmlFor="password">Password</label>
+            <label htmlFor="password">
+              {selectedRole === "admin" ? "Admin Access Code / Password" : "Password"}
+            </label>
 
             <div className="input-wrap">
               <input
                 id="password"
                 className="password-input"
                 type={showPassword ? "text" : "password"}
-                placeholder="Enter your password"
+                placeholder={
+                  selectedRole === "admin"
+                    ? "Enter your institution admin code"
+                    : "Enter your password"
+                }
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
@@ -505,11 +555,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <button
-            type="submit"
-            className="login-button"
-            disabled={loading}
-          >
+          <button type="submit" className="login-button" disabled={loading}>
             {loading ? "Signing in..." : "SIGN IN"}
           </button>
         </form>
