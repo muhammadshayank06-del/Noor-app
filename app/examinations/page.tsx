@@ -1,10 +1,23 @@
-
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Download,
+  Edit3,
+  FileSpreadsheet,
+  Plus,
+  Printer,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { supabase } from "../../lib/supabase";
-import ManagementLayout from "../components/ManagementLayout";
 
 type SchoolClass = {
   id: string;
@@ -20,36 +33,61 @@ type Examination = {
   academic_year: string;
 };
 
+type ExamSchedule = {
+  id: string;
+  examination_id: string;
+  class_id: string | null;
+  subject_name: string;
+  exam_date: string;
+  start_time: string;
+  end_time: string;
+  room_no: string;
+  total_marks: number;
+};
+
 export default function ExaminationsPage() {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [examinations, setExaminations] = useState<Examination[]>([]);
+  const [schedules, setSchedules] = useState<ExamSchedule[]>([]);
 
+  // Exam form state
   const [name, setName] = useState("");
   const [classId, setClassId] = useState("");
   const [examDate, setExamDate] = useState("");
   const [academicYear, setAcademicYear] = useState("2026-2027");
-
-  const [searchTerm, setSearchTerm] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
 
-  const [notice, setNotice] = useState("");
+  // Date Sheet Builder state (Separate Class & Exam Filter)
+  const [selectedExamId, setSelectedExamId] = useState("");
+  const [selectedSheetClassId, setSelectedSheetClassId] = useState("");
+  const [subjectName, setSubjectName] = useState("");
+  const [paperDate, setPaperDate] = useState("");
+  const [startTime, setStartTime] = useState("09:00 AM");
+  const [endTime, setEndTime] = useState("12:00 PM");
+  const [roomNo, setRoomNo] = useState("Hall A");
+  const [totalMarks, setTotalMarks] = useState("100");
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [uploadingExcel, setUploadingExcel] = useState(false);
+
+  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingPaper, setSavingPaper] = useState(false);
   const [authorized, setAuthorized] = useState(false);
 
   async function verifyAdmin() {
     if (!supabase) {
-      setNotice("Supabase is not configured.");
+      setNotice({ type: "err", text: "Supabase is not configured." });
       setLoading(false);
       return false;
     }
 
-    const { data: authData, error: authError } =
-      await supabase.auth.getUser();
-
+    const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user) {
       await supabase.auth.signOut();
       router.replace("/login");
@@ -76,33 +114,41 @@ export default function ExaminationsPage() {
   }
 
   async function loadData() {
-    if (!supabase) {
-      setNotice("Supabase is not configured.");
-      setLoading(false);
-      return;
-    }
+    if (!supabase) return;
 
-    const [classResult, examResult] = await Promise.all([
-      supabase
-        .from("classes")
-        .select("id, name, section")
-        .order("name"),
-
+    const [classResult, examResult, scheduleResult] = await Promise.all([
+      supabase.from("classes").select("id, name, section").order("name"),
       supabase
         .from("examinations")
         .select("id, name, class_id, exam_date, academic_year")
         .order("created_at", { ascending: false }),
+      supabase
+        .from("exam_schedules")
+        .select("id, examination_id, class_id, subject_name, exam_date, start_time, end_time, room_no, total_marks")
+        .order("exam_date", { ascending: true }),
     ]);
 
     if (classResult.error || examResult.error) {
-      setNotice(
-        classResult.error?.message ||
+      setNotice({
+        type: "err",
+        text:
+          classResult.error?.message ||
           examResult.error?.message ||
-          "Could not load data."
-      );
+          "Could not load examination data.",
+      });
     } else {
-      setClasses(classResult.data || []);
-      setExaminations(examResult.data || []);
+      const loadedClasses = classResult.data || [];
+      const loadedExams = examResult.data || [];
+      setClasses(loadedClasses);
+      setExaminations(loadedExams);
+      setSchedules(scheduleResult.data || []);
+
+      if (!selectedExamId && loadedExams.length > 0) {
+        setSelectedExamId(loadedExams[0].id);
+      }
+      if (!selectedSheetClassId && loadedClasses.length > 0) {
+        setSelectedSheetClassId(loadedClasses[0].id);
+      }
     }
 
     setLoading(false);
@@ -110,23 +156,19 @@ export default function ExaminationsPage() {
 
   useEffect(() => {
     let active = true;
-
     async function initialize() {
       const isAdmin = await verifyAdmin();
-
       if (!active) return;
-
       if (isAdmin) {
         setAuthorized(true);
         await loadData();
       }
     }
-
     void initialize();
-
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
   function resetForm() {
@@ -143,25 +185,22 @@ export default function ExaminationsPage() {
     setClassId(exam.class_id || "");
     setExamDate(exam.exam_date || "");
     setAcademicYear(exam.academic_year || "2026-2027");
-    setNotice("Editing examination: " + exam.name);
-
+    setNotice({ type: "ok", text: `Editing examination: ${exam.name}` });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     if (!supabase || !name.trim()) {
-      setNotice("Please enter the examination name.");
+      setNotice({ type: "err", text: "Please enter the examination name." });
       return;
     }
 
     const isAdmin = await verifyAdmin();
-
     if (!isAdmin) return;
 
     setSaving(true);
-    setNotice("");
+    setNotice(null);
 
     const examinationData = {
       name: name.trim(),
@@ -171,388 +210,1220 @@ export default function ExaminationsPage() {
     };
 
     const result = editingId
-      ? await supabase
-          .from("examinations")
-          .update(examinationData)
-          .eq("id", editingId)
-      : await supabase
-          .from("examinations")
-          .insert(examinationData);
+      ? await supabase.from("examinations").update(examinationData).eq("id", editingId)
+      : await supabase.from("examinations").insert(examinationData).select("id").single();
 
     if (result.error) {
-      setNotice(result.error.message);
+      setNotice({ type: "err", text: result.error.message });
     } else {
-      setNotice(
-        editingId
+      setNotice({
+        type: "ok",
+        text: editingId
           ? "Examination updated successfully."
-          : "Examination added successfully."
-      );
-
+          : "Examination created successfully! You can now build or upload its Date Sheet below.",
+      });
+      if (!editingId && result.data && "id" in result.data) {
+        setSelectedExamId(result.data.id);
+      }
       resetForm();
       await loadData();
     }
-
     setSaving(false);
   }
 
   async function handleDelete(exam: Examination) {
     if (!supabase) return;
-
-    const confirmed = window.confirm(
-      `Are you sure you want to delete "${exam.name}"?`
-    );
-
+    const confirmed = window.confirm(`Are you sure you want to delete "${exam.name}"?`);
     if (!confirmed) return;
 
     const isAdmin = await verifyAdmin();
-
     if (!isAdmin) return;
 
     setDeletingId(exam.id);
-    setNotice("");
+    setNotice(null);
 
-    // Check whether examination results are linked to this examination.
     const { count, error: resultCheckError } = await supabase
       .from("exam_results")
       .select("examination_id", { count: "exact", head: true })
       .eq("examination_id", exam.id);
 
     if (resultCheckError) {
-      setNotice(
-        "Could not check linked exam results. The examination was not deleted. " +
-          resultCheckError.message
-      );
+      setNotice({
+        type: "err",
+        text: "Could not check linked exam results: " + resultCheckError.message,
+      });
       setDeletingId(null);
       return;
     }
 
     if ((count || 0) > 0) {
-      setNotice(
-        "This examination cannot be deleted because exam results are linked to it. " +
-          "Remove or reassign those results first."
-      );
+      setNotice({
+        type: "err",
+        text: "Cannot delete this examination because exam results are linked to it.",
+      });
       setDeletingId(null);
       return;
     }
 
-    const { error } = await supabase
-      .from("examinations")
-      .delete()
-      .eq("id", exam.id);
-
+    const { error } = await supabase.from("examinations").delete().eq("id", exam.id);
     if (error) {
-      setNotice("Could not delete examination: " + error.message);
+      setNotice({ type: "err", text: "Could not delete examination: " + error.message });
     } else {
-      setNotice("Examination deleted successfully.");
-
-      if (editingId === exam.id) {
-        resetForm();
-      }
-
+      setNotice({ type: "ok", text: "Examination deleted successfully." });
+      if (editingId === exam.id) resetForm();
       await loadData();
     }
-
     setDeletingId(null);
   }
 
-  const filteredExaminations = examinations.filter((exam) => {
-    const selectedClass = classes.find(
-      (item) => item.id === exam.class_id
-    );
+  // --- DATE SHEET BUILDER HANDLERS ---
+  function resetPaperForm() {
+    setSubjectName("");
+    setPaperDate("");
+    setStartTime("09:00 AM");
+    setEndTime("12:00 PM");
+    setRoomNo("Hall A");
+    setTotalMarks("100");
+    setEditingScheduleId(null);
+  }
 
+  function handleEditSchedule(item: ExamSchedule) {
+    setEditingScheduleId(item.id);
+    setSelectedExamId(item.examination_id);
+    setSelectedSheetClassId(item.class_id || "");
+    setSubjectName(item.subject_name);
+    setPaperDate(item.exam_date);
+    setStartTime(item.start_time || "09:00 AM");
+    setEndTime(item.end_time || "12:00 PM");
+    setRoomNo(item.room_no || "Hall A");
+    setTotalMarks(String(item.total_marks ?? 100));
+  }
+
+  async function handleSaveSchedule(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!supabase || !selectedExamId) {
+      setNotice({ type: "err", text: "Please select an Examination first." });
+      return;
+    }
+    if (!subjectName.trim() || !paperDate) {
+      setNotice({ type: "err", text: "Please enter both Subject Name and Exam Date." });
+      return;
+    }
+
+    setSavingPaper(true);
+    setNotice(null);
+
+    const payload = {
+      examination_id: selectedExamId,
+      class_id: selectedSheetClassId || null,
+      subject_name: subjectName.trim(),
+      exam_date: paperDate,
+      start_time: startTime.trim() || "09:00 AM",
+      end_time: endTime.trim() || "12:00 PM",
+      room_no: roomNo.trim() || "Hall A",
+      total_marks: Number(totalMarks) || 100,
+    };
+
+    const res = editingScheduleId
+      ? await supabase.from("exam_schedules").update(payload).eq("id", editingScheduleId)
+      : await supabase.from("exam_schedules").insert(payload);
+
+    if (res.error) {
+      setNotice({ type: "err", text: res.error.message });
+    } else {
+      setNotice({
+        type: "ok",
+        text: editingScheduleId
+          ? "Date sheet paper updated."
+          : `Added ${subjectName.trim()} to the class date sheet.`,
+      });
+      resetPaperForm();
+      await loadData();
+    }
+    setSavingPaper(false);
+  }
+
+  async function handleDeleteSchedule(id: string) {
+    if (!supabase) return;
+    const { error } = await supabase.from("exam_schedules").delete().eq("id", id);
+    if (error) {
+      setNotice({ type: "err", text: error.message });
+    } else {
+      setNotice({ type: "ok", text: "Removed paper from date sheet." });
+      await loadData();
+    }
+  }
+
+  // --- EXCEL / CSV DOWNLOAD FOR SELECTED CLASS ---
+  function handleDownloadExcelTemplate() {
+    if (!selectedExam) {
+      setNotice({ type: "err", text: "Select an Examination first to download its Excel Date Sheet." });
+      return;
+    }
+
+    const classLabel = selectedClassObj
+      ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
+      : "All-Classes";
+
+    const headers = [
+      "Subject",
+      "Exam_Date_YYYY_MM_DD",
+      "Start_Time",
+      "End_Time",
+      "Room_No",
+      "Total_Marks",
+    ];
+
+    const rows =
+      activeClassSchedules.length > 0
+        ? activeClassSchedules.map((s) => [
+            `"${s.subject_name.replace(/"/g, '""')}"`,
+            s.exam_date,
+            `"${s.start_time}"`,
+            `"${s.end_time}"`,
+            `"${s.room_no}"`,
+            String(s.total_marks),
+          ])
+        : [
+            ['"English"', "2026-10-15", '"09:00 AM"', '"12:00 PM"', '"Room 101"', "100"],
+            ['"Mathematics"', "2026-10-17", '"09:00 AM"', '"12:00 PM"', '"Room 101"', "100"],
+            ['"Science"', "2026-10-19", '"09:00 AM"', '"12:00 PM"', '"Lab 02"', "100"],
+          ];
+
+    const csvContent =
+      "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${selectedExam.name.replace(/\s+/g, "_")}_${classLabel}_DateSheet.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    setNotice({
+      type: "ok",
+      text: `Downloaded Excel Date Sheet (${classLabel}). Edit the dates/subjects on your laptop, save it, and click "Choose File" to upload & update automatically!`,
+    });
+  }
+
+  // --- EXCEL / CSV DIRECT FILE UPLOAD & UPDATE ---
+  function parseCsvLine(line: string): string[] {
+    const result: string[] = [];
+    let current = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === "," && !inQuotes) {
+        result.push(current.trim());
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    result.push(current.trim());
+    return result;
+  }
+
+  function normalizeDateString(raw: string): string | null {
+    const clean = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+    const dmy = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (dmy) {
+      const [, d, m, y] = dmy;
+      return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+    }
+    const parsed = new Date(clean);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toISOString().slice(0, 10);
+    }
+    return null;
+  }
+
+  async function handleExcelFileUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !supabase) return;
+
+    if (!selectedExamId) {
+      setNotice({ type: "err", text: "Please select an Examination before uploading a Date Sheet file." });
+      e.target.value = "";
+      return;
+    }
+
+    setUploadingExcel(true);
+    setNotice(null);
+
+    try {
+      const text = await file.text();
+      const lines = text
+        .replace(/^\uFEFF/, "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      if (lines.length < 2) {
+        throw new Error("The uploaded file is empty or missing data rows.");
+      }
+
+      const dataLines = lines.slice(1);
+      const parsedRows: Array<{
+        examination_id: string;
+        class_id: string | null;
+        subject_name: string;
+        exam_date: string;
+        start_time: string;
+        end_time: string;
+        room_no: string;
+        total_marks: number;
+      }> = [];
+
+      for (const line of dataLines) {
+        const cols = parseCsvLine(line);
+        const subj = cols[0]?.trim();
+        const isoDate = cols[1] ? normalizeDateString(cols[1]) : null;
+        if (!subj || !isoDate) continue;
+
+        parsedRows.push({
+          examination_id: selectedExamId,
+          class_id: selectedSheetClassId || null,
+          subject_name: subj,
+          exam_date: isoDate,
+          start_time: cols[2]?.trim() || "09:00 AM",
+          end_time: cols[3]?.trim() || "12:00 PM",
+          room_no: cols[4]?.trim() || "Main Hall",
+          total_marks: Number(cols[5]) || 100,
+        });
+      }
+
+      if (parsedRows.length === 0) {
+        throw new Error(
+          "No valid rows found. Make sure Column A has Subject and Column B has Date (YYYY-MM-DD)."
+        );
+      }
+
+      // Sync: update existing matching subjects for this exam + class, insert new ones
+      for (const row of parsedRows) {
+        const existing = schedules.find(
+          (s) =>
+            s.examination_id === row.examination_id &&
+            (s.class_id || "") === (row.class_id || "") &&
+            s.subject_name.toLowerCase() === row.subject_name.toLowerCase()
+        );
+
+        if (existing) {
+          const { error } = await supabase
+            .from("exam_schedules")
+            .update({
+              exam_date: row.exam_date,
+              start_time: row.start_time,
+              end_time: row.end_time,
+              room_no: row.room_no,
+              total_marks: row.total_marks,
+            })
+            .eq("id", existing.id);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from("exam_schedules").insert(row);
+          if (error) throw error;
+        }
+      }
+
+      setNotice({
+        type: "ok",
+        text: `Successfully updated ${parsedRows.length} date sheet paper(s) from "${file.name}"!`,
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to import file.",
+      });
+    } finally {
+      setUploadingExcel(false);
+      e.target.value = "";
+    }
+  }
+
+  function handlePrintDateSheet() {
+    window.print();
+  }
+
+  function getDayName(dateStr: string) {
+    const d = new Date(dateStr + "T00:00:00");
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleDateString("en-US", { weekday: "long" });
+  }
+
+  const filteredExaminations = examinations.filter((exam) => {
+    const selectedClass = classes.find((item) => item.id === exam.class_id);
     const className = selectedClass
       ? `${selectedClass.name} ${selectedClass.section || ""}`
       : "All Classes";
-
-    const searchableText = [
-      exam.name,
-      className,
-      exam.academic_year,
-      exam.exam_date || "",
-    ]
+    const searchableText = [exam.name, className, exam.academic_year, exam.exam_date || ""]
       .join(" ")
       .toLowerCase();
-
     return searchableText.includes(searchTerm.trim().toLowerCase());
+  });
+
+  const selectedExam = examinations.find((e) => e.id === selectedExamId) || null;
+  const selectedClassObj = classes.find((c) => c.id === selectedSheetClassId) || null;
+
+  const activeClassSchedules = schedules.filter((s) => {
+    if (s.examination_id !== selectedExamId) return false;
+    if (!selectedSheetClassId) return s.class_id === null;
+    return s.class_id === selectedSheetClassId;
   });
 
   if (!authorized) {
     return (
-      <div style={{ padding: 30 }}>
+      <div style={{ padding: 40, background: "#faf8f3", minHeight: "100vh", color: "#5c4d3c" }}>
         Verifying administrator access...
       </div>
     );
   }
 
   return (
-    <ManagementLayout
-      title="Examination Management"
-      description="Create, update, search and manage examinations for your college."
-    >
-      <section
-        className="panel"
-        style={{ padding: 20, marginBottom: 20 }}
-      >
-        <h2 style={{ marginTop: 0 }}>
-          {editingId ? "Update Examination" : "Add New Examination"}
-        </h2>
+    <div style={pageShell}>
+      {/* Print-only stylesheet so "Print Class Date Sheet" prints ONLY the official ZAMORA Date Sheet */}
+      <style>{`
+        @media print {
+          body * {
+            visibility: hidden !important;
+          }
+          #printable-datesheet, #printable-datesheet * {
+            visibility: visible !important;
+          }
+          #printable-datesheet {
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            background: #ffffff !important;
+            box-shadow: none !important;
+            border: 2px solid #b68d40 !important;
+            padding: 28px !important;
+          }
+          .no-print {
+            display: none !important;
+          }
+        }
+      `}</style>
 
-        <form onSubmit={handleSubmit}>
-          <div style={{ display: "grid", gap: 14 }}>
-            <label>
-              Examination Name
-              <input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. First Term Examination"
-                style={fieldStyle}
-              />
-            </label>
+      <div style={containerStyle}>
+        {/* Top Luxury Header */}
+        <header style={headerCard} className="no-print">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16 }}>
+            <div>
+              <div style={eyebrowBadge}>
+                <Sparkles size={13} /> ZAMORA EXAMINATION & DATE SHEET SUITE
+              </div>
+              <h1 style={titleStyle}>Examinations & Printable Date Sheets</h1>
+              <p style={subtitleStyle}>
+                Create exams, generate separate class-wise date sheets, download or upload via Excel, and print official schedules.
+              </p>
+            </div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link href="/results" style={goldOutlineBtn}>
+                Manage Exam Results
+              </Link>
+              <Link href="/" style={backBtn}>
+                <ArrowLeft size={16} /> Admin Overview
+              </Link>
+            </div>
+          </div>
 
-            <label>
-              Class
-              <select
-                value={classId}
-                onChange={(e) => setClassId(e.target.value)}
-                style={fieldStyle}
+          {/* KPI Strip */}
+          <div style={kpiGrid}>
+            <div style={kpiBox}>
+              <span style={kpiLabel}>Total Examinations</span>
+              <strong style={kpiValue}>{examinations.length}</strong>
+            </div>
+            <div style={kpiBox}>
+              <span style={kpiLabel}>Scheduled Date Sheet Papers</span>
+              <strong style={kpiValue}>{schedules.length}</strong>
+            </div>
+            <div style={kpiBox}>
+              <span style={kpiLabel}>Active Classes</span>
+              <strong style={kpiValue}>{classes.length}</strong>
+            </div>
+            <div style={kpiBox}>
+              <span style={kpiLabel}>Academic Session</span>
+              <strong style={kpiValue}>2026–2027</strong>
+            </div>
+          </div>
+        </header>
+
+        {notice && (
+          <div
+            className="no-print"
+            role="status"
+            style={{
+              ...noticeBanner,
+              background: notice.type === "ok" ? "#f4fbf7" : "#fff5f5",
+              borderColor: notice.type === "ok" ? "#b7dec8" : "#f1c2c2",
+              color: notice.type === "ok" ? "#1e5b3f" : "#992626",
+            }}
+          >
+            <CheckCircle2 size={18} />
+            <span>{notice.text}</span>
+          </div>
+        )}
+
+        {/* SECTION 1: SEPARATE CLASS DATE SHEET BUILDER, EXCEL SYNC & PRINTABLE SHEET */}
+        <section style={cardStyle}>
+          <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 20 }}>
+            <div>
+              <h2 style={sectionHeading}>
+                <Calendar size={20} color="#b68d40" /> Separate Class Date Sheet & Excel Sync
+              </h2>
+              <p style={mutedText}>
+                Choose an examination and a separate class to build, download in Excel, upload updates, or print its official Date Sheet.
+              </p>
+            </div>
+
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={handleDownloadExcelTemplate}
+                style={excelBtn}
               >
-                <option value="">All Classes / Not selected</option>
+                <Download size={16} /> Download Excel Sheet
+              </button>
 
-                {classes.map((schoolClass) => (
-                  <option key={schoolClass.id} value={schoolClass.id}>
-                    {schoolClass.name}
-                    {schoolClass.section
-                      ? ` - ${schoolClass.section}`
-                      : ""}
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingExcel}
+                style={goldOutlineBtn}
+              >
+                <Upload size={16} />
+                {uploadingExcel ? "Uploading..." : "Choose File & Update"}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,.txt"
+                onChange={handleExcelFileUpload}
+                style={{ display: "none" }}
+              />
+
+              <button
+                type="button"
+                onClick={handlePrintDateSheet}
+                style={goldPrimaryBtn}
+              >
+                <Printer size={16} /> Print Class Date Sheet
+              </button>
+            </div>
+          </div>
+
+          {/* Filter Bar: Select Examination + Separate Class */}
+          <div className="no-print" style={filterBar}>
+            <label style={labelStyle}>
+              1. Select Examination (e.g. First Term Exam)
+              <select
+                value={selectedExamId}
+                onChange={(e) => setSelectedExamId(e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">-- Choose Examination --</option>
+                {examinations.map((exam) => (
+                  <option key={exam.id} value={exam.id}>
+                    {exam.name} ({exam.academic_year})
                   </option>
                 ))}
               </select>
             </label>
 
-            <label>
-              Examination Date
+            <label style={labelStyle}>
+              2. Select Separate Class / Section
+              <select
+                value={selectedSheetClassId}
+                onChange={(e) => setSelectedSheetClassId(e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">All Classes (Combined Schedule)</option>
+                {classes.map((cls) => (
+                  <option key={cls.id} value={cls.id}>
+                    {cls.name} {cls.section ? `- ${cls.section}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {/* Add Single Subject Row Form */}
+          <form onSubmit={handleSaveSchedule} className="no-print" style={paperFormGrid}>
+            <label style={labelStyle}>
+              Subject Name
+              <input
+                value={subjectName}
+                onChange={(e) => setSubjectName(e.target.value)}
+                placeholder="e.g. Mathematics"
+                style={inputStyle}
+              />
+            </label>
+            <label style={labelStyle}>
+              Paper Date
               <input
                 type="date"
-                value={examDate}
-                onChange={(e) => setExamDate(e.target.value)}
-                style={fieldStyle}
+                value={paperDate}
+                onChange={(e) => setPaperDate(e.target.value)}
+                style={inputStyle}
               />
             </label>
-
-            <label>
-              Academic Year
+            <label style={labelStyle}>
+              Start Time
               <input
-                value={academicYear}
-                onChange={(e) => setAcademicYear(e.target.value)}
-                required
-                placeholder="2026-2027"
-                style={fieldStyle}
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                placeholder="09:00 AM"
+                style={inputStyle}
               />
             </label>
-
-            <div
-              style={{
-                display: "flex",
-                gap: 10,
-                flexWrap: "wrap",
-              }}
-            >
-              <button
-                type="submit"
-                disabled={saving}
-                className="primary-btn"
-              >
-                {saving
-                  ? "Saving..."
-                  : editingId
-                    ? "Update Examination"
-                    : "Add Examination"}
+            <label style={labelStyle}>
+              End Time
+              <input
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                placeholder="12:00 PM"
+                style={inputStyle}
+              />
+            </label>
+            <label style={labelStyle}>
+              Room / Hall
+              <input
+                value={roomNo}
+                onChange={(e) => setRoomNo(e.target.value)}
+                placeholder="Hall A"
+                style={inputStyle}
+              />
+            </label>
+            <label style={labelStyle}>
+              Marks
+              <input
+                type="number"
+                value={totalMarks}
+                onChange={(e) => setTotalMarks(e.target.value)}
+                style={inputStyle}
+              />
+            </label>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
+              <button type="submit" disabled={savingPaper} style={goldPrimaryBtn}>
+                <Plus size={16} />
+                {savingPaper ? "Saving..." : editingScheduleId ? "Update" : "Add Paper"}
               </button>
-
-              {editingId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetForm();
-                    setNotice("Editing cancelled.");
-                  }}
-                  disabled={saving}
-                  style={secondaryButtonStyle}
-                >
-                  Cancel Edit
+              {editingScheduleId && (
+                <button type="button" onClick={resetPaperForm} style={backBtn}>
+                  Cancel
                 </button>
               )}
             </div>
-          </div>
-        </form>
+          </form>
 
-        {notice && (
-          <p
-            role="status"
-            style={{
-              marginTop: 14,
-              color: "#245c49",
-              lineHeight: 1.6,
-              overflowWrap: "anywhere",
-            }}
-          >
-            {notice}
-          </p>
-        )}
-      </section>
+          {/* PRINTABLE OFFICIAL ZAMORA CLASS DATE SHEET */}
+          <div id="printable-datesheet" style={printableSheetBox}>
+            <div style={sheetLetterhead}>
+              <div style={{ fontSize: 11, letterSpacing: 2.5, color: "#9c752b", fontWeight: 700 }}>
+                ZAMORA INSTITUTE OF EXCELLENCE • OFFICIAL EXAMINATION SCHEDULE
+              </div>
+              <h3 style={{ margin: "6px 0 4px", fontSize: 22, color: "#2b2115" }}>
+                {selectedExam ? selectedExam.name.toUpperCase() : "EXAMINATION DATE SHEET"}
+              </h3>
+              <div style={{ display: "flex", justifyContent: "center", gap: 20, flexWrap: "wrap", fontSize: 13, color: "#5c4d3c", marginTop: 6 }}>
+                <span>
+                  <strong>Class:</strong>{" "}
+                  {selectedClassObj
+                    ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
+                    : "All Classes"}
+                </span>
+                <span>
+                  <strong>Academic Year:</strong> {selectedExam?.academic_year || "2026-2027"}
+                </span>
+                <span>
+                  <strong>Total Papers:</strong> {activeClassSchedules.length}
+                </span>
+              </div>
+            </div>
 
-      <section className="panel" style={{ padding: 20 }}>
-        <h2 style={{ marginTop: 0 }}>Examination List</h2>
-
-        <input
-          type="search"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search examination, class or academic year..."
-          aria-label="Search examinations"
-          style={{ ...fieldStyle, marginBottom: 18 }}
-        />
-
-        {loading ? (
-          <p>Loading examinations...</p>
-        ) : examinations.length === 0 ? (
-          <p>No examinations added yet.</p>
-        ) : filteredExaminations.length === 0 ? (
-          <p>No examinations match your search.</p>
-        ) : (
-          <div style={{ overflowX: "auto", width: "100%" }}>
-            <table
-              style={{
-                width: "100%",
-                borderCollapse: "collapse",
-                minWidth: 700,
-              }}
-            >
-              <thead>
-                <tr>
-                  <th style={cellStyle}>Examination</th>
-                  <th style={cellStyle}>Class</th>
-                  <th style={cellStyle}>Date</th>
-                  <th style={cellStyle}>Academic Year</th>
-                  <th style={cellStyle}>Actions</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {filteredExaminations.map((exam) => {
-                  const selectedClass = classes.find(
-                    (item) => item.id === exam.class_id
-                  );
-
-                  return (
-                    <tr key={exam.id}>
-                      <td style={cellStyle}>{exam.name}</td>
-
-                      <td style={cellStyle}>
-                        {selectedClass
-                          ? `${selectedClass.name}${
-                              selectedClass.section
-                                ? ` - ${selectedClass.section}`
-                                : ""
-                            }`
-                          : "All Classes"}
-                      </td>
-
-                      <td style={cellStyle}>
-                        {exam.exam_date || "Not set"}
-                      </td>
-
-                      <td style={cellStyle}>
-                        {exam.academic_year}
-                      </td>
-
-                      <td style={cellStyle}>
-                        <div
-                          style={{
-                            display: "flex",
-                            gap: 8,
-                            alignItems: "center",
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleEdit(exam)}
-                            style={editButtonStyle}
-                          >
-                            Edit
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(exam)}
-                            disabled={deletingId === exam.id}
-                            style={deleteButtonStyle}
-                          >
-                            {deletingId === exam.id
-                              ? "Deleting..."
-                              : "Delete"}
-                          </button>
-                        </div>
-                      </td>
+            {activeClassSchedules.length === 0 ? (
+              <div style={{ padding: 28, textAlign: "center", color: "#7c6b56" }}>
+                <FileSpreadsheet size={28} color="#b68d40" style={{ marginBottom: 8 }} />
+                <p style={{ margin: 0, fontWeight: 600 }}>No papers scheduled for this class yet.</p>
+                <p style={{ margin: "4px 0 0", fontSize: 13 }}>
+                  Add subjects above or click <strong>Download Excel Sheet</strong>, fill it on your laptop, and upload it with <strong>Choose File</strong>.
+                </p>
+              </div>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table style={tableStyle}>
+                  <thead>
+                    <tr style={{ background: "#f7f2e7" }}>
+                      <th style={thStyle}>Date</th>
+                      <th style={thStyle}>Day</th>
+                      <th style={thStyle}>Subject</th>
+                      <th style={thStyle}>Timing</th>
+                      <th style={thStyle}>Room / Hall</th>
+                      <th style={thStyle}>Max Marks</th>
+                      <th style={thStyle} className="no-print">
+                        Actions
+                      </th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {activeClassSchedules.map((item) => (
+                      <tr key={item.id}>
+                        <td style={tdStyle}>
+                          <strong>{item.exam_date}</strong>
+                        </td>
+                        <td style={tdStyle}>{getDayName(item.exam_date)}</td>
+                        <td style={tdStyle}>
+                          <span style={subjectPill}>{item.subject_name}</span>
+                        </td>
+                        <td style={tdStyle}>
+                          {item.start_time} – {item.end_time}
+                        </td>
+                        <td style={tdStyle}>{item.room_no || "Main Hall"}</td>
+                        <td style={tdStyle}>{item.total_marks}</td>
+                        <td style={tdStyle} className="no-print">
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => handleEditSchedule(item)}
+                              style={iconActionBtn}
+                              title="Edit paper"
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSchedule(item.id)}
+                              style={iconDeleteBtn}
+                              title="Delete paper"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div style={sheetFooter}>
+              <div>
+                <strong>Important Instructions:</strong> Students must arrive 15 minutes before the paper starts with their ZAMORA Admit Card.
+              </div>
+              <div style={{ textAlign: "right", minWidth: 180 }}>
+                <div style={{ borderTop: "1px solid #8a7356", paddingTop: 4, marginTop: 22, fontSize: 12, fontWeight: 600 }}>
+                  Controller of Examinations
+                </div>
+              </div>
+            </div>
           </div>
-        )}
-      </section>
-    </ManagementLayout>
+        </section>
+
+        {/* SECTION 2: CREATE / EDIT EXAMINATIONS & ALL EXAMS LIST */}
+        <div className="no-print" style={twoColGrid}>
+          <section style={cardStyle}>
+            <h2 style={sectionHeading}>
+              {editingId ? "Update Examination" : "Create New Examination"}
+            </h2>
+            <form onSubmit={handleSubmit} style={{ display: "grid", gap: 14 }}>
+              <label style={labelStyle}>
+                Examination Title
+                <input
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. First Term Examination"
+                  style={inputStyle}
+                />
+              </label>
+
+              <label style={labelStyle}>
+                Target Class (Optional)
+                <select
+                  value={classId}
+                  onChange={(e) => setClassId(e.target.value)}
+                  style={inputStyle}
+                >
+                  <option value="">All Classes / School-Wide</option>
+                  {classes.map((schoolClass) => (
+                    <option key={schoolClass.id} value={schoolClass.id}>
+                      {schoolClass.name}
+                      {schoolClass.section ? ` - ${schoolClass.section}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={labelStyle}>
+                Commencement Date
+                <input
+                  type="date"
+                  value={examDate}
+                  onChange={(e) => setExamDate(e.target.value)}
+                  style={inputStyle}
+                />
+              </label>
+
+              <label style={labelStyle}>
+                Academic Year
+                <input
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(e.target.value)}
+                  required
+                  placeholder="2026-2027"
+                  style={inputStyle}
+                />
+              </label>
+
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
+                <button type="submit" disabled={saving} style={goldPrimaryBtn}>
+                  {saving ? "Saving..." : editingId ? "Update Examination" : "Save Examination"}
+                </button>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetForm();
+                      setNotice(null);
+                    }}
+                    style={backBtn}
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+            </form>
+          </section>
+
+          <section style={cardStyle}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+              <h2 style={{ ...sectionHeading, margin: 0 }}>All Examinations</h2>
+              <div style={{ position: "relative", minWidth: 230, flex: 1, maxWidth: 320 }}>
+                <Search
+                  size={15}
+                  color="#8c7a64"
+                  style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)" }}
+                />
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search exams..."
+                  style={{ ...inputStyle, marginTop: 0, paddingLeft: 34 }}
+                />
+              </div>
+            </div>
+
+            {loading ? (
+              <p style={mutedText}>Loading examinations...</p>
+            ) : filteredExaminations.length === 0 ? (
+              <p style={mutedText}>No examinations found.</p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table style={tableStyle}>
+                  <thead>
+                    <tr style={{ background: "#f7f2e7" }}>
+                      <th style={thStyle}>Examination</th>
+                      <th style={thStyle}>Class</th>
+                      <th style={thStyle}>Start Date</th>
+                      <th style={thStyle}>Session</th>
+                      <th style={thStyle}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredExaminations.map((exam) => {
+                      const cls = classes.find((item) => item.id === exam.class_id);
+                      return (
+                        <tr key={exam.id}>
+                          <td style={tdStyle}>
+                            <strong>{exam.name}</strong>
+                          </td>
+                          <td style={tdStyle}>
+                            {cls ? `${cls.name}${cls.section ? ` - ${cls.section}` : ""}` : "All Classes"}
+                          </td>
+                          <td style={tdStyle}>{exam.exam_date || "Not set"}</td>
+                          <td style={tdStyle}>{exam.academic_year}</td>
+                          <td style={tdStyle}>
+                            <div style={{ display: "flex", gap: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedExamId(exam.id);
+                                  if (exam.class_id) setSelectedSheetClassId(exam.class_id);
+                                  window.scrollTo({ top: 180, behavior: "smooth" });
+                                }}
+                                style={goldSmallBtn}
+                              >
+                                Date Sheet
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleEdit(exam)}
+                                style={iconActionBtn}
+                                title="Edit"
+                              >
+                                <Edit3 size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(exam)}
+                                disabled={deletingId === exam.id}
+                                style={iconDeleteBtn}
+                                title="Delete"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
   );
 }
 
-const fieldStyle: React.CSSProperties = {
+// --- ZAMORA PEARL & GOLD LUXURY STYLES ---
+const pageShell: React.CSSProperties = {
+  minHeight: "100vh",
+  background: "linear-gradient(180deg, #faf8f3 0%, #f3ede0 100%)",
+  color: "#2b2115",
+  padding: "28px 18px 60px",
+  fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+};
+
+const containerStyle: React.CSSProperties = {
+  maxWidth: 1220,
+  margin: "0 auto",
+  display: "grid",
+  gap: 22,
+};
+
+const headerCard: React.CSSProperties = {
+  background: "#fffdf9",
+  border: "1px solid #e6dcc8",
+  borderRadius: 18,
+  padding: 24,
+  boxShadow: "0 10px 30px rgba(84, 63, 30, 0.06)",
+};
+
+const eyebrowBadge: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "5px 12px",
+  borderRadius: 999,
+  background: "#f7f0df",
+  border: "1px solid #e2cfa4",
+  color: "#8f6922",
+  fontSize: 11,
+  fontWeight: 700,
+  letterSpacing: 1.1,
+  marginBottom: 8,
+};
+
+const titleStyle: React.CSSProperties = {
+  margin: "0 0 6px",
+  fontSize: 28,
+  fontWeight: 800,
+  color: "#2b2115",
+};
+
+const subtitleStyle: React.CSSProperties = {
+  margin: 0,
+  color: "#6d5c46",
+  fontSize: 14.5,
+  lineHeight: 1.5,
+};
+
+const kpiGrid: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+  gap: 12,
+  marginTop: 20,
+};
+
+const kpiBox: React.CSSProperties = {
+  background: "#faf6ed",
+  border: "1px solid #eadec6",
+  borderRadius: 12,
+  padding: "12px 16px",
+  display: "flex",
+  flexDirection: "column",
+  gap: 4,
+};
+
+const kpiLabel: React.CSSProperties = {
+  fontSize: 12,
+  color: "#7a6850",
+  fontWeight: 600,
+};
+
+const kpiValue: React.CSSProperties = {
+  fontSize: 22,
+  color: "#2b2115",
+  fontWeight: 800,
+};
+
+const cardStyle: React.CSSProperties = {
+  background: "#fffdf9",
+  border: "1px solid #e6dcc8",
+  borderRadius: 18,
+  padding: 24,
+  boxShadow: "0 8px 24px rgba(84, 63, 30, 0.05)",
+};
+
+const sectionHeading: React.CSSProperties = {
+  margin: "0 0 6px",
+  fontSize: 19,
+  fontWeight: 700,
+  color: "#2b2115",
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+};
+
+const mutedText: React.CSSProperties = {
+  margin: 0,
+  fontSize: 13.5,
+  color: "#6d5c46",
+};
+
+const filterBar: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+  gap: 14,
+  background: "#faf6ed",
+  border: "1px solid #eadec6",
+  borderRadius: 12,
+  padding: 16,
+  marginBottom: 16,
+};
+
+const paperFormGrid: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+  gap: 12,
+  marginBottom: 20,
+  paddingBottom: 18,
+  borderBottom: "1px dashed #e2d5bc",
+};
+
+const twoColGrid: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+  gap: 22,
+};
+
+const printableSheetBox: React.CSSProperties = {
+  background: "#ffffff",
+  border: "1.5px solid #d9c59a",
+  borderRadius: 14,
+  padding: 22,
+};
+
+const sheetLetterhead: React.CSSProperties = {
+  textAlign: "center",
+  borderBottom: "2px solid #e6d7b8",
+  paddingBottom: 14,
+  marginBottom: 16,
+};
+
+const sheetFooter: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "flex-end",
+  flexWrap: "wrap",
+  gap: 16,
+  marginTop: 22,
+  paddingTop: 14,
+  borderTop: "1px solid #ede2cc",
+  fontSize: 12.5,
+  color: "#5c4d3c",
+};
+
+const labelStyle: React.CSSProperties = {
+  display: "block",
+  fontSize: 12.5,
+  fontWeight: 600,
+  color: "#4a3b28",
+};
+
+const inputStyle: React.CSSProperties = {
   display: "block",
   width: "100%",
   boxSizing: "border-box",
-  padding: 12,
-  marginTop: 6,
-  border: "1px solid #d5ddd8",
-  borderRadius: 8,
-  background: "white",
-  color: "#172b27",
-  minHeight: 44,
+  padding: "10px 12px",
+  marginTop: 5,
+  border: "1px solid #dccfb8",
+  borderRadius: 10,
+  background: "#ffffff",
+  color: "#2b2115",
+  fontSize: 14,
+  minHeight: 42,
 };
 
-const cellStyle: React.CSSProperties = {
-  padding: 12,
-  borderBottom: "1px solid #e5eae7",
-  textAlign: "left",
-  whiteSpace: "nowrap",
-};
-
-const secondaryButtonStyle: React.CSSProperties = {
+const goldPrimaryBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
   padding: "10px 16px",
-  border: "1px solid #d5ddd8",
+  borderRadius: 10,
+  border: "1px solid #9f782d",
+  background: "linear-gradient(135deg, #c59b43 0%, #9f782d 100%)",
+  color: "#ffffff",
+  fontWeight: 700,
+  fontSize: 13.5,
+  cursor: "pointer",
+  textDecoration: "none",
+  minHeight: 42,
+};
+
+const goldOutlineBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 15px",
+  borderRadius: 10,
+  border: "1px solid #c59b43",
+  background: "#fbf6ea",
+  color: "#7d5b1b",
+  fontWeight: 700,
+  fontSize: 13.5,
+  cursor: "pointer",
+  textDecoration: "none",
+  minHeight: 42,
+};
+
+const excelBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 15px",
+  borderRadius: 10,
+  border: "1px solid #2b6e49",
+  background: "#eef8f2",
+  color: "#1f5939",
+  fontWeight: 700,
+  fontSize: 13.5,
+  cursor: "pointer",
+  minHeight: 42,
+};
+
+const backBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 15px",
+  borderRadius: 10,
+  border: "1px solid #dccfb8",
+  background: "#faf6ed",
+  color: "#4a3b28",
+  fontWeight: 600,
+  fontSize: 13.5,
+  cursor: "pointer",
+  textDecoration: "none",
+  minHeight: 42,
+};
+
+const goldSmallBtn: React.CSSProperties = {
+  padding: "6px 10px",
   borderRadius: 8,
-  background: "#f4f7f5",
-  color: "#245c49",
+  border: "1px solid #c59b43",
+  background: "#fbf6ea",
+  color: "#7d5b1b",
+  fontWeight: 700,
+  fontSize: 12,
   cursor: "pointer",
-  minHeight: 44,
 };
 
-const editButtonStyle: React.CSSProperties = {
-  padding: "8px 13px",
-  border: "1px solid #d5ddd8",
-  borderRadius: 7,
-  background: "#edf5f1",
-  color: "#245c49",
+const iconActionBtn: React.CSSProperties = {
+  padding: "7px 9px",
+  borderRadius: 8,
+  border: "1px solid #dccfb8",
+  background: "#faf6ed",
+  color: "#4a3b28",
   cursor: "pointer",
-  minHeight: 38,
+  display: "inline-flex",
+  alignItems: "center",
 };
 
-const deleteButtonStyle: React.CSSProperties = {
-  padding: "8px 13px",
-  border: "1px solid #f0d0d0",
-  borderRadius: 7,
-  background: "#fff1f1",
-  color: "#a12d2d",
+const iconDeleteBtn: React.CSSProperties = {
+  padding: "7px 9px",
+  borderRadius: 8,
+  border: "1px solid #f0caca",
+  background: "#fff4f4",
+  color: "#a82828",
   cursor: "pointer",
-  minHeight: 38,
+  display: "inline-flex",
+  alignItems: "center",
+};
+
+const noticeBanner: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  padding: "13px 16px",
+  borderRadius: 12,
+  border: "1px solid",
+  fontSize: 14,
+  fontWeight: 600,
+};
+
+const tableStyle: React.CSSProperties = {
+  width: "100%",
+  borderCollapse: "collapse",
+  minWidth: 620,
+};
+
+const thStyle: React.CSSProperties = {
+  padding: "11px 12px",
+  textAlign: "left",
+  fontSize: 12.5,
+  fontWeight: 700,
+  color: "#5c4d3c",
+  borderBottom: "1px solid #e4d7be",
+};
+
+const tdStyle: React.CSSProperties = {
+  padding: "11px 12px",
+  fontSize: 13.5,
+  color: "#2b2115",
+  borderBottom: "1px solid #f0e8d8",
+};
+
+const subjectPill: React.CSSProperties = {
+  display: "inline-block",
+  padding: "4px 10px",
+  borderRadius: 999,
+  background: "#f7f0df",
+  border: "1px solid #e2cfa4",
+  color: "#735318",
+  fontWeight: 700,
+  fontSize: 12.5,
 };
