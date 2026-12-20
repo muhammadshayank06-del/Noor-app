@@ -114,6 +114,14 @@ const MODULES: ModuleItem[] = [
     background: "#e8f1fc",
   },
   {
+    title: "Examinations & Date Sheet",
+    description: "View & print your class exam date sheet and official report card.",
+    icon: CalendarDays,
+    href: "/student-dashboard/examinations",
+    color: "#8f6b32",
+    background: "#fcf4e3",
+  },
+  {
     title: "Exam Results",
     description: "View your examination results and grades.",
     icon: ClipboardList,
@@ -1934,9 +1942,9 @@ export default function StudentDashboard() {
             <button
               type="button"
               className="zsd-panel-link"
-              onClick={() => router.push("/student-dashboard/results")}
+              onClick={() => router.push("/student-dashboard/examinations")}
             >
-              <span>View exam results</span>
+              <span>Open date sheet &amp; report card</span>
               <ArrowRight size={15} />
             </button>
           </div>
