@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { createClient as createServerSupabase } from "../../../lib/supabase/server";
@@ -15,7 +14,7 @@ const adminClient = createClient(supabaseUrl, serviceRoleKey, {
   },
 });
 
-type AccountType = "teacher" | "student";
+type AccountType = "admin" | "teacher" | "student";
 
 type PersonRecord = {
   id: string;
@@ -65,7 +64,7 @@ async function authorize() {
 }
 
 function validAccountType(value: unknown): value is AccountType {
-  return value === "teacher" || value === "student";
+  return value === "admin" || value === "teacher" || value === "student";
 }
 
 export async function GET(request: NextRequest) {
@@ -83,7 +82,7 @@ export async function GET(request: NextRequest) {
 
     const type = request.nextUrl.searchParams.get("type");
 
-    if (!validAccountType(type)) {
+    if (type !== "teacher" && type !== "student") {
       return NextResponse.json(
         { error: "Invalid account type." },
         { status: 400 }
@@ -188,6 +187,12 @@ export async function POST(request: NextRequest) {
     recordId =
       typeof body.record_id === "string" ? body.record_id : "";
 
+    const institutionIdInput =
+      typeof body.institution_id === "string" ? body.institution_id : "";
+
+    const fullNameInput =
+      typeof body.full_name === "string" ? body.full_name.trim() : "";
+
     const username =
       typeof body.username === "string"
         ? body.username.trim().toLowerCase()
@@ -198,16 +203,16 @@ export async function POST(request: NextRequest) {
 
     const accountType = body.account_type;
 
-    if (!recordId || !username || !password) {
+    if (!validAccountType(accountType)) {
       return NextResponse.json(
-        { error: "Please provide the required account details." },
+        { error: "Invalid account type." },
         { status: 400 }
       );
     }
 
-    if (!validAccountType(accountType)) {
+    if (!username || !password) {
       return NextResponse.json(
-        { error: "Invalid account type." },
+        { error: "Please provide username and password." },
         { status: 400 }
       );
     }
@@ -225,6 +230,134 @@ export async function POST(request: NextRequest) {
     if (password.length < 8) {
       return NextResponse.json(
         { error: "Password must contain at least 8 characters." },
+        { status: 400 }
+      );
+    }
+
+    // --- BRANCH A: PLATFORM OWNER PROVISIONING AN INSTITUTION ADMIN ---
+    if (accountType === "admin") {
+      if (auth.profile.role !== "platform_owner") {
+        return NextResponse.json(
+          { error: "Only the Platform Owner can create Institution Admin accounts." },
+          { status: 403 }
+        );
+      }
+
+      if (!institutionIdInput) {
+        return NextResponse.json(
+          { error: "Institution ID is required to create an Institution Admin." },
+          { status: 400 }
+        );
+      }
+
+      const { data: inst, error: instErr } = await adminClient
+        .from("institutions")
+        .select("id, name")
+        .eq("id", institutionIdInput)
+        .maybeSingle();
+
+      if (instErr || !inst) {
+        return NextResponse.json(
+          { error: "Target institution was not found." },
+          { status: 404 }
+        );
+      }
+
+      const { data: duplicateUsername, error: duplicateError } =
+        await adminClient
+          .from("user_login_accounts")
+          .select("id")
+          .ilike("username", username)
+          .maybeSingle();
+
+      if (duplicateError) {
+        return NextResponse.json(
+          { error: duplicateError.message },
+          { status: 500 }
+        );
+      }
+
+      if (duplicateUsername) {
+        return NextResponse.json(
+          { error: "This admin username is already in use." },
+          { status: 409 }
+        );
+      }
+
+      const internalEmail = `${username}@zamora-login.example.com`;
+      const adminDisplayName = fullNameInput || `${inst.name} Admin`;
+
+      const { data: userData, error: userError } =
+        await adminClient.auth.admin.createUser({
+          email: internalEmail,
+          password,
+          email_confirm: true,
+          user_metadata: {
+            full_name: adminDisplayName,
+            username,
+            role: "admin",
+            institution_id: inst.id,
+          },
+        });
+
+      if (userError || !userData.user) {
+        return NextResponse.json(
+          {
+            error:
+              userError?.message || "Unable to create Institution Admin account.",
+          },
+          { status: 400 }
+        );
+      }
+
+      createdUserId = userData.user.id;
+
+      const { error: profileError } = await adminClient
+        .from("profiles")
+        .upsert(
+          {
+            id: createdUserId,
+            email: internalEmail,
+            full_name: adminDisplayName,
+            role: "admin",
+            institution_id: inst.id,
+          },
+          { onConflict: "id" }
+        );
+
+      if (profileError) {
+        throw new Error(profileError.message);
+      }
+
+      createdProfile = true;
+
+      const { error: accountError } = await adminClient
+        .from("user_login_accounts")
+        .insert({
+          user_id: createdUserId,
+          username,
+          role: "admin",
+          institution_id: inst.id,
+        });
+
+      if (accountError) {
+        throw new Error(accountError.message);
+      }
+
+      createdAccount = true;
+
+      return NextResponse.json({
+        success: true,
+        message: "Institution Admin account created successfully.",
+        username,
+        user_id: createdUserId,
+      });
+    }
+
+    // --- BRANCH B: INSTITUTION ADMIN CREATING TEACHER OR STUDENT LOGIN ---
+    if (!recordId) {
+      return NextResponse.json(
+        { error: "Please provide the required account details." },
         { status: 400 }
       );
     }
@@ -271,8 +404,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify that the student and selected class
-    // belong to exactly the same institution.
     if (accountType === "student") {
       if (!person.class_id) {
         return NextResponse.json(
