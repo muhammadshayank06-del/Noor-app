@@ -74,7 +74,20 @@ const nullableNumber = (value: string): number | null => {
 };
 
 const formatSalary = (salary: number | null) =>
-  salary !== null && salary !== undefined ? salary.toLocaleString() : "-";
+  salary !== null && salary !== undefined
+    ? `Rs. ${salary.toLocaleString("en-PK")}`
+    : "-";
+
+const formatJoiningDate = (value: string | null) => {
+  if (!value) return "-";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString("en-PK", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+};
 
 const getInitials = (name: string) => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -88,7 +101,7 @@ const ZAMORA_TEACHERS_CSS = `
     width: 100%;
     max-width: 1320px;
     margin: 0 auto;
-    padding: 24px 16px 48px;
+    padding: 18px 14px 48px;
     color: #30344b;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
@@ -101,7 +114,7 @@ const ZAMORA_TEACHERS_CSS = `
 
   @media (min-width: 640px) {
     .zamora-teachers-page {
-      padding: 32px 24px 64px;
+      padding: 28px 24px 64px;
     }
   }
 
@@ -110,9 +123,9 @@ const ZAMORA_TEACHERS_CSS = `
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    padding: 24px 22px;
-    margin-bottom: 22px;
+    gap: 16px;
+    padding: 22px 20px;
+    margin-bottom: 18px;
     border: 1px solid #dfc99f;
     border-radius: 18px;
     background:
@@ -127,7 +140,7 @@ const ZAMORA_TEACHERS_CSS = `
       flex-direction: row;
       align-items: center;
       justify-content: space-between;
-      padding: 30px 34px;
+      padding: 28px 32px;
     }
   }
 
@@ -135,11 +148,11 @@ const ZAMORA_TEACHERS_CSS = `
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 5px 11px;
-    margin-bottom: 10px;
+    padding: 4px 11px;
+    margin-bottom: 8px;
     border: 1px solid #ddc99f;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.88);
     color: #92713f;
     font-size: 10px;
     font-weight: 800;
@@ -157,9 +170,9 @@ const ZAMORA_TEACHERS_CSS = `
   .zt-title {
     margin: 0;
     color: #454258;
-    font-size: 24px;
+    font-size: 23px;
     font-weight: 800;
-    letter-spacing: -0.5px;
+    letter-spacing: -0.4px;
     line-height: 1.2;
   }
 
@@ -170,11 +183,11 @@ const ZAMORA_TEACHERS_CSS = `
   }
 
   .zt-subtitle {
-    margin: 6px 0 0;
+    margin: 5px 0 0;
     max-width: 600px;
     color: #7d798a;
     font-size: 13px;
-    line-height: 1.55;
+    line-height: 1.5;
   }
 
   .zt-btn-primary {
@@ -182,7 +195,7 @@ const ZAMORA_TEACHERS_CSS = `
     align-items: center;
     justify-content: center;
     gap: 8px;
-    min-height: 44px;
+    min-height: 43px;
     padding: 0 20px;
     border: 1px solid #b9985d;
     border-radius: 12px;
@@ -214,10 +227,10 @@ const ZAMORA_TEACHERS_CSS = `
     min-height: 40px;
     padding: 0 14px;
     border: 1px solid #e1d5c0;
-    border-radius: 10px;
+    border-radius: 11px;
     background: linear-gradient(145deg, #fffefa, #f8f3e9);
-    color: #5c5569;
-    font-size: 12px;
+    color: #454258;
+    font-size: 12.5px;
     font-weight: 700;
     cursor: pointer;
     transition: border-color 0.18s ease, background 0.18s ease;
@@ -236,10 +249,10 @@ const ZAMORA_TEACHERS_CSS = `
     min-height: 40px;
     padding: 0 14px;
     border: 1px solid #f2cfd6;
-    border-radius: 10px;
+    border-radius: 11px;
     background: #fff6f8;
     color: #b84a62;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 700;
     cursor: pointer;
     transition: background 0.18s ease, border-color 0.18s ease;
@@ -256,7 +269,7 @@ const ZAMORA_TEACHERS_CSS = `
     justify-content: space-between;
     gap: 12px;
     padding: 13px 16px;
-    margin-bottom: 18px;
+    margin-bottom: 16px;
     border-radius: 12px;
     font-size: 13px;
     line-height: 1.5;
@@ -285,16 +298,18 @@ const ZAMORA_TEACHERS_CSS = `
     flex-shrink: 0;
   }
 
+  /* Compact 3-Column KPI Strip */
   .zt-stats-grid {
     display: grid;
-    grid-template-columns: 1fr;
-    gap: 14px;
-    margin-bottom: 20px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
   }
 
   @media (min-width: 640px) {
     .zt-stats-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
     }
   }
 
@@ -302,22 +317,31 @@ const ZAMORA_TEACHERS_CSS = `
     position: relative;
     overflow: hidden;
     display: flex;
-    align-items: center;
+    flex-direction: column;
     justify-content: space-between;
-    gap: 14px;
-    padding: 18px 20px;
+    gap: 8px;
+    padding: 13px 12px;
     border: 1px solid #e8dfd0;
-    border-radius: 16px;
+    border-radius: 15px;
     background: linear-gradient(145deg, #fffefa, #fbf8f1);
-    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+    box-shadow: 0 5px 16px rgba(89, 72, 39, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zt-stat-card {
+      flex-direction: row;
+      align-items: center;
+      padding: 18px 20px;
+      border-radius: 16px;
+    }
   }
 
   .zt-stat-card::before {
     content: "";
     position: absolute;
     top: 0;
-    left: 18px;
-    right: 18px;
+    left: 12px;
+    right: 12px;
     height: 3px;
     border-radius: 0 0 4px 4px;
   }
@@ -337,27 +361,46 @@ const ZAMORA_TEACHERS_CSS = `
   .zt-stat-label {
     margin: 0;
     color: #85899b;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.8px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
     text-transform: uppercase;
   }
 
+  @media (min-width: 640px) {
+    .zt-stat-label {
+      font-size: 11px;
+    }
+  }
+
   .zt-stat-value {
-    margin: 6px 0 0;
+    margin: 4px 0 0;
     color: #3d3a4f;
-    font-size: 28px;
+    font-size: 22px;
     font-weight: 800;
     line-height: 1.1;
   }
 
+  @media (min-width: 640px) {
+    .zt-stat-value {
+      font-size: 28px;
+      margin-top: 6px;
+    }
+  }
+
   .zt-stat-icon {
-    width: 44px;
-    height: 44px;
-    flex-shrink: 0;
-    display: grid;
-    place-items: center;
-    border-radius: 13px;
+    display: none;
+  }
+
+  @media (min-width: 640px) {
+    .zt-stat-icon {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      border-radius: 13px;
+    }
   }
 
   .zt-stat-icon.gold {
@@ -376,24 +419,32 @@ const ZAMORA_TEACHERS_CSS = `
   }
 
   .zt-toolbar {
-    padding: 16px 18px;
-    margin-bottom: 20px;
+    padding: 14px 16px;
+    margin-bottom: 18px;
     border: 1px solid #e8dfd0;
     border-radius: 16px;
     background: linear-gradient(145deg, #fffefa, #fbf8f1);
     box-shadow: 0 6px 20px rgba(89, 72, 39, 0.04);
   }
 
+  @media (min-width: 640px) {
+    .zt-toolbar {
+      padding: 16px 18px;
+      margin-bottom: 20px;
+    }
+  }
+
   .zt-toolbar-controls {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
 
   @media (min-width: 640px) {
     .zt-toolbar-controls {
       flex-direction: row;
       align-items: center;
+      gap: 12px;
     }
   }
 
@@ -455,8 +506,8 @@ const ZAMORA_TEACHERS_CSS = `
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-top: 12px;
-    padding-top: 12px;
+    margin-top: 11px;
+    padding-top: 11px;
     border-top: 1px solid #f0e9dc;
     color: #85899b;
     font-size: 12px;
@@ -523,10 +574,10 @@ const ZAMORA_TEACHERS_CSS = `
     flex-direction: column;
     justify-content: space-between;
     padding: 18px;
-    border: 1px solid #e8dfd0;
-    border-radius: 16px;
+    border: 1px solid #e6dac4;
+    border-radius: 18px;
     background: linear-gradient(145deg, #fffefa, #fbf8f1);
-    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+    box-shadow: 0 8px 22px rgba(89, 72, 39, 0.06);
   }
 
   .zt-card-top {
@@ -539,28 +590,28 @@ const ZAMORA_TEACHERS_CSS = `
   .zt-teacher-identity {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: 12px;
     min-width: 0;
   }
 
   .zt-avatar {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     flex-shrink: 0;
     display: grid;
     place-items: center;
     border: 1px solid #dfc693;
-    border-radius: 12px;
+    border-radius: 13px;
     background: linear-gradient(145deg, #f7e8c9, #e3c88b);
     color: #6b4f26;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 800;
   }
 
   .zt-teacher-name {
     margin: 0;
     color: #3d3a4f;
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 800;
     word-break: break-word;
   }
@@ -569,16 +620,17 @@ const ZAMORA_TEACHERS_CSS = `
     margin: 2px 0 0;
     color: #85899b;
     font-size: 12px;
+    text-transform: capitalize;
   }
 
   .zt-card-details {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-    margin: 16px 0;
-    padding: 13px;
+    margin: 15px 0;
+    padding: 13px 14px;
     border: 1px solid #efe7d8;
-    border-radius: 12px;
+    border-radius: 13px;
     background: #fcfaf4;
   }
 
@@ -590,8 +642,8 @@ const ZAMORA_TEACHERS_CSS = `
     display: block;
     color: #9396a6;
     font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.5px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
     text-transform: uppercase;
   }
 
@@ -600,7 +652,7 @@ const ZAMORA_TEACHERS_CSS = `
     margin-top: 3px;
     color: #3d3a4f;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 700;
     word-break: break-word;
   }
 
@@ -1244,11 +1296,11 @@ export default function TeachersPage() {
         </div>
       )}
 
-      {/* KPI SUMMARY CARDS */}
+      {/* COMPACT KPI SUMMARY STRIP */}
       <section className="zt-stats-grid">
         <div className="zt-stat-card gold">
           <div>
-            <p className="zt-stat-label">Total Teachers</p>
+            <p className="zt-stat-label">Total Staff</p>
             <p className="zt-stat-value">{loading ? "-" : teachers.length}</p>
           </div>
           <div className="zt-stat-icon gold">
@@ -1270,7 +1322,7 @@ export default function TeachersPage() {
 
         <div className="zt-stat-card green">
           <div>
-            <p className="zt-stat-label">Active Staff</p>
+            <p className="zt-stat-label">Active</p>
             <p className="zt-stat-value">{loading ? "-" : activeCount}</p>
           </div>
           <div className="zt-stat-icon green">
@@ -1290,7 +1342,7 @@ export default function TeachersPage() {
 
         <div className="zt-stat-card slate">
           <div>
-            <p className="zt-stat-label">Inactive Staff</p>
+            <p className="zt-stat-label">Inactive</p>
             <p className="zt-stat-value">{loading ? "-" : inactiveCount}</p>
           </div>
           <div className="zt-stat-icon slate">
@@ -1331,7 +1383,7 @@ export default function TeachersPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, employee no, email, phone, or role..."
+              placeholder="Search name, ID, email or phone..."
               className="zt-input"
             />
           </div>
@@ -1434,6 +1486,27 @@ export default function TeachersPage() {
                       {formatSalary(teacher.salary)}
                     </span>
                   </div>
+
+                  {teacher.joining_date && (
+                    <div>
+                      <span className="zt-detail-label">Joined</span>
+                      <span className="zt-detail-value">
+                        {formatJoiningDate(teacher.joining_date)}
+                      </span>
+                    </div>
+                  )}
+
+                  {teacher.gender && (
+                    <div>
+                      <span className="zt-detail-label">Gender</span>
+                      <span
+                        className="zt-detail-value"
+                        style={{ textTransform: "capitalize" }}
+                      >
+                        {teacher.gender}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
