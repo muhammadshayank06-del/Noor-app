@@ -81,6 +81,8 @@ export async function GET(request: NextRequest) {
     if ("error" in auth) return auth.error;
 
     const type = request.nextUrl.searchParams.get("type");
+    const requestedInstitutionId =
+      request.nextUrl.searchParams.get("institution_id");
 
     if (type !== "teacher" && type !== "student") {
       return NextResponse.json(
@@ -89,10 +91,25 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const { data: records, error: recordsError } = await adminClient
+    const targetInstitutionId =
+      auth.profile.role === "admin"
+        ? auth.profile.institution_id
+        : requestedInstitutionId || null;
+
+    if (auth.profile.role === "admin" && !targetInstitutionId) {
+      return NextResponse.json({ people: [] });
+    }
+
+    let query = adminClient
       .from(type === "teacher" ? "teachers" : "students")
       .select("id, full_name, profile_id, institution_id")
       .order("full_name");
+
+    if (targetInstitutionId) {
+      query = query.eq("institution_id", targetInstitutionId);
+    }
+
+    const { data: records, error: recordsError } = await query;
 
     if (recordsError) {
       return NextResponse.json(
@@ -101,16 +118,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const filteredRecords = (records || []).filter((record) => {
-      if (
-        auth.profile.institution_id &&
-        record.institution_id !== auth.profile.institution_id
-      ) {
-        return false;
-      }
-
-      return true;
-    });
+    const filteredRecords = records || [];
 
     const profileIds = filteredRecords
       .map((record) => record.profile_id)
@@ -354,7 +362,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // --- BRANCH B: INSTITUTION ADMIN CREATING TEACHER OR STUDENT LOGIN ---
+    // --- BRANCH B: ADMIN / PLATFORM OWNER CREATING TEACHER OR STUDENT LOGIN ---
     if (!recordId) {
       return NextResponse.json(
         { error: "Please provide the required account details." },
@@ -395,6 +403,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (
+      auth.profile.role === "admin" &&
       auth.profile.institution_id &&
       person.institution_id !== auth.profile.institution_id
     ) {
@@ -446,6 +455,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (
+        auth.profile.role === "admin" &&
         auth.profile.institution_id &&
         studentClass.institution_id !== auth.profile.institution_id
       ) {
@@ -516,6 +526,7 @@ export async function POST(request: NextRequest) {
           full_name: person.full_name,
           username,
           role: accountType,
+          institution_id: person.institution_id,
         },
       });
 
