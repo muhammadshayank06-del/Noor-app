@@ -12,6 +12,12 @@ const SIDEBAR_HOME_ROUTES = new Set([
 ]);
 
 const GLOBAL_BACK_CSS = `
+  html, body {
+    max-width: 100vw;
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+
   .zamora-global-back-bar {
     position: sticky;
     top: 0;
@@ -102,6 +108,10 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover"
+        />
         <title>ZAMORA | School Management System</title>
         <meta
           name="description"
@@ -111,26 +121,24 @@ export default function RootLayout({
         <meta name="theme-color" content="#f8f5ee" />
       </head>
       <body>
+        <style dangerouslySetInnerHTML={{ __html: GLOBAL_BACK_CSS }} />
         {showBackBar && (
-          <>
-            <style dangerouslySetInnerHTML={{ __html: GLOBAL_BACK_CSS }} />
-            <div className="zamora-global-back-bar">
-              <button
-                type="button"
-                className="zamora-global-back-btn"
-                onClick={handleBackToSidebar}
-                aria-label="Back to Sidebar"
-              >
-                <ArrowLeft size={16} />
-                <span>Back to Sidebar</span>
-              </button>
+          <div className="zamora-global-back-bar">
+            <button
+              type="button"
+              className="zamora-global-back-btn"
+              onClick={handleBackToSidebar}
+              aria-label="Back to Sidebar"
+            >
+              <ArrowLeft size={16} />
+              <span>Back to Sidebar</span>
+            </button>
 
-              <span className="zamora-global-back-brand">
-                <LayoutGrid size={13} />
-                ZAMORA
-              </span>
-            </div>
-          </>
+            <span className="zamora-global-back-brand">
+              <LayoutGrid size={13} />
+              ZAMORA
+            </span>
+          </div>
         )}
         {children}
       </body>
