@@ -465,6 +465,7 @@ const ZAMORA_TEACHER_ANNOUNCEMENTS_CSS = `
 `;
 
 export default function TeacherAnnouncementsPage() {
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -495,7 +496,7 @@ export default function TeacherAnnouncementsPage() {
 
       const { data: profile, error: profileError } = await client
         .from("profiles")
-        .select("role")
+        .select("role, institution_id")
         .eq("id", user.id)
         .single();
 
@@ -504,9 +505,38 @@ export default function TeacherAnnouncementsPage() {
         return;
       }
 
+      let activeInstitutionId = profile.institution_id || "";
+
+      if (!activeInstitutionId) {
+        const { data: teacherRec } = await client
+          .from("teachers")
+          .select("institution_id")
+          .eq("profile_id", user.id)
+          .maybeSingle();
+
+        activeInstitutionId = teacherRec?.institution_id || "";
+      }
+
+      if (!activeInstitutionId) {
+        throw new Error(
+          "Your teacher account is not linked to an institution."
+        );
+      }
+
+      const { data: inst } = await client
+        .from("institutions")
+        .select("name")
+        .eq("id", activeInstitutionId)
+        .maybeSingle();
+
+      if (inst?.name) {
+        setInstitutionName(inst.name);
+      }
+
       const { data, error: announcementError } = await client
         .from("announcements")
         .select("id,title,body,audience,published,created_at")
+        .eq("institution_id", activeInstitutionId)
         .eq("published", true)
         .in("audience", ["all", "teachers"])
         .order("created_at", { ascending: false });
@@ -571,7 +601,7 @@ export default function TeacherAnnouncementsPage() {
 
           <div className="zta-nav-brand">
             <Bell size={16} />
-            <span>ZAMORA</span>
+            <span>{institutionName}</span>
           </div>
         </nav>
 
