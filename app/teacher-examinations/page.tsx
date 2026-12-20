@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -14,6 +13,7 @@ import {
   Search,
   AlertCircle,
   CheckCircle2,
+  Sparkles,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
@@ -46,6 +46,528 @@ type ExamResult = {
   total_marks: number;
   obtained_marks: number;
 };
+
+const getInitials = (name: string | null) => {
+  const clean = (name || "").trim();
+  if (!clean) return "S";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+  return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+};
+
+const ZAMORA_TEACHER_EXAMS_CSS = `
+  .zte-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zte-shell *,
+  .zte-shell *::before,
+  .zte-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zte-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zte-container {
+    width: 100%;
+    max-width: 1150px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zte-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zte-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zte-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zte-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  /* HERO HEADER */
+  .zte-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zte-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 36px;
+    }
+  }
+
+  .zte-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zte-hero-title {
+    margin: 11px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 31px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zte-hero-subtitle {
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .zte-hero-emblem {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .zte-hero-emblem {
+      width: 84px;
+      height: 84px;
+      flex-shrink: 0;
+      border-radius: 24px;
+      border: 1px solid #e2cfa8;
+      background: linear-gradient(145deg, #fffdf9, #f5e6c8);
+      color: #a67f3e;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 20px rgba(166, 127, 62, 0.14);
+    }
+  }
+
+  /* ALERTS */
+  .zte-alert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border-radius: 13px;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .zte-alert.error {
+    border: 1px solid #f4cfd6;
+    background: #fff2f4;
+    color: #a83850;
+  }
+
+  .zte-alert.success {
+    border: 1px solid #c5e6d5;
+    background: #eefaf4;
+    color: #236b4c;
+  }
+
+  /* CARD & FORM */
+  .zte-card {
+    padding: 20px 18px;
+    margin-bottom: 24px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zte-card {
+      padding: 26px;
+      margin-bottom: 28px;
+    }
+  }
+
+  .zte-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .zte-section-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .zte-section-icon {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zte-section-head h2 {
+    margin: 0;
+    color: #3a374c;
+    font-size: 18.5px;
+    font-weight: 800;
+  }
+
+  .zte-section-head p {
+    margin: 3px 0 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  .zte-form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+
+  @media (min-width: 680px) {
+    .zte-form-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 17px;
+    }
+  }
+
+  .zte-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    color: #555266;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zte-input {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 14px;
+    border: 1px solid #e2d7c3;
+    border-radius: 12px;
+    background: #fffefb;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zte-input:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  .zte-input:disabled {
+    background: #f5f2ea;
+    color: #8c8999;
+    cursor: not-allowed;
+  }
+
+  .zte-submit-btn {
+    margin-top: 20px;
+    min-height: 44px;
+    padding: 0 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(167, 134, 75, 0.24);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zte-submit-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(167, 134, 75, 0.34);
+  }
+
+  .zte-submit-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+
+  /* SEARCH BAR */
+  .zte-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    margin-bottom: 16px;
+    border: 1px solid #e2d7c3;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #8f6d37;
+  }
+
+  .zte-search-wrap input {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 0;
+    border: 0;
+    background: transparent;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+  }
+
+  /* RESULTS LIST */
+  .zte-results-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .zte-result-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 16px 18px;
+    border: 1px solid #e7decb;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #ffffff, #fcf9f2);
+    box-shadow: 0 5px 16px rgba(96, 78, 44, 0.04);
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zte-result-card:hover {
+    border-color: #cfb074;
+    box-shadow: 0 8px 22px rgba(150, 120, 66, 0.09);
+  }
+
+  .zte-result-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .zte-avatar {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #dfc693;
+    background: linear-gradient(145deg, #f8e9cb, #e6cc93);
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
+  }
+
+  .zte-result-info {
+    min-width: 0;
+  }
+
+  .zte-result-info h3 {
+    margin: 0;
+    color: #363447;
+    font-size: 15px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  .zte-result-adm {
+    margin: 3px 0 8px;
+    color: #848799;
+    font-size: 11.5px;
+  }
+
+  .zte-result-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .zte-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 9px;
+    border-radius: 7px;
+    border: 1px solid #e6dac1;
+    background: #faf4e6;
+    color: #7d5d2b;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .zte-marks-box {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf7ec;
+  }
+
+  .zte-marks-score {
+    color: #3a374c;
+    font-size: 16px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .zte-marks-pct {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  .zte-marks-pct.pass {
+    background: #e6f5ee;
+    color: #267353;
+  }
+
+  .zte-marks-pct.low {
+    background: #fff1f3;
+    color: #a83850;
+  }
+
+  /* EMPTY & LOADING */
+  .zte-empty {
+    padding: 38px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 16px;
+    background: #fcfaf4;
+    text-align: center;
+    color: #9b7435;
+  }
+
+  .zte-empty h2 {
+    margin: 12px 0 6px;
+    color: #3a374c;
+    font-size: 17px;
+  }
+
+  .zte-empty p {
+    max-width: 440px;
+    margin: 0 auto;
+    color: #848799;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .zte-loading {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #faf8f3;
+    color: #4b485c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .zte-spin {
+    animation: zteSpin 1s linear infinite;
+  }
+
+  @keyframes zteSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .zte-footer {
+    margin-top: 34px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    color: #848799;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+`;
 
 export default function TeacherExaminationsPage() {
   const router = useRouter();
@@ -138,9 +660,7 @@ export default function TeacherExaminationsPage() {
 
       const classIds = Array.from(
         new Set(
-          (timetable ?? [])
-            .map((item) => item.class_id)
-            .filter(Boolean)
+          (timetable ?? []).map((item) => item.class_id).filter(Boolean)
         )
       );
 
@@ -185,8 +705,7 @@ export default function TeacherExaminationsPage() {
       const allowedClassIds = new Set(classIds);
 
       const allowedExaminations = ((examData ?? []) as Examination[]).filter(
-        (exam) =>
-          exam.class_id === null || allowedClassIds.has(exam.class_id)
+        (exam) => exam.class_id === null || allowedClassIds.has(exam.class_id)
       );
 
       setClasses(assignedClasses);
@@ -232,9 +751,7 @@ export default function TeacherExaminationsPage() {
     void loadPage();
   }, [loadPage]);
 
-  const selectedExam = examinations.find(
-    (exam) => exam.id === examinationId
-  );
+  const selectedExam = examinations.find((exam) => exam.id === examinationId);
 
   const eligibleStudents = students.filter(
     (student) =>
@@ -243,14 +760,6 @@ export default function TeacherExaminationsPage() {
         selectedExam.class_id === null ||
         selectedExam.class_id === student.class_id)
   );
-
-  const filteredStudents = eligibleStudents.filter((student) => {
-    const name = (student.full_name ?? "").toLowerCase();
-    const admission = student.admission_no.toLowerCase();
-    const query = search.toLowerCase();
-
-    return name.includes(query) || admission.includes(query);
-  });
 
   function getClassName(id: string | null) {
     const item = classes.find((schoolClass) => schoolClass.id === id);
@@ -290,8 +799,7 @@ export default function TeacherExaminationsPage() {
       (result) =>
         result.examination_id === examinationId &&
         result.student_id === value &&
-        result.subject.trim().toLowerCase() ===
-          subject.trim().toLowerCase()
+        result.subject.trim().toLowerCase() === subject.trim().toLowerCase()
     );
 
     if (existing) {
@@ -389,14 +897,9 @@ export default function TeacherExaminationsPage() {
         throw new Error("The selected student does not belong to this class.");
       }
 
-      const exam = examinations.find(
-        (item) => item.id === examinationId
-      );
+      const exam = examinations.find((item) => item.id === examinationId);
 
-      if (
-        !exam ||
-        (exam.class_id !== null && exam.class_id !== classId)
-      ) {
+      if (!exam || (exam.class_id !== null && exam.class_id !== classId)) {
         throw new Error("This examination is not available for this class.");
       }
 
@@ -404,8 +907,7 @@ export default function TeacherExaminationsPage() {
         (result) =>
           result.examination_id === examinationId &&
           result.student_id === studentId &&
-          result.subject.trim().toLowerCase() ===
-            subject.trim().toLowerCase()
+          result.subject.trim().toLowerCase() === subject.trim().toLowerCase()
       );
 
       const values = {
@@ -426,9 +928,7 @@ export default function TeacherExaminationsPage() {
 
         setResults((current) =>
           current.map((result) =>
-            result.id === existing.id
-              ? { ...result, ...values }
-              : result
+            result.id === existing.id ? { ...result, ...values } : result
           )
         );
 
@@ -444,10 +944,7 @@ export default function TeacherExaminationsPage() {
 
         if (insertError) throw insertError;
 
-        setResults((current) => [
-          inserted as ExamResult,
-          ...current,
-        ]);
+        setResults((current) => [inserted as ExamResult, ...current]);
 
         setSuccess("Examination marks saved successfully.");
       }
@@ -468,272 +965,273 @@ export default function TeacherExaminationsPage() {
 
   if (loading) {
     return (
-      <main className="loading">
-        <Loader2 size={38} className="spinner" />
-        <p>Loading examinations...</p>
-
-        <style jsx>{`
-          .loading {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 12px;
-            background: #f4f8f6;
-            color: #31574c;
-            font-family: Arial, sans-serif;
-          }
-
-          .spinner {
-            animation: spin 1s linear infinite;
-          }
-
-          @keyframes spin {
-            to { transform: rotate(360deg); }
-          }
-        `}</style>
+      <main className="zte-loading">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_EXAMS_CSS }}
+        />
+        <Loader2 size={36} className="zte-spin" color="#b99250" />
+        <p style={{ fontSize: 14, fontWeight: 600 }}>Loading examinations...</p>
       </main>
     );
   }
 
+  const filteredResults = results.filter((result) => {
+    const student = students.find((item) => item.id === result.student_id);
+    const query = search.toLowerCase();
+
+    return (
+      (student?.full_name ?? "").toLowerCase().includes(query) ||
+      (student?.admission_no ?? "").toLowerCase().includes(query) ||
+      result.subject.toLowerCase().includes(query)
+    );
+  });
+
   return (
-    <main className="page">
-      <header className="topbar">
-        <Link href="/teacher-dashboard" className="back-button">
-          <ArrowLeft size={18} />
-          Dashboard
-        </Link>
+    <main className="zte-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_EXAMS_CSS }}
+      />
 
-        <div className="brand">
-          <GraduationCap size={25} />
-          <strong>ZAMORA</strong>
-        </div>
-      </header>
+      <div className="zte-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zte-nav">
+          <Link href="/teacher-dashboard" className="zte-back-link">
+            <ArrowLeft size={15} />
+            <span>Back to Teacher Portal</span>
+          </Link>
 
-      <section className="hero">
-        <div>
-          <span className="eyebrow">TEACHER SERVICES</span>
-          <h1>Examination Marks</h1>
-          <p>
-            Enter and manage examination results for your assigned classes.
-          </p>
-        </div>
+          <div className="zte-nav-brand">
+            <GraduationCap size={18} />
+            <span>ZAMORA</span>
+          </div>
+        </nav>
 
-        <div className="hero-icon">
-          <ClipboardList size={45} />
-        </div>
-      </section>
+        {/* HERO HEADER */}
+        <section className="zte-hero">
+          <div>
+            <span className="zte-pill">
+              <Sparkles size={12} />
+              TEACHER SERVICES
+            </span>
+            <h1 className="zte-hero-title">Examination Marks</h1>
+            <p className="zte-hero-subtitle">
+              Enter, update, and review examination results for your assigned
+              classes.
+            </p>
+          </div>
 
-      {error && (
-        <div className="message error">
-          <AlertCircle size={18} />
-          {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="message success">
-          <CheckCircle2 size={18} />
-          {success}
-        </div>
-      )}
-
-      {classes.length === 0 ? (
-        <section className="empty">
-          <AlertCircle size={35} />
-          <h2>No assigned classes</h2>
-          <p>
-            Your administrator must assign a class through the timetable
-            before you can enter examination marks.
-          </p>
+          <div className="zte-hero-emblem" aria-hidden="true">
+            <ClipboardList size={42} strokeWidth={1.6} />
+          </div>
         </section>
-      ) : examinations.length === 0 ? (
-        <section className="empty">
-          <ClipboardList size={35} />
-          <h2>No examinations available</h2>
-          <p>
-            Ask your administrator to create an examination for your
-            assigned class.
-          </p>
-        </section>
-      ) : (
-        <>
-          <section className="form-card">
-            <div className="section-title">
-              <div className="section-icon">
-                <BookOpen size={21} />
-              </div>
-              <div>
-                <h2>Enter Student Marks</h2>
-                <p>
-                  Select an examination and student, then enter the marks.
-                </p>
-              </div>
-            </div>
 
-            <form onSubmit={saveMarks}>
-              <div className="form-grid">
-                <label>
-                  Examination *
-                  <select
-                    value={examinationId}
-                    onChange={(event) =>
-                      handleExamChange(event.target.value)
-                    }
-                    required
-                  >
-                    <option value="">Select examination</option>
-                    {examinations.map((exam) => (
-                      <option key={exam.id} value={exam.id}>
-                        {exam.name} · {exam.academic_year}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+        {/* STATUS ALERTS */}
+        {error && (
+          <div className="zte-alert error" role="alert">
+            <AlertCircle size={18} />
+            <span>{error}</span>
+          </div>
+        )}
 
-                <label>
-                  Class *
-                  <select
-                    value={classId}
-                    onChange={(event) =>
-                      handleClassChange(event.target.value)
-                    }
-                    required
-                    disabled={!!selectedExam?.class_id}
-                  >
-                    <option value="">Select assigned class</option>
-                    {classes.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                        {item.section ? ` - ${item.section}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+        {success && (
+          <div className="zte-alert success" role="status">
+            <CheckCircle2 size={18} />
+            <span>{success}</span>
+          </div>
+        )}
 
-                <label>
-                  Student *
-                  <select
-                    value={studentId}
-                    onChange={(event) =>
-                      handleStudentChange(event.target.value)
-                    }
-                    required
-                    disabled={!classId}
-                  >
-                    <option value="">Select student</option>
-                    {eligibleStudents.map((student) => (
-                      <option key={student.id} value={student.id}>
-                        {student.full_name || "Unnamed student"} ·{" "}
-                        {student.admission_no}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label>
-                  Subject *
-                  <input
-                    value={subject}
-                    onChange={(event) => {
-                      setSubject(event.target.value);
-                      setObtainedMarks("");
-                    }}
-                    placeholder="e.g. English"
-                    required
-                    maxLength={100}
-                  />
-                </label>
-
-                <label>
-                  Total Marks *
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    value={totalMarks}
-                    onChange={(event) => setTotalMarks(event.target.value)}
-                    required
-                  />
-                </label>
-
-                <label>
-                  Obtained Marks *
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    max={totalMarks || undefined}
-                    value={obtainedMarks}
-                    onChange={(event) =>
-                      setObtainedMarks(event.target.value)
-                    }
-                    placeholder="Enter obtained marks"
-                    required
-                  />
-                </label>
-              </div>
-
-              <button
-                className="submit-button"
-                type="submit"
-                disabled={saving}
-              >
-                {saving ? (
-                  <>
-                    <Loader2 size={17} className="spinner" />
-                    Saving...
-                  </>
-                ) : (
-                  <>
-                    <Save size={18} />
-                    Save Examination Marks
-                  </>
-                )}
-              </button>
-            </form>
+        {classes.length === 0 ? (
+          <section className="zte-empty">
+            <AlertCircle size={35} style={{ margin: "0 auto" }} />
+            <h2>No assigned classes</h2>
+            <p>
+              Your administrator must assign a class through the timetable
+              before you can enter examination marks.
+            </p>
           </section>
-
-          <section className="list-section">
-            <div className="section-title list-heading">
-              <div>
-                <h2>Recorded Results</h2>
-                <p>
-                  {results.length} result
-                  {results.length === 1 ? "" : "s"} for your assigned students
-                </p>
+        ) : examinations.length === 0 ? (
+          <section className="zte-empty">
+            <ClipboardList size={35} style={{ margin: "0 auto" }} />
+            <h2>No examinations available</h2>
+            <p>
+              Ask your administrator to create an examination for your assigned
+              class.
+            </p>
+          </section>
+        ) : (
+          <>
+            {/* MARKS ENTRY FORM */}
+            <section className="zte-card">
+              <div className="zte-section-head">
+                <div className="zte-section-title-group">
+                  <div className="zte-section-icon">
+                    <BookOpen size={20} />
+                  </div>
+                  <div>
+                    <h2>Enter Student Marks</h2>
+                    <p>
+                      Select an examination and student, then enter the marks
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div className="list-icon">
-                <GraduationCap size={23} />
+              <form onSubmit={saveMarks}>
+                <div className="zte-form-grid">
+                  <label className="zte-field">
+                    <span>Examination *</span>
+                    <select
+                      className="zte-input"
+                      value={examinationId}
+                      onChange={(event) => handleExamChange(event.target.value)}
+                      required
+                    >
+                      <option value="">Select examination</option>
+                      {examinations.map((exam) => (
+                        <option key={exam.id} value={exam.id}>
+                          {exam.name} · {exam.academic_year}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="zte-field">
+                    <span>Class *</span>
+                    <select
+                      className="zte-input"
+                      value={classId}
+                      onChange={(event) =>
+                        handleClassChange(event.target.value)
+                      }
+                      required
+                      disabled={!!selectedExam?.class_id}
+                    >
+                      <option value="">Select assigned class</option>
+                      {classes.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                          {item.section ? ` - ${item.section}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="zte-field">
+                    <span>Student *</span>
+                    <select
+                      className="zte-input"
+                      value={studentId}
+                      onChange={(event) =>
+                        handleStudentChange(event.target.value)
+                      }
+                      required
+                      disabled={!classId}
+                    >
+                      <option value="">Select student</option>
+                      {eligibleStudents.map((student) => (
+                        <option key={student.id} value={student.id}>
+                          {student.full_name || "Unnamed student"} ·{" "}
+                          {student.admission_no}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="zte-field">
+                    <span>Subject *</span>
+                    <input
+                      className="zte-input"
+                      value={subject}
+                      onChange={(event) => {
+                        setSubject(event.target.value);
+                        setObtainedMarks("");
+                      }}
+                      placeholder="e.g. English"
+                      required
+                      maxLength={100}
+                    />
+                  </label>
+
+                  <label className="zte-field">
+                    <span>Total Marks *</span>
+                    <input
+                      type="number"
+                      className="zte-input"
+                      min="1"
+                      step="any"
+                      value={totalMarks}
+                      onChange={(event) => setTotalMarks(event.target.value)}
+                      required
+                    />
+                  </label>
+
+                  <label className="zte-field">
+                    <span>Obtained Marks *</span>
+                    <input
+                      type="number"
+                      className="zte-input"
+                      min="0"
+                      step="any"
+                      max={totalMarks || undefined}
+                      value={obtainedMarks}
+                      onChange={(event) =>
+                        setObtainedMarks(event.target.value)
+                      }
+                      placeholder="Enter obtained marks"
+                      required
+                    />
+                  </label>
+                </div>
+
+                <button
+                  className="zte-submit-btn"
+                  type="submit"
+                  disabled={saving}
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 size={17} className="zte-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save size={17} />
+                      <span>Save Examination Marks</span>
+                    </>
+                  )}
+                </button>
+              </form>
+            </section>
+
+            {/* RECORDED RESULTS */}
+            <section style={{ marginBottom: 32 }}>
+              <div className="zte-section-head">
+                <div className="zte-section-title-group">
+                  <div className="zte-section-icon">
+                    <GraduationCap size={20} />
+                  </div>
+                  <div>
+                    <h2>Recorded Results</h2>
+                    <p>
+                      {results.length} result
+                      {results.length === 1 ? "" : "s"} for your assigned
+                      students
+                    </p>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            <div className="search-box">
-              <Search size={18} />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search students by name or admission number..."
-              />
-            </div>
+              <div className="zte-search-wrap">
+                <Search size={17} />
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search students by name, admission number, or subject..."
+                />
+              </div>
 
-            <div className="results-list">
-              {results
-                .filter((result) => {
-                  const student = students.find(
-                    (item) => item.id === result.student_id
-                  );
-
-                  const query = search.toLowerCase();
-
-                  return (
-                    (student?.full_name ?? "").toLowerCase().includes(query) ||
-                    (student?.admission_no ?? "").toLowerCase().includes(query)
-                  );
-                })
-                .map((result) => {
+              <div className="zte-results-list">
+                {filteredResults.map((result) => {
                   const student = students.find(
                     (item) => item.id === result.student_id
                   );
@@ -747,462 +1245,67 @@ export default function TeacherExaminationsPage() {
                       ? (result.obtained_marks / result.total_marks) * 100
                       : 0;
 
+                  const isPassing = percentage >= 40;
+
                   return (
-                    <article className="result-card" key={result.id}>
-                      <div className="result-info">
-                        <h3>{student?.full_name || "Unnamed student"}</h3>
-                        <p>
-                          {student?.admission_no || "No admission number"}
-                        </p>
-                        <div className="result-meta">
-                          <span>{exam?.name || "Examination"}</span>
-                          <span>{result.subject}</span>
-                          <span>{getClassName(student?.class_id ?? null)}</span>
+                    <article className="zte-result-card" key={result.id}>
+                      <div className="zte-result-left">
+                        <div className="zte-avatar">
+                          {getInitials(student?.full_name ?? null)}
+                        </div>
+
+                        <div className="zte-result-info">
+                          <h3>{student?.full_name || "Unnamed student"}</h3>
+                          <p className="zte-result-adm">
+                            {student?.admission_no || "No admission number"}
+                          </p>
+                          <div className="zte-result-tags">
+                            <span className="zte-tag">
+                              {exam?.name || "Examination"}
+                            </span>
+                            <span className="zte-tag">{result.subject}</span>
+                            <span className="zte-tag">
+                              {getClassName(student?.class_id ?? null)}
+                            </span>
+                          </div>
                         </div>
                       </div>
 
-                      <div className="marks">
-                        <strong>
+                      <div className="zte-marks-box">
+                        <strong className="zte-marks-score">
                           {result.obtained_marks}/{result.total_marks}
                         </strong>
-                        <span>{percentage.toFixed(1)}%</span>
+                        <span
+                          className={`zte-marks-pct ${
+                            isPassing ? "pass" : "low"
+                          }`}
+                        >
+                          {percentage.toFixed(1)}%
+                        </span>
                       </div>
                     </article>
                   );
                 })}
 
-              {results.length === 0 && (
-                <div className="empty-list">
-                  <ClipboardList size={32} />
-                  <p>No examination results have been recorded yet.</p>
-                </div>
-              )}
-            </div>
-          </section>
-        </>
-      )}
+                {filteredResults.length === 0 && (
+                  <div className="zte-empty">
+                    <ClipboardList size={32} style={{ margin: "0 auto" }} />
+                    <p style={{ marginTop: 10 }}>
+                      {results.length === 0
+                        ? "No examination results have been recorded yet."
+                        : "No matching examination results found."}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </section>
+          </>
+        )}
 
-      <footer>
-        © 2026 ZAMORA · School & College Management
-      </footer>
-
-      <style jsx>{`
-        * {
-          box-sizing: border-box;
-        }
-
-        .page {
-          min-height: 100vh;
-          padding: 24px;
-          background: #f4f8f6;
-          color: #193d32;
-          font-family: Arial, Helvetica, sans-serif;
-        }
-
-        .topbar {
-          max-width: 1150px;
-          margin: 0 auto 25px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-        }
-
-        .back-button {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 10px 14px;
-          border: 1px solid #dce7e1;
-          border-radius: 10px;
-          background: white;
-          color: #31574c;
-          font-size: 13px;
-          font-weight: 700;
-          text-decoration: none;
-        }
-
-        .brand {
-          display: flex;
-          align-items: center;
-          gap: 9px;
-          color: #174c3d;
-          letter-spacing: 1.5px;
-        }
-
-        .hero {
-          max-width: 1150px;
-          min-height: 170px;
-          margin: 0 auto 23px;
-          padding: 30px 35px;
-          border-radius: 20px;
-          background: linear-gradient(115deg, #174c3d, #28765d);
-          color: white;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 15px;
-        }
-
-        .eyebrow {
-          font-size: 10px;
-          font-weight: 800;
-          letter-spacing: 1.5px;
-          color: #d3e9dd;
-        }
-
-        .hero h1 {
-          margin: 12px 0 8px;
-          font-size: clamp(23px, 4vw, 32px);
-        }
-
-        .hero p {
-          margin: 0;
-          color: #e0eee8;
-          font-size: 13px;
-          line-height: 1.6;
-        }
-
-        .hero-icon {
-          width: 85px;
-          height: 85px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 50%;
-          background: rgba(255,255,255,0.12);
-        }
-
-        .form-card,
-        .list-section,
-        .message,
-        .empty {
-          max-width: 1150px;
-          margin-left: auto;
-          margin-right: auto;
-        }
-
-        .form-card {
-          margin-bottom: 28px;
-          padding: 25px;
-          border: 1px solid #e5eee8;
-          border-radius: 18px;
-          background: white;
-          box-shadow: 0 5px 20px rgba(24,65,48,0.035);
-        }
-
-        .section-title {
-          display: flex;
-          align-items: center;
-          gap: 13px;
-          margin-bottom: 22px;
-        }
-
-        .section-icon,
-        .list-icon {
-          width: 44px;
-          height: 44px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 13px;
-          background: #e9f8ef;
-          color: #16794b;
-        }
-
-        .section-title h2 {
-          margin: 0;
-          font-size: 19px;
-        }
-
-        .section-title p {
-          margin: 6px 0 0;
-          color: #87958e;
-          font-size: 12px;
-        }
-
-        .form-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-          gap: 17px;
-        }
-
-        label {
-          display: flex;
-          flex-direction: column;
-          gap: 8px;
-          color: #456356;
-          font-size: 12px;
-          font-weight: 700;
-        }
-
-        input,
-        select {
-          width: 100%;
-          min-width: 0;
-          padding: 12px 13px;
-          border: 1px solid #dfe9e3;
-          border-radius: 10px;
-          outline: none;
-          background: #fbfdfb;
-          color: #244c3e;
-          font-family: inherit;
-          font-size: 13px;
-        }
-
-        input:focus,
-        select:focus {
-          border-color: #28765d;
-          box-shadow: 0 0 0 3px rgba(40,118,93,0.09);
-        }
-
-        input:disabled,
-        select:disabled {
-          background: #f0f3f1;
-          color: #87958e;
-        }
-
-        .submit-button {
-          margin-top: 20px;
-          padding: 12px 19px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          gap: 9px;
-          border: 0;
-          border-radius: 10px;
-          background: #174c3d;
-          color: white;
-          font-size: 13px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-
-        .submit-button:disabled {
-          opacity: 0.65;
-          cursor: wait;
-        }
-
-        .list-section {
-          margin-bottom: 35px;
-        }
-
-        .list-heading {
-          justify-content: space-between;
-        }
-
-        .list-heading h2 {
-          margin: 0;
-          font-size: 21px;
-        }
-
-        .list-heading p {
-          margin: 6px 0 0;
-          color: #87958e;
-          font-size: 12px;
-        }
-
-        .search-box {
-          display: flex;
-          align-items: center;
-          gap: 9px;
-          padding: 2px 12px;
-          margin-bottom: 15px;
-          border: 1px solid #dfe9e3;
-          border-radius: 10px;
-          background: white;
-          color: #87958e;
-        }
-
-        .search-box input {
-          border: 0;
-          background: transparent;
-          box-shadow: none;
-        }
-
-        .results-list {
-          display: flex;
-          flex-direction: column;
-          gap: 10px;
-        }
-
-        .result-card {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 15px;
-          padding: 17px 19px;
-          border: 1px solid #e5eee8;
-          border-radius: 13px;
-          background: white;
-        }
-
-        .result-info {
-          min-width: 0;
-        }
-
-        .result-info h3 {
-          margin: 0;
-          color: #244c3e;
-          font-size: 14px;
-          overflow-wrap: anywhere;
-        }
-
-        .result-info p {
-          margin: 5px 0 9px;
-          color: #87958e;
-          font-size: 11px;
-        }
-
-        .result-meta {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 7px;
-        }
-
-        .result-meta span {
-          padding: 5px 8px;
-          border-radius: 7px;
-          background: #f0f6f2;
-          color: #557264;
-          font-size: 10px;
-        }
-
-        .marks {
-          min-width: 85px;
-          display: flex;
-          flex-direction: column;
-          align-items: flex-end;
-          gap: 5px;
-        }
-
-        .marks strong {
-          color: #174c3d;
-          font-size: 18px;
-        }
-
-        .marks span {
-          color: #28765d;
-          font-size: 12px;
-          font-weight: 700;
-        }
-
-        .empty,
-        .empty-list {
-          padding: 38px 20px;
-          border: 1px dashed #d8e6dd;
-          border-radius: 16px;
-          background: white;
-          text-align: center;
-          color: #28765d;
-        }
-
-        .empty h2 {
-          margin: 12px 0 8px;
-          color: #244c3e;
-        }
-
-        .empty p,
-        .empty-list p {
-          max-width: 440px;
-          margin: 0 auto;
-          color: #87958e;
-          font-size: 13px;
-          line-height: 1.7;
-        }
-
-        .message {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          padding: 13px 16px;
-          margin-bottom: 16px;
-          border-radius: 10px;
-          font-size: 13px;
-          line-height: 1.5;
-        }
-
-        .error {
-          background: #fff0f0;
-          color: #b83e3e;
-        }
-
-        .success {
-          background: #eaf8ef;
-          color: #16794b;
-        }
-
-        .spinner {
-          animation: spin 1s linear infinite;
-        }
-
-        footer {
-          max-width: 1150px;
-          margin: 35px auto 0;
-          padding: 20px 0;
-          border-top: 1px solid #e2ebe5;
-          color: #829088;
-          text-align: center;
-          font-size: 11px;
-        }
-
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-
-        @media (max-width: 700px) {
-          .page {
-            padding: 15px;
-          }
-
-          .hero {
-            padding: 24px 19px;
-          }
-
-          .hero-icon {
-            width: 58px;
-            height: 58px;
-          }
-
-          .form-card {
-            padding: 18px;
-          }
-
-          .form-grid {
-            grid-template-columns: 1fr;
-            gap: 14px;
-          }
-
-          .result-card {
-            align-items: flex-start;
-            padding: 15px;
-          }
-        }
-
-        @media (max-width: 380px) {
-          .brand {
-            font-size: 13px;
-          }
-
-          .back-button {
-            padding: 9px 10px;
-            font-size: 11px;
-          }
-
-          .hero h1 {
-            font-size: 21px;
-          }
-
-          .marks {
-            min-width: 70px;
-          }
-
-          .marks strong {
-            font-size: 15px;
-          }
-        }
-      `}</style>
+        <footer className="zte-footer">
+          © 2026 ZAMORA · School &amp; College Management
+        </footer>
+      </div>
     </main>
   );
 }
