@@ -15,6 +15,7 @@ import {
   Send,
   FileText,
   ExternalLink,
+  Sparkles,
 } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "../../../lib/supabase";
@@ -49,6 +50,682 @@ type Draft = {
   fileUrl: string;
 };
 
+const ZAMORA_STUDENT_HOMEWORK_CSS = `
+  /* Suppress any global admin sidebar or "Back to Sidebar" bar on Student Portal */
+  body:has(.zsh-shell) aside,
+  body:has(.zsh-shell) [data-sidebar],
+  body:has(.zsh-shell) .sidebar-back-bar,
+  body:has(.zsh-shell) [aria-label*="sidebar" i],
+  body:has(.zsh-shell) [aria-label*="Back to Sidebar" i] {
+    display: none !important;
+  }
+
+  .zsh-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zsh-shell *,
+  .zsh-shell *::before,
+  .zsh-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zsh-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zsh-container {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zsh-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zsh-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zsh-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zsh-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  /* HERO HEADER */
+  .zsh-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 24px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zsh-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 36px;
+    }
+  }
+
+  .zsh-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zsh-hero-title {
+    margin: 11px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 31px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zsh-hero-subtitle {
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  /* ALERTS */
+  .zsh-alert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border-radius: 13px;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .zsh-alert.error {
+    background: #fff2f4;
+    border: 1px solid #f4cfd6;
+    color: #a83850;
+  }
+
+  .zsh-alert.success {
+    background: #eefaf4;
+    border: 1px solid #c5e6d5;
+    color: #236b4c;
+  }
+
+  /* 4-CARD KPI SUMMARY */
+  .zsh-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+    margin-bottom: 24px;
+  }
+
+  @media (min-width: 820px) {
+    .zsh-stats-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 15px;
+    }
+  }
+
+  .zsh-stat-card {
+    position: relative;
+    overflow: hidden;
+    min-width: 0;
+    padding: 17px 16px;
+    border: 1px solid #e8dfd0;
+    border-radius: 17px;
+    background: linear-gradient(145deg, #ffffff, #fcf9f2);
+    box-shadow: 0 6px 18px rgba(96, 78, 44, 0.04);
+  }
+
+  .zsh-stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zsh-stat-card.azure::before {
+    background: linear-gradient(90deg, #8ab7e8, #2b6cb0);
+  }
+
+  .zsh-stat-card.sage::before {
+    background: linear-gradient(90deg, #7ec2a5, #3b8d6e);
+  }
+
+  .zsh-stat-card.lavender::before {
+    background: linear-gradient(90deg, #b5a7de, #7b68b8);
+  }
+
+  .zsh-stat-card.gold::before {
+    background: linear-gradient(90deg, #ebd094, #c2954b);
+  }
+
+  .zsh-stat-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 11px;
+  }
+
+  .zsh-stat-icon.azure {
+    background: #e8f1fc;
+    color: #2b6cb0;
+  }
+
+  .zsh-stat-icon.sage {
+    background: #e7f5ee;
+    color: #2b7a5b;
+  }
+
+  .zsh-stat-icon.lavender {
+    background: #f0ecfb;
+    color: #6b56a8;
+  }
+
+  .zsh-stat-icon.gold {
+    background: #fbf0d8;
+    color: #9e7330;
+  }
+
+  .zsh-stat-label {
+    display: block;
+    color: #848799;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .zsh-stat-val {
+    margin: 5px 0 0;
+    color: #363447;
+    font-size: 25px;
+    font-weight: 800;
+  }
+
+  /* ASSIGNED HOMEWORK PANEL */
+  .zsh-section {
+    padding: 20px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zsh-section {
+      padding: 26px;
+    }
+  }
+
+  .zsh-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .zsh-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .zsh-badge-icon {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zsh-section-head h2 {
+    margin: 0;
+    color: #3a374c;
+    font-size: 18.5px;
+    font-weight: 800;
+  }
+
+  .zsh-section-head p {
+    margin: 3px 0 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  .zsh-count-chip {
+    padding: 6px 12px;
+    border: 1px solid #e4cfa3;
+    border-radius: 999px;
+    background: #f8edd5;
+    color: #8b672e;
+    font-size: 11.5px;
+    font-weight: 800;
+  }
+
+  /* HOMEWORK GRID */
+  .zsh-hw-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  @media (min-width: 820px) {
+    .zsh-hw-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+  }
+
+  .zsh-hw-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 19px 18px;
+    border: 1px solid #ebe2d0;
+    border-radius: 17px;
+    background: linear-gradient(145deg, #fffefb, #faf6ed);
+    overflow-wrap: anywhere;
+  }
+
+  @media (min-width: 640px) {
+    .zsh-hw-card {
+      padding: 21px;
+    }
+  }
+
+  .zsh-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .zsh-subj-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zsh-status-pill {
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 10.5px;
+    font-weight: 800;
+  }
+
+  .zsh-subj-tag {
+    margin: 15px 0 4px;
+    color: #9b7435;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .zsh-hw-title {
+    margin: 0 0 10px;
+    color: #363447;
+    font-size: 18px;
+    font-weight: 800;
+    line-height: 1.3;
+  }
+
+  .zsh-hw-desc {
+    margin: 0 0 14px;
+    color: #6b687c;
+    font-size: 13.5px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+  }
+
+  .zsh-due-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 11px;
+    border: 1px solid #e6d7b8;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #7d5c27;
+    font-size: 12.5px;
+    font-weight: 700;
+    width: fit-content;
+  }
+
+  .zsh-detail-box {
+    margin-top: 14px;
+    padding: 12px 13px;
+    border: 1px solid #ebe2d0;
+    border-radius: 11px;
+    background: #ffffff;
+    color: #363447;
+    font-size: 13px;
+  }
+
+  .zsh-detail-box strong {
+    display: block;
+    margin-bottom: 5px;
+    color: #848799;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .zsh-preserve {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+  }
+
+  .zsh-att-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 11px;
+    padding: 8px 12px;
+    border: 1px solid #cdddf5;
+    border-radius: 10px;
+    background: #eef5fd;
+    color: #2b6cb0;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    width: fit-content;
+  }
+
+  .zsh-feedback-box {
+    margin-top: 12px;
+    padding: 12px 13px;
+    border: 1px solid #c5e6d5;
+    border-radius: 11px;
+    background: #eefaf4;
+    color: #236b4c;
+    font-size: 13px;
+  }
+
+  .zsh-feedback-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 5px;
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+
+  .zsh-marks-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 9px 13px;
+    border: 1px solid #dcd3f7;
+    border-radius: 10px;
+    background: #f2eefc;
+    color: #6b56a8;
+    font-size: 13px;
+    font-weight: 700;
+    width: fit-content;
+  }
+
+  /* SUBMISSION FORM */
+  .zsh-form-box {
+    margin-top: 16px;
+    padding: 15px;
+    border: 1px solid #e2cfa9;
+    border-radius: 14px;
+    background: #ffffff;
+  }
+
+  .zsh-form-title {
+    margin: 0 0 13px;
+    color: #3a374c;
+    font-size: 14.5px;
+    font-weight: 800;
+  }
+
+  .zsh-label {
+    display: block;
+    margin-bottom: 6px;
+    color: #6b687c;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+  }
+
+  .zsh-textarea,
+  .zsh-input {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #dfd2b8;
+    border-radius: 10px;
+    background: #fffdf9;
+    color: #363447;
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zsh-textarea {
+    min-height: 110px;
+    resize: vertical;
+    line-height: 1.6;
+    margin-bottom: 13px;
+  }
+
+  .zsh-textarea:focus,
+  .zsh-input:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.15);
+  }
+
+  .zsh-helper {
+    margin: 6px 0 13px;
+    color: #848799;
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+
+  .zsh-submit-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid #b9985d;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(185, 146, 80, 0.22);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zsh-submit-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(185, 146, 80, 0.3);
+  }
+
+  .zsh-submit-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+
+  .zsh-locked-msg {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: 15px;
+    padding: 12px 13px;
+    border: 1px solid #c5e6d5;
+    border-radius: 11px;
+    background: #eefaf4;
+    color: #236b4c;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  .zsh-card-footer {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: auto;
+    padding-top: 13px;
+    border-top: 1px solid #ebe2d0;
+    color: #848799;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zsh-empty {
+    padding: 42px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 15px;
+    background: #fcfaf4;
+    text-align: center;
+    color: #9b7435;
+  }
+
+  .zsh-empty h3 {
+    margin: 10px 0 5px;
+    color: #3a374c;
+    font-size: 16.5px;
+  }
+
+  .zsh-empty p {
+    margin: 0;
+    color: #848799;
+    font-size: 13px;
+  }
+
+  .zsh-state-screen {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 20px;
+    background: #faf8f3;
+    color: #4b485c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .zsh-footer {
+    margin-top: 32px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    color: #848799;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zsh-spin {
+    animation: zshSpin 1s linear infinite;
+  }
+
+  @keyframes zshSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+`;
+
 export default function StudentHomeworkPage() {
   const router = useRouter();
 
@@ -60,6 +737,32 @@ export default function StudentHomeworkPage() {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [submittingId, setSubmittingId] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+
+  useEffect(() => {
+    const removeBackToSidebar = () => {
+      document.querySelectorAll("a, button, div").forEach((el) => {
+        const text = (el.textContent || "").trim().toLowerCase();
+        if (text === "back to sidebar" || text === "← back to sidebar") {
+          const bar = el.closest("header, nav, div");
+          if (
+            bar &&
+            !bar.closest(".zsh-shell") &&
+            (bar.textContent?.trim().length ?? 0) < 60
+          ) {
+            (bar as HTMLElement).style.display = "none";
+          } else {
+            (el as HTMLElement).style.display = "none";
+          }
+        }
+      });
+    };
+
+    removeBackToSidebar();
+    const observer = new MutationObserver(removeBackToSidebar);
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -81,28 +784,22 @@ export default function StudentHomeworkPage() {
         return;
       }
 
-      const { data: profile, error: profileError } =
-        await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", authData.user.id)
-          .maybeSingle();
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", authData.user.id)
+        .maybeSingle();
 
-      if (
-        profileError ||
-        !profile ||
-        profile.role !== "student"
-      ) {
+      if (profileError || !profile || profile.role !== "student") {
         router.replace("/login");
         return;
       }
 
-      const { data: student, error: studentError } =
-        await supabase
-          .from("students")
-          .select("id, full_name, class_id")
-          .eq("profile_id", authData.user.id)
-          .maybeSingle();
+      const { data: student, error: studentError } = await supabase
+        .from("students")
+        .select("id, full_name, class_id")
+        .eq("profile_id", authData.user.id)
+        .maybeSingle();
 
       if (studentError || !student) {
         if (active) {
@@ -126,14 +823,11 @@ export default function StudentHomeworkPage() {
         return;
       }
 
-      const { data: homeworkData, error: homeworkError } =
-        await supabase
-          .from("homework")
-          .select(
-            "id, title, description, subject, due_date, created_at"
-          )
-          .eq("class_id", student.class_id)
-          .order("created_at", { ascending: false });
+      const { data: homeworkData, error: homeworkError } = await supabase
+        .from("homework")
+        .select("id, title, description, subject, due_date, created_at")
+        .eq("class_id", student.class_id)
+        .order("created_at", { ascending: false });
 
       if (homeworkError) {
         if (active) {
@@ -153,17 +847,16 @@ export default function StudentHomeworkPage() {
         return;
       }
 
-      const { data: submissionData, error: submissionError } =
-        await supabase
-          .from("homework_submissions")
-          .select(
-            "id, homework_id, student_id, submission_text, file_url, status, feedback, marks"
-          )
-          .eq("student_id", student.id)
-          .in(
-            "homework_id",
-            homeworkList.map((item) => item.id)
-          );
+      const { data: submissionData, error: submissionError } = await supabase
+        .from("homework_submissions")
+        .select(
+          "id, homework_id, student_id, submission_text, file_url, status, feedback, marks"
+        )
+        .eq("student_id", student.id)
+        .in(
+          "homework_id",
+          homeworkList.map((item) => item.id)
+        );
 
       if (submissionError) {
         if (active) {
@@ -179,8 +872,7 @@ export default function StudentHomeworkPage() {
         homework,
         submission:
           submissionList.find(
-            (submission) =>
-              submission.homework_id === homework.id
+            (submission) => submission.homework_id === homework.id
           ) || null,
       }));
 
@@ -211,14 +903,11 @@ export default function StudentHomeworkPage() {
   function formatDate(date: string | null) {
     if (!date) return "Not specified";
 
-    return new Date(`${date}T00:00:00`).toLocaleDateString(
-      undefined,
-      {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }
-    );
+    return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
   }
 
   function getStatus(item: HomeworkItem) {
@@ -230,32 +919,37 @@ export default function StudentHomeworkPage() {
     switch (status) {
       case "submitted":
         return {
-          background: "#e0f2fe",
-          color: "#0369a1",
+          background: "#eef5fd",
+          borderColor: "#cdddf5",
+          color: "#2b6cb0",
           label: "Submitted",
         };
       case "late":
         return {
-          background: "#ffedd5",
-          color: "#c2410c",
+          background: "#fcf4e3",
+          borderColor: "#e6d7b8",
+          color: "#9b7435",
           label: "Late Submission",
         };
       case "reviewed":
         return {
-          background: "#dcfce7",
-          color: "#15803d",
+          background: "#eefaf4",
+          borderColor: "#c5e6d5",
+          color: "#236b4c",
           label: "Reviewed",
         };
       case "returned":
         return {
-          background: "#fce7f3",
-          color: "#be185d",
+          background: "#fff2f4",
+          borderColor: "#f4cfd6",
+          color: "#a83850",
           label: "Returned - Resubmission Required",
         };
       default:
         return {
-          background: "#f1f5f9",
-          color: "#475569",
+          background: "#f5f3ee",
+          borderColor: "#e2dccf",
+          color: "#525064",
           label: "Not Submitted",
         };
     }
@@ -303,9 +997,7 @@ export default function StudentHomeworkPage() {
     const today = new Date().toISOString().slice(0, 10);
 
     const status =
-      homework.due_date && today > homework.due_date
-        ? "late"
-        : "submitted";
+      homework.due_date && today > homework.due_date ? "late" : "submitted";
 
     const submissionValues = {
       submission_text: draft.text.trim() || null,
@@ -384,119 +1076,136 @@ export default function StudentHomeworkPage() {
 
   const pendingCount = items.filter(
     (item) =>
-      getStatus(item) === "not_submitted" ||
-      getStatus(item) === "returned"
+      getStatus(item) === "not_submitted" || getStatus(item) === "returned"
   ).length;
 
   if (loading) {
     return (
-      <main style={pageStyle}>
-        <div style={loadingStyle}>
-          <Loader2 size={28} className="homework-spin" />
-          <p>Loading your homework...</p>
-        </div>
-
-        <style jsx>{`
-          .homework-spin {
-            animation: spin 1s linear infinite;
-          }
-
-          @keyframes spin {
-            to {
-              transform: rotate(360deg);
-            }
-          }
-        `}</style>
+      <main className="zsh-state-screen">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_HOMEWORK_CSS }}
+        />
+        <Loader2 size={32} color="#b99250" className="zsh-spin" />
+        <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
+          Loading your homework...
+        </p>
       </main>
     );
   }
 
   return (
-    <main style={pageStyle}>
-      <div style={containerStyle}>
-        <Link href="/student-dashboard" style={backStyle}>
-          <ArrowLeft size={18} />
-          Back to Dashboard
-        </Link>
+    <main className="zsh-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_HOMEWORK_CSS }}
+      />
 
-        <header style={headerStyle}>
-          <div style={iconBoxStyle}>
-            <BookOpen size={28} />
+      <div className="zsh-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zsh-nav">
+          <Link href="/student-dashboard" className="zsh-back-link">
+            <ArrowLeft size={15} />
+            <span>Back to Student Portal</span>
+          </Link>
+
+          <div className="zsh-nav-brand">
+            <BookOpen size={16} />
+            <span>ZAMORA</span>
           </div>
+        </nav>
 
+        {/* HERO HEADER */}
+        <header className="zsh-hero">
           <div>
-            <h1 style={titleStyle}>My Homework</h1>
-            <p style={subtitleStyle}>
-              Welcome, {studentName}. View and submit your assignments.
+            <span className="zsh-pill">
+              <Sparkles size={12} />
+              STUDENT ASSIGNMENTS
+            </span>
+            <h1 className="zsh-hero-title">My Homework</h1>
+            <p className="zsh-hero-subtitle">
+              Welcome, {studentName}. View instructions and submit your
+              classwork.
             </p>
           </div>
         </header>
 
         {notice && (
-          <div style={noticeStyle}>
-            <AlertCircle size={19} />
+          <div className="zsh-alert error">
+            <AlertCircle size={19} style={{ flexShrink: 0 }} />
             <span>{notice}</span>
           </div>
         )}
 
         {successMessage && (
-          <div style={successStyle}>
-            <CheckCircle2 size={19} />
+          <div className="zsh-alert success">
+            <CheckCircle2 size={19} style={{ flexShrink: 0 }} />
             <span>{successMessage}</span>
           </div>
         )}
 
-        <section style={statsGridStyle}>
-          <div style={statCardStyle}>
-            <BookOpen size={23} color="#5267c9" />
-            <p style={statLabelStyle}>Total Assignments</p>
-            <h2 style={statNumberStyle}>{items.length}</h2>
+        {/* 4-CARD KPI SUMMARY */}
+        <section className="zsh-stats-grid">
+          <div className="zsh-stat-card azure">
+            <div className="zsh-stat-icon azure">
+              <BookOpen size={20} />
+            </div>
+            <span className="zsh-stat-label">Total Assignments</span>
+            <h2 className="zsh-stat-val">{items.length}</h2>
           </div>
 
-          <div style={statCardStyle}>
-            <CheckCircle2 size={23} color="#15966b" />
-            <p style={statLabelStyle}>Recorded Submissions</p>
-            <h2 style={statNumberStyle}>{submittedCount}</h2>
+          <div className="zsh-stat-card sage">
+            <div className="zsh-stat-icon sage">
+              <CheckCircle2 size={20} />
+            </div>
+            <span className="zsh-stat-label">Recorded Submissions</span>
+            <h2 className="zsh-stat-val">{submittedCount}</h2>
           </div>
 
-          <div style={statCardStyle}>
-            <Award size={23} color="#a16bca" />
-            <p style={statLabelStyle}>Reviewed</p>
-            <h2 style={statNumberStyle}>{reviewedCount}</h2>
+          <div className="zsh-stat-card lavender">
+            <div className="zsh-stat-icon lavender">
+              <Award size={20} />
+            </div>
+            <span className="zsh-stat-label">Reviewed</span>
+            <h2 className="zsh-stat-val">{reviewedCount}</h2>
           </div>
 
-          <div style={statCardStyle}>
-            <Clock size={23} color="#d97706" />
-            <p style={statLabelStyle}>Pending / Returned</p>
-            <h2 style={statNumberStyle}>{pendingCount}</h2>
+          <div className="zsh-stat-card gold">
+            <div className="zsh-stat-icon gold">
+              <Clock size={20} />
+            </div>
+            <span className="zsh-stat-label">Pending / Returned</span>
+            <h2 className="zsh-stat-val">{pendingCount}</h2>
           </div>
         </section>
 
-        <section style={sectionStyle}>
-          <div style={sectionHeaderStyle}>
-            <div>
-              <h2 style={sectionTitleStyle}>Assigned Homework</h2>
-              <p style={sectionSubtitleStyle}>
-                Read the instructions and submit your work before the due date.
-              </p>
+        {/* ASSIGNED HOMEWORK LIST */}
+        <section className="zsh-section">
+          <div className="zsh-section-head">
+            <div className="zsh-title-group">
+              <div className="zsh-badge-icon">
+                <BookOpen size={20} />
+              </div>
+              <div>
+                <h2>Assigned Homework</h2>
+                <p>
+                  Read the instructions and submit your work before the due date
+                </p>
+              </div>
             </div>
 
-            <span style={countBadgeStyle}>
-              {items.length} Assignments
-            </span>
+            <span className="zsh-count-chip">{items.length} Assignments</span>
           </div>
 
           {items.length === 0 ? (
-            <div style={emptyStyle}>
-              <BookOpen size={42} color="#94a3b8" />
+            <div className="zsh-empty">
+              <BookOpen size={38} style={{ margin: "0 auto" }} />
               <h3>No Homework Yet</h3>
               <p>
-                Your teacher or administrator has not assigned
-                any homework to your class.
+                Your teacher or administrator has not assigned any homework to
+                your class.
               </p>
             </div>
           ) : (
-            <div style={homeworkGridStyle}>
+            <div className="zsh-hw-grid">
               {items.map((item) => {
                 const status = getStatus(item);
                 const statusInfo = getStatusStyle(status);
@@ -506,23 +1215,20 @@ export default function StudentHomeworkPage() {
                 };
 
                 const canSubmit =
-                  !item.submission ||
-                  item.submission.status === "returned";
+                  !item.submission || item.submission.status === "returned";
 
                 return (
-                  <article
-                    key={item.homework.id}
-                    style={homeworkCardStyle}
-                  >
-                    <div style={cardTopStyle}>
-                      <div style={subjectIconStyle}>
-                        <BookOpen size={21} />
+                  <article key={item.homework.id} className="zsh-hw-card">
+                    <div className="zsh-card-top">
+                      <div className="zsh-subj-icon">
+                        <BookOpen size={19} />
                       </div>
 
                       <span
+                        className="zsh-status-pill"
                         style={{
-                          ...statusBadgeStyle,
                           background: statusInfo.background,
+                          borderColor: statusInfo.borderColor,
                           color: statusInfo.color,
                         }}
                       >
@@ -530,31 +1236,27 @@ export default function StudentHomeworkPage() {
                       </span>
                     </div>
 
-                    <p style={subjectStyle}>
+                    <p className="zsh-subj-tag">
                       {item.homework.subject || "General"}
                     </p>
 
-                    <h3 style={homeworkTitleStyle}>
-                      {item.homework.title}
-                    </h3>
+                    <h3 className="zsh-hw-title">{item.homework.title}</h3>
 
                     {item.homework.description && (
-                      <p style={descriptionStyle}>
+                      <p className="zsh-hw-desc">
                         {item.homework.description}
                       </p>
                     )}
 
-                    <div style={dateRowStyle}>
-                      <CalendarDays size={17} />
-                      <span>
-                        Due: {formatDate(item.homework.due_date)}
-                      </span>
+                    <div className="zsh-due-row">
+                      <CalendarDays size={15} />
+                      <span>Due: {formatDate(item.homework.due_date)}</span>
                     </div>
 
                     {item.submission?.submission_text && (
-                      <div style={detailBoxStyle}>
+                      <div className="zsh-detail-box">
                         <strong>Your Submitted Answer</strong>
-                        <p style={preserveTextStyle}>
+                        <p className="zsh-preserve">
                           {item.submission.submission_text}
                         </p>
                       </div>
@@ -565,21 +1267,21 @@ export default function StudentHomeworkPage() {
                         href={item.submission.file_url}
                         target="_blank"
                         rel="noreferrer"
-                        style={attachmentLinkStyle}
+                        className="zsh-att-link"
                       >
-                        <FileText size={17} />
-                        View Submitted Attachment
-                        <ExternalLink size={14} />
+                        <FileText size={16} />
+                        <span>View Submitted Attachment</span>
+                        <ExternalLink size={13} />
                       </a>
                     )}
 
                     {item.submission?.feedback && (
-                      <div style={feedbackBoxStyle}>
-                        <div style={feedbackHeadingStyle}>
-                          <MessageSquare size={17} />
-                          Teacher Feedback
+                      <div className="zsh-feedback-box">
+                        <div className="zsh-feedback-head">
+                          <MessageSquare size={15} />
+                          <span>Teacher Feedback</span>
                         </div>
-                        <p style={preserveTextStyle}>
+                        <p className="zsh-preserve">
                           {item.submission.feedback}
                         </p>
                       </div>
@@ -587,24 +1289,23 @@ export default function StudentHomeworkPage() {
 
                     {item.submission?.marks !== null &&
                       item.submission?.marks !== undefined && (
-                        <div style={marksBoxStyle}>
-                          <Award size={18} />
+                        <div className="zsh-marks-box">
+                          <Award size={17} />
                           <span>
-                            Marks:{" "}
-                            <strong>{item.submission.marks}</strong>
+                            Marks: <strong>{item.submission.marks}</strong>
                           </span>
                         </div>
                       )}
 
                     {canSubmit ? (
-                      <div style={submissionFormStyle}>
-                        <h4 style={formTitleStyle}>
+                      <div className="zsh-form-box">
+                        <h4 className="zsh-form-title">
                           {item.submission
                             ? "Resubmit Your Work"
                             : "Submit Your Work"}
                         </h4>
 
-                        <label style={fieldLabelStyle}>
+                        <label className="zsh-label">
                           Your Answer / Work
                         </label>
 
@@ -619,10 +1320,10 @@ export default function StudentHomeworkPage() {
                           }
                           placeholder="Write your assignment answer here..."
                           rows={5}
-                          style={textareaStyle}
+                          className="zsh-textarea"
                         />
 
-                        <label style={fieldLabelStyle}>
+                        <label className="zsh-label">
                           Attachment Link (Optional)
                         </label>
 
@@ -637,57 +1338,50 @@ export default function StudentHomeworkPage() {
                             )
                           }
                           placeholder="https://example.com/your-file"
-                          style={inputStyle}
+                          className="zsh-input"
                         />
 
-                        <p style={helperTextStyle}>
-                          You can paste a shareable link to your document
-                          or file here.
+                        <p className="zsh-helper">
+                          You can paste a shareable link to your document or
+                          file here.
                         </p>
 
                         <button
                           type="button"
                           onClick={() => void handleSubmit(item)}
-                          disabled={
-                            submittingId === item.homework.id
-                          }
-                          style={{
-                            ...submitButtonStyle,
-                            opacity:
-                              submittingId === item.homework.id
-                                ? 0.65
-                                : 1,
-                          }}
+                          disabled={submittingId === item.homework.id}
+                          className="zsh-submit-btn"
                         >
                           {submittingId === item.homework.id ? (
                             <>
-                              <Loader2
-                                size={17}
-                                className="homework-spin"
-                              />
-                              Submitting...
+                              <Loader2 size={16} className="zsh-spin" />
+                              <span>Submitting...</span>
                             </>
                           ) : (
                             <>
-                              <Send size={17} />
-                              {item.submission
-                                ? "Resubmit Assignment"
-                                : "Submit Assignment"}
+                              <Send size={16} />
+                              <span>
+                                {item.submission
+                                  ? "Resubmit Assignment"
+                                  : "Submit Assignment"}
+                              </span>
                             </>
                           )}
                         </button>
                       </div>
                     ) : (
-                      <div style={lockedMessageStyle}>
-                        <CheckCircle2 size={18} />
-                        {item.submission?.status === "reviewed"
-                          ? "Your assignment has been reviewed."
-                          : "Your assignment has been submitted and is awaiting teacher review."}
+                      <div className="zsh-locked-msg">
+                        <CheckCircle2 size={17} style={{ flexShrink: 0 }} />
+                        <span>
+                          {item.submission?.status === "reviewed"
+                            ? "Your assignment has been reviewed."
+                            : "Your assignment has been submitted and is awaiting teacher review."}
+                        </span>
                       </div>
                     )}
 
-                    <div style={footerStyle}>
-                      <Clock size={15} />
+                    <div className="zsh-card-footer">
+                      <Clock size={14} />
                       <span>
                         Assigned:{" "}
                         {formatDate(
@@ -702,431 +1396,10 @@ export default function StudentHomeworkPage() {
           )}
         </section>
 
-        <footer style={footerTextStyle}>
-          © 2026 ZAMORA · School & College Management
+        <footer className="zsh-footer">
+          © 2026 ZAMORA · School &amp; College Management
         </footer>
       </div>
-
-      <style jsx>{`
-        .homework-spin {
-          animation: spin 1s linear infinite;
-        }
-
-        @keyframes spin {
-          to {
-            transform: rotate(360deg);
-          }
-        }
-
-        button:hover {
-          filter: brightness(0.96);
-        }
-
-        textarea:focus,
-        input:focus {
-          outline: 2px solid #a5b4fc;
-          border-color: #6366f1;
-        }
-      `}</style>
     </main>
   );
 }
-
-const pageStyle: React.CSSProperties = {
-  minHeight: "100vh",
-  background:
-    "linear-gradient(135deg, #f1f5ff 0%, #f8faff 50%, #effaf7 100%)",
-  padding: "24px 16px",
-  color: "#172554",
-};
-
-const containerStyle: React.CSSProperties = {
-  maxWidth: 1100,
-  margin: "0 auto",
-};
-
-const loadingStyle: React.CSSProperties = {
-  minHeight: "70vh",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 12,
-  color: "#5267c9",
-};
-
-const backStyle: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: 8,
-  color: "#5267c9",
-  textDecoration: "none",
-  fontWeight: 700,
-  marginBottom: 25,
-};
-
-const headerStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 16,
-  marginBottom: 28,
-  flexWrap: "wrap",
-};
-
-const iconBoxStyle: React.CSSProperties = {
-  width: 60,
-  height: 60,
-  borderRadius: 18,
-  background: "#e3eaff",
-  color: "#5267c9",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-};
-
-const titleStyle: React.CSSProperties = {
-  fontSize: "clamp(25px, 5vw, 34px)",
-  fontWeight: 800,
-  margin: 0,
-};
-
-const subtitleStyle: React.CSSProperties = {
-  color: "#64748b",
-  margin: "7px 0 0",
-  fontSize: 14,
-};
-
-const statsGridStyle: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-  gap: 15,
-  marginBottom: 28,
-};
-
-const statCardStyle: React.CSSProperties = {
-  background: "white",
-  border: "1px solid #e2e8f0",
-  borderRadius: 17,
-  padding: 19,
-  boxShadow: "0 5px 20px rgba(30, 64, 175, 0.04)",
-};
-
-const statLabelStyle: React.CSSProperties = {
-  color: "#64748b",
-  fontSize: 13,
-  margin: "10px 0 4px",
-};
-
-const statNumberStyle: React.CSSProperties = {
-  fontSize: 29,
-  fontWeight: 800,
-  margin: 0,
-  color: "#172554",
-};
-
-const sectionStyle: React.CSSProperties = {
-  background: "rgba(255,255,255,0.9)",
-  border: "1px solid #e2e8f0",
-  borderRadius: 20,
-  padding: 22,
-  boxShadow: "0 8px 28px rgba(30, 64, 175, 0.04)",
-};
-
-const sectionHeaderStyle: React.CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  gap: 12,
-  flexWrap: "wrap",
-  marginBottom: 20,
-};
-
-const sectionTitleStyle: React.CSSProperties = {
-  fontSize: 21,
-  fontWeight: 800,
-  margin: 0,
-};
-
-const sectionSubtitleStyle: React.CSSProperties = {
-  color: "#64748b",
-  fontSize: 13,
-  margin: "6px 0 0",
-};
-
-const countBadgeStyle: React.CSSProperties = {
-  background: "#eef2ff",
-  color: "#5267c9",
-  padding: "8px 13px",
-  borderRadius: 30,
-  fontSize: 12,
-  fontWeight: 700,
-};
-
-const homeworkGridStyle: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
-  gap: 17,
-};
-
-const homeworkCardStyle: React.CSSProperties = {
-  border: "1px solid #e2e8f0",
-  borderRadius: 16,
-  padding: 18,
-  background: "#ffffff",
-  minWidth: 0,
-  overflowWrap: "anywhere",
-};
-
-const cardTopStyle: React.CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  gap: 10,
-  flexWrap: "wrap",
-};
-
-const subjectIconStyle: React.CSSProperties = {
-  width: 40,
-  height: 40,
-  borderRadius: 12,
-  background: "#eef2ff",
-  color: "#5267c9",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-};
-
-const statusBadgeStyle: React.CSSProperties = {
-  padding: "7px 10px",
-  borderRadius: 30,
-  fontSize: 11,
-  fontWeight: 800,
-};
-
-const subjectStyle: React.CSSProperties = {
-  color: "#5267c9",
-  fontSize: 12,
-  fontWeight: 800,
-  margin: "17px 0 6px",
-  textTransform: "uppercase",
-};
-
-const homeworkTitleStyle: React.CSSProperties = {
-  fontSize: 19,
-  fontWeight: 800,
-  margin: "0 0 12px",
-  color: "#172554",
-};
-
-const descriptionStyle: React.CSSProperties = {
-  color: "#64748b",
-  fontSize: 14,
-  lineHeight: 1.7,
-  whiteSpace: "pre-wrap",
-  marginBottom: 17,
-};
-
-const dateRowStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
-  color: "#5267c9",
-  fontSize: 13,
-  fontWeight: 700,
-  marginTop: 12,
-};
-
-const detailBoxStyle: React.CSSProperties = {
-  background: "#f8fafc",
-  borderRadius: 10,
-  padding: 12,
-  marginTop: 16,
-  fontSize: 13,
-  color: "#334155",
-};
-
-const preserveTextStyle: React.CSSProperties = {
-  whiteSpace: "pre-wrap",
-  overflowWrap: "anywhere",
-  lineHeight: 1.6,
-};
-
-const attachmentLinkStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
-  color: "#4f46e5",
-  fontWeight: 700,
-  fontSize: 13,
-  marginTop: 12,
-  textDecoration: "none",
-  overflowWrap: "anywhere",
-};
-
-const feedbackBoxStyle: React.CSSProperties = {
-  background: "#f0fdf4",
-  border: "1px solid #bbf7d0",
-  borderRadius: 10,
-  padding: 12,
-  marginTop: 13,
-  fontSize: 13,
-  color: "#166534",
-};
-
-const feedbackHeadingStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 7,
-  fontWeight: 800,
-};
-
-const marksBoxStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
-  color: "#8056b5",
-  background: "#f5f0ff",
-  padding: 11,
-  borderRadius: 10,
-  marginTop: 13,
-  fontSize: 13,
-};
-
-const submissionFormStyle: React.CSSProperties = {
-  background: "#f8faff",
-  border: "1px solid #dbe4ff",
-  borderRadius: 13,
-  padding: 14,
-  marginTop: 18,
-};
-
-const formTitleStyle: React.CSSProperties = {
-  fontSize: 15,
-  fontWeight: 800,
-  margin: "0 0 15px",
-  color: "#273b80",
-};
-
-const fieldLabelStyle: React.CSSProperties = {
-  display: "block",
-  fontSize: 12,
-  fontWeight: 800,
-  color: "#475569",
-  marginBottom: 7,
-};
-
-const textareaStyle: React.CSSProperties = {
-  width: "100%",
-  boxSizing: "border-box",
-  minHeight: 115,
-  resize: "vertical",
-  border: "1px solid #cbd5e1",
-  borderRadius: 9,
-  padding: 11,
-  fontSize: 13,
-  fontFamily: "inherit",
-  lineHeight: 1.6,
-  color: "#1e293b",
-  background: "#ffffff",
-  marginBottom: 14,
-};
-
-const inputStyle: React.CSSProperties = {
-  width: "100%",
-  boxSizing: "border-box",
-  border: "1px solid #cbd5e1",
-  borderRadius: 9,
-  padding: 11,
-  fontSize: 13,
-  color: "#1e293b",
-  background: "#ffffff",
-};
-
-const helperTextStyle: React.CSSProperties = {
-  color: "#64748b",
-  fontSize: 11,
-  lineHeight: 1.5,
-  margin: "7px 0 13px",
-};
-
-const submitButtonStyle: React.CSSProperties = {
-  display: "flex",
-  justifyContent: "center",
-  alignItems: "center",
-  gap: 8,
-  width: "100%",
-  border: "none",
-  borderRadius: 9,
-  padding: "12px 15px",
-  background: "linear-gradient(135deg, #5267c9, #394da9)",
-  color: "#ffffff",
-  fontSize: 13,
-  fontWeight: 800,
-  cursor: "pointer",
-};
-
-const lockedMessageStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
-  background: "#f0fdf4",
-  color: "#166534",
-  border: "1px solid #bbf7d0",
-  borderRadius: 10,
-  padding: 12,
-  marginTop: 17,
-  fontSize: 12,
-  fontWeight: 700,
-  lineHeight: 1.5,
-};
-
-const footerStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 7,
-  borderTop: "1px solid #e2e8f0",
-  paddingTop: 13,
-  marginTop: 17,
-  color: "#94a3b8",
-  fontSize: 11,
-};
-
-const emptyStyle: React.CSSProperties = {
-  textAlign: "center",
-  padding: "45px 15px",
-  color: "#64748b",
-};
-
-const noticeStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 10,
-  background: "#fff7ed",
-  border: "1px solid #fed7aa",
-  color: "#9a3412",
-  padding: 14,
-  borderRadius: 12,
-  marginBottom: 20,
-  fontSize: 13,
-  overflowWrap: "anywhere",
-};
-
-const successStyle: React.CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 10,
-  background: "#f0fdf4",
-  border: "1px solid #bbf7d0",
-  color: "#166534",
-  padding: 14,
-  borderRadius: 12,
-  marginBottom: 20,
-  fontSize: 13,
-};
-
-const footerTextStyle: React.CSSProperties = {
-  textAlign: "center",
-  color: "#94a3b8",
-  fontSize: 12,
-  marginTop: 30,
-};
