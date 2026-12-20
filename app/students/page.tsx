@@ -1,26 +1,29 @@
-
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Download,
+  Edit3,
+  Eye,
+  FileDown,
+  FileSpreadsheet,
+  KeyRound,
+  Plus,
+  Printer,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react";
 import { supabase } from "../../lib/supabase";
-
-type Student = {
-  id: string;
-  full_name: string | null;
-  admission_no: string;
-  class_id: string | null;
-  institution_id: string | null;
-  gender: string | null;
-  date_of_birth: string | null;
-  admission_date: string | null;
-  phone: string | null;
-  email: string | null;
-  guardian_name: string | null;
-  guardian_phone: string | null;
-  address: string | null;
-  status: string;
-};
 
 type SchoolClass = {
   id: string;
@@ -29,22 +32,33 @@ type SchoolClass = {
   institution_id: string | null;
 };
 
-const emptyForm = {
-  full_name: "",
-  admission_no: "",
-  class_id: "",
-  gender: "",
-  date_of_birth: "",
-  admission_date: "",
-  phone: "",
-  email: "",
-  guardian_name: "",
-  guardian_phone: "",
-  address: "",
-  status: "active",
+type Student = {
+  id: string;
+  admission_no: string;
+  full_name: string | null;
+  father_name: string | null;
+  guardian_name: string | null;
+  date_of_birth: string | null;
+  admission_date: string | null;
+  gender: string | null;
+  class_id: string | null;
+  institution_id: string | null;
+  roll_no: string | null;
+  phone: string | null;
+  guardian_phone: string | null;
+  email: string | null;
+  username: string | null;
+  portal_password: string | null;
+  cnic_bform: string | null;
+  blood_group: string | null;
+  address: string | null;
+  status: string;
+  created_at?: string | null;
 };
 
-const classOrder = [
+const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"];
+
+const CLASS_ORDER = [
   "Nursery",
   "Prep",
   "Class 1",
@@ -61,44 +75,69 @@ const classOrder = [
   "Class 12",
 ];
 
-export default function StudentsPage() {
+export default function StudentsManagementPage() {
   const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
-  const [form, setForm] = useState(emptyForm);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [availableCols, setAvailableCols] = useState<Set<string>>(new Set());
+  const [institutionId, setInstitutionId] = useState<string | null>(null);
+
+  // Filters
+  const [selectedClassId, setSelectedClassId] = useState("");
+  const [selectedGender, setSelectedGender] = useState("");
+  const [selectedStatus, setSelectedStatus] = useState("all");
+  const [searchTerm, setSearchTerm] = useState("");
+
+  // Add / Edit Student Form State
+  const [showForm, setShowForm] = useState(false);
+  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+  const [admissionNo, setAdmissionNo] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [fatherName, setFatherName] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [admissionDate, setAdmissionDate] = useState("");
+  const [gender, setGender] = useState("Male");
+  const [classId, setClassId] = useState("");
+  const [rollNo, setRollNo] = useState("");
+  const [guardianPhone, setGuardianPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [portalPassword, setPortalPassword] = useState("");
+  const [cnicBform, setCnicBform] = useState("");
+  const [bloodGroup, setBloodGroup] = useState("");
+  const [address, setAddress] = useState("");
+  const [status, setStatus] = useState("active");
+
+  // Student Quick-View Modal
+  const [viewingStudent, setViewingStudent] = useState<Student | null>(null);
+
+  const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [uploadingExcel, setUploadingExcel] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [authorized, setAuthorized] = useState(false);
 
-  async function loadData() {
+  async function verifyAdmin() {
     if (!supabase) {
-      setNotice("Supabase is not configured.");
+      setNotice({ type: "err", text: "Supabase is not configured." });
       setLoading(false);
-      return;
+      return null;
     }
 
-    setLoading(true);
-
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError || !authData.user) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return;
+      return null;
     }
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("role, institution_id")
-      .eq("id", user.id)
+      .eq("id", authData.user.id)
       .maybeSingle();
 
     if (
@@ -108,718 +147,2516 @@ export default function StudentsPage() {
     ) {
       await supabase.auth.signOut();
       router.replace("/login");
+      return null;
+    }
+
+    setInstitutionId(profile.institution_id || null);
+    return profile;
+  }
+
+  async function loadData(profileInstId?: string | null) {
+    if (!supabase) {
+      setNotice({ type: "err", text: "Supabase is not configured." });
+      setLoading(false);
       return;
     }
 
-    const [studentResult, classResult] = await Promise.all([
-      supabase
-        .from("students")
-        .select("*")
-        .order("created_at", { ascending: false }),
-
-      supabase
-        .from("classes")
-        .select("id, name, section, institution_id")
-        .order("name"),
+    const [classRes, studentRes] = await Promise.all([
+      supabase.from("classes").select("id, name, section, institution_id").order("name"),
+      supabase.from("students").select("*").order("full_name", { ascending: true }),
     ]);
 
-    if (studentResult.error) {
-      setNotice(studentResult.error.message);
+    if (classRes.error || studentRes.error) {
+      setNotice({
+        type: "err",
+        text:
+          classRes.error?.message ||
+          studentRes.error?.message ||
+          "Could not load student records.",
+      });
     } else {
-      setStudents((studentResult.data || []) as Student[]);
-    }
-
-    if (classResult.error) {
-      setNotice(classResult.error.message);
-    } else {
-      const sortedClasses = (
-        (classResult.data || []) as SchoolClass[]
-      )
-        .filter((item) =>
-          !profile.institution_id ||
-          item.institution_id === profile.institution_id
-        )
+      const activeInst = profileInstId !== undefined ? profileInstId : institutionId;
+      const loadedClasses = ((classRes.data || []) as SchoolClass[])
+        .filter((c) => !activeInst || c.institution_id === activeInst)
         .sort((a, b) => {
-          const indexA = classOrder.indexOf(a.name);
-          const indexB = classOrder.indexOf(b.name);
-
-          return (
-            (indexA === -1 ? 999 : indexA) -
-            (indexB === -1 ? 999 : indexB)
-          );
+          const idxA = CLASS_ORDER.indexOf(a.name);
+          const idxB = CLASS_ORDER.indexOf(b.name);
+          return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
         });
 
-      setClasses(sortedClasses);
+      const rawStudents = (studentRes.data || []) as Record<string, unknown>[];
+
+      const detectedCols = new Set<string>();
+      rawStudents.forEach((row) => {
+        Object.keys(row).forEach((k) => detectedCols.add(k));
+      });
+      setAvailableCols(detectedCols);
+
+      const normalizedStudents: Student[] = rawStudents.map((row) => ({
+        id: String(row.id ?? ""),
+        admission_no: String(row.admission_no ?? ""),
+        full_name: row.full_name != null ? String(row.full_name) : null,
+        father_name:
+          row.father_name != null
+            ? String(row.father_name)
+            : row.guardian_name != null
+            ? String(row.guardian_name)
+            : null,
+        guardian_name:
+          row.guardian_name != null
+            ? String(row.guardian_name)
+            : row.father_name != null
+            ? String(row.father_name)
+            : null,
+        date_of_birth:
+          row.date_of_birth != null
+            ? String(row.date_of_birth)
+            : row.dob != null
+            ? String(row.dob)
+            : null,
+        admission_date:
+          row.admission_date != null ? String(row.admission_date) : null,
+        gender: row.gender != null ? String(row.gender) : null,
+        class_id: row.class_id != null ? String(row.class_id) : null,
+        institution_id:
+          row.institution_id != null ? String(row.institution_id) : null,
+        roll_no: row.roll_no != null ? String(row.roll_no) : null,
+        phone: row.phone != null ? String(row.phone) : null,
+        guardian_phone:
+          row.guardian_phone != null
+            ? String(row.guardian_phone)
+            : row.phone != null
+            ? String(row.phone)
+            : null,
+        email: row.email != null ? String(row.email) : null,
+        username:
+          row.username != null
+            ? String(row.username)
+            : row.login_username != null
+            ? String(row.login_username)
+            : null,
+        portal_password:
+          row.portal_password != null
+            ? String(row.portal_password)
+            : row.initial_password != null
+            ? String(row.initial_password)
+            : row.password != null
+            ? String(row.password)
+            : null,
+        cnic_bform:
+          row.cnic_bform != null
+            ? String(row.cnic_bform)
+            : row.b_form != null
+            ? String(row.b_form)
+            : null,
+        blood_group: row.blood_group != null ? String(row.blood_group) : null,
+        address: row.address != null ? String(row.address) : null,
+        status: row.status != null ? String(row.status).toLowerCase() : "active",
+        created_at: row.created_at != null ? String(row.created_at) : null,
+      }));
+
+      setClasses(loadedClasses);
+      setStudents(normalizedStudents);
     }
 
     setLoading(false);
   }
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let active = true;
+    async function initialize() {
+      const profile = await verifyAdmin();
+      if (!active) return;
+      if (profile) {
+        setAuthorized(true);
+        await loadData(profile.institution_id || null);
+      }
+    }
+    void initialize();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
 
-  function updateField(
-    field: keyof typeof emptyForm,
-    value: string
-  ) {
-    setForm((previous) => ({
-      ...previous,
-      [field]: value,
-    }));
+  function generateNextAdmissionNo(offset = 1) {
+    const year = new Date().getFullYear();
+    const nextNum = students.length + offset;
+    return `ADM-${year}-${String(nextNum).padStart(3, "0")}`;
   }
 
-  function editStudent(student: Student) {
-    setEditingId(student.id);
+  function resolveStudentLoginUsername(st: Student): string {
+    if (st.username && st.username.trim()) return st.username.trim();
+    if (st.email && st.email.trim()) return st.email.trim();
+    const cleanAdm = (st.admission_no || "student")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "");
+    return cleanAdm || "student";
+  }
 
-    setForm({
-      full_name: student.full_name || "",
-      admission_no: student.admission_no || "",
-      class_id: student.class_id || "",
-      gender: student.gender || "",
-      date_of_birth: student.date_of_birth || "",
-      admission_date: student.admission_date || "",
-      phone: student.phone || "",
-      email: student.email || "",
-      guardian_name: student.guardian_name || "",
-      guardian_phone: student.guardian_phone || "",
-      address: student.address || "",
-      status: student.status || "active",
-    });
+  function resolveStudentLoginPassword(st: Student): string {
+    if (st.portal_password && st.portal_password.trim()) {
+      return st.portal_password.trim();
+    }
+    return "Set in Edit / Excel";
+  }
 
-    setUsername("");
-    setPassword("");
+  function openNewAdmissionForm() {
+    const nextAdm = generateNextAdmissionNo(1);
+    const cleanDefaultUser = nextAdm.toLowerCase().replace(/[^a-z0-9._-]+/g, "");
+    setEditingStudentId(null);
+    setAdmissionNo(nextAdm);
+    setFullName("");
+    setFatherName("");
+    setDateOfBirth("");
+    setAdmissionDate(new Date().toISOString().slice(0, 10));
+    setGender("Male");
+    setClassId(selectedClassId || (classes[0]?.id ?? ""));
+    setRollNo("");
+    setGuardianPhone("");
+    setEmail("");
+    setUsername(cleanDefaultUser);
+    setPortalPassword("");
+    setCnicBform("");
+    setBloodGroup("");
+    setAddress("");
+    setStatus("active");
+    setShowForm(true);
+    window.scrollTo({ top: 180, behavior: "smooth" });
+  }
 
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  function startEditStudent(st: Student) {
+    setEditingStudentId(st.id);
+    setAdmissionNo(st.admission_no || "");
+    setFullName(st.full_name || "");
+    setFatherName(st.father_name || st.guardian_name || "");
+    setDateOfBirth(st.date_of_birth ? st.date_of_birth.slice(0, 10) : "");
+    setAdmissionDate(st.admission_date ? st.admission_date.slice(0, 10) : "");
+    setGender(st.gender || "Male");
+    setClassId(st.class_id || "");
+    setRollNo(st.roll_no || "");
+    setGuardianPhone(st.guardian_phone || st.phone || "");
+    setEmail(st.email || "");
+    setUsername(st.username || "");
+    setPortalPassword(st.portal_password || "");
+    setCnicBform(st.cnic_bform || "");
+    setBloodGroup(st.blood_group || "");
+    setAddress(st.address || "");
+    setStatus(st.status || "active");
+    setShowForm(true);
+    window.scrollTo({ top: 180, behavior: "smooth" });
   }
 
   function resetForm() {
-    setForm(emptyForm);
-    setUsername("");
-    setPassword("");
-    setEditingId(null);
+    setEditingStudentId(null);
+    setShowForm(false);
   }
 
-  async function saveStudent(
-    event: React.FormEvent<HTMLFormElement>
-  ) {
-    event.preventDefault();
-
-    if (!supabase || saving) return;
-
-    if (!form.class_id) {
-      setNotice("Please select a class for this student.");
-      return;
-    }
-
-    const selectedClass = classes.find(
-      (item) => item.id === form.class_id
-    );
-
-    if (!selectedClass || !selectedClass.institution_id) {
-      setNotice(
-        "The selected class does not have a valid institution."
-      );
-      return;
-    }
-
-    if (!editingId) {
-      const cleanUsername = username.trim().toLowerCase();
-
-      if (!/^[a-z0-9._-]{3,30}$/.test(cleanUsername)) {
-        setNotice(
-          "Username must be 3–30 characters and contain only letters, numbers, dots, underscores or hyphens."
-        );
-        return;
-      }
-
-      if (password.length < 8) {
-        setNotice("Password must contain at least 8 characters.");
-        return;
-      }
-    }
-
-    setSaving(true);
-    setNotice("");
-
-    const studentData = {
-      full_name: form.full_name.trim(),
-      admission_no: form.admission_no.trim(),
-      class_id: form.class_id,
-      institution_id: selectedClass.institution_id,
-      gender: form.gender || null,
-      date_of_birth: form.date_of_birth || null,
-      admission_date: form.admission_date || null,
-      phone: form.phone || null,
-      email: form.email || null,
-      guardian_name: form.guardian_name || null,
-      guardian_phone: form.guardian_phone || null,
-      address: form.address || null,
-      status: form.status,
+  function buildSafeStudentPayload(targetClass: SchoolClass | null) {
+    const basePayload: Record<string, unknown> = {
+      admission_no: admissionNo.trim(),
+      full_name: fullName.trim(),
+      class_id: classId || null,
+      institution_id: targetClass?.institution_id || institutionId || null,
+      guardian_name: fatherName.trim() || null,
+      guardian_phone: guardianPhone.trim() || null,
+      date_of_birth: dateOfBirth || null,
+      admission_date: admissionDate || null,
+      gender: gender || null,
+      email: email.trim() || null,
+      address: address.trim() || null,
+      status: status || "active",
     };
 
-    // Update an existing student without changing login credentials.
-    if (editingId) {
-      const { error } = await supabase
-        .from("students")
-        .update(studentData)
-        .eq("id", editingId);
+    const optionalFields: Array<[string, unknown]> = [
+      ["father_name", fatherName.trim() || null],
+      ["roll_no", rollNo.trim() || null],
+      ["username", username.trim().toLowerCase() || null],
+      ["portal_password", portalPassword.trim() || null],
+      ["cnic_bform", cnicBform.trim() || null],
+      ["blood_group", bloodGroup || null],
+    ];
 
-      if (error) {
-        setNotice(error.message);
-        setSaving(false);
+    for (const [col, val] of optionalFields) {
+      if (availableCols.size === 0 || availableCols.has(col)) {
+        basePayload[col] = val;
+      }
+    }
+
+    return basePayload;
+  }
+
+  async function handleSaveStudent(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!supabase || saving) return;
+
+    if (!fullName.trim() || !admissionNo.trim()) {
+      setNotice({
+        type: "err",
+        text: "Student Full Name and Admission Number are required.",
+      });
+      return;
+    }
+
+    if (!classId) {
+      setNotice({
+        type: "err",
+        text: "Please select a class for this student.",
+      });
+      return;
+    }
+
+    const cleanUsername = username.trim().toLowerCase();
+    if (!editingStudentId) {
+      if (!/^[a-z0-9._-]{3,30}$/.test(cleanUsername)) {
+        setNotice({
+          type: "err",
+          text: "Portal Username must be 3–30 characters (letters, numbers, dots, underscores, or hyphens).",
+        });
         return;
       }
-
-      setNotice("Student updated successfully.");
-      resetForm();
-      await loadData();
-      setSaving(false);
-      return;
+      if (portalPassword.trim().length < 8) {
+        setNotice({
+          type: "err",
+          text: "Portal Password must contain at least 8 characters.",
+        });
+        return;
+      }
     }
 
-    // Create the student admission record.
-    const { data: newStudent, error: studentError } = await supabase
-      .from("students")
-      .insert(studentData)
-      .select("id")
-      .single();
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) return;
 
-    if (studentError || !newStudent) {
-      setNotice(
-        studentError?.message || "Unable to create student record."
-      );
-      setSaving(false);
-      return;
-    }
+    setSaving(true);
+    setNotice(null);
 
-    // Create the student's login account.
+    const selectedClass = classes.find((c) => c.id === classId) || null;
+
     try {
-      const response = await fetch("/api/login-accounts", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          record_id: newStudent.id,
-          username: username.trim().toLowerCase(),
-          password,
-          account_type: "student",
-        }),
-      });
+      const payload = buildSafeStudentPayload(selectedClass);
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        const { error: rollbackError } = await supabase
+      if (editingStudentId) {
+        const { error } = await supabase
           .from("students")
-          .delete()
-          .eq("id", newStudent.id);
+          .update(payload)
+          .eq("id", editingStudentId);
 
-        if (rollbackError) {
-          setNotice(
-            `Login creation failed: ${result.error || "Unknown error"}. The student record could not be removed automatically. Please check Student Records.`
-          );
-        } else {
-          setNotice(
-            result.error ||
-            "Login account creation failed. Student admission was cancelled."
-          );
+        if (error) {
+          if (error.message.includes("column")) {
+            const { error: retryErr } = await supabase
+              .from("students")
+              .update({
+                admission_no: admissionNo.trim(),
+                full_name: fullName.trim(),
+                class_id: classId || null,
+                institution_id: selectedClass?.institution_id || institutionId || null,
+                guardian_name: fatherName.trim() || null,
+                guardian_phone: guardianPhone.trim() || null,
+                date_of_birth: dateOfBirth || null,
+                admission_date: admissionDate || null,
+                gender: gender || null,
+                email: email.trim() || null,
+                address: address.trim() || null,
+                status: status || "active",
+              })
+              .eq("id", editingStudentId);
+            if (retryErr) throw retryErr;
+          } else {
+            throw error;
+          }
         }
 
-        setSaving(false);
-        return;
-      }
+        setNotice({
+          type: "ok",
+          text: `Updated profile for ${fullName.trim()} (${admissionNo.trim()})!`,
+        });
+      } else {
+        let insertedStudentId: string | null = null;
 
-      setNotice(
-        `Student admitted successfully! Login username: ${result.username}`
-      );
+        const { data: insertedRow, error } = await supabase
+          .from("students")
+          .insert(payload)
+          .select("id")
+          .single();
+
+        if (error) {
+          if (error.message.includes("column")) {
+            const { data: retryRow, error: retryErr } = await supabase
+              .from("students")
+              .insert({
+                admission_no: admissionNo.trim(),
+                full_name: fullName.trim(),
+                class_id: classId || null,
+                institution_id: selectedClass?.institution_id || institutionId || null,
+                guardian_name: fatherName.trim() || null,
+                guardian_phone: guardianPhone.trim() || null,
+                date_of_birth: dateOfBirth || null,
+                admission_date: admissionDate || null,
+                gender: gender || null,
+                email: email.trim() || null,
+                address: address.trim() || null,
+                status: status || "active",
+              })
+              .select("id")
+              .single();
+            if (retryErr || !retryRow) throw retryErr || new Error("Unable to create student.");
+            insertedStudentId = retryRow.id;
+          } else {
+            throw error;
+          }
+        } else if (insertedRow) {
+          insertedStudentId = insertedRow.id;
+        }
+
+        // Create login account via /api/login-accounts
+        if (insertedStudentId && cleanUsername && portalPassword.trim().length >= 8) {
+          const response = await fetch("/api/login-accounts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              record_id: insertedStudentId,
+              username: cleanUsername,
+              password: portalPassword.trim(),
+              account_type: "student",
+            }),
+          });
+
+          const result = await response.json();
+          if (!response.ok) {
+            await supabase.from("students").delete().eq("id", insertedStudentId);
+            throw new Error(
+              result.error || "Login account creation failed. Student admission was cancelled."
+            );
+          }
+
+          setNotice({
+            type: "ok",
+            text: `Admitted ${fullName.trim()} (${admissionNo.trim()})! Login username: ${result.username || cleanUsername}`,
+          });
+        } else {
+          setNotice({
+            type: "ok",
+            text: `Enrolled new student ${fullName.trim()} (${admissionNo.trim()})!`,
+          });
+        }
+      }
 
       resetForm();
       await loadData();
-    } catch {
-      setNotice(
-        "Unable to contact the login service. Please check the student record before trying again."
-      );
+    } catch (err: unknown) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to save student record.",
+      });
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
   }
 
-  async function deleteStudent(id: string) {
+  async function handleDeleteStudent(st: Student) {
     if (!supabase) return;
-
     const confirmed = window.confirm(
-      "Are you sure you want to delete this student?"
+      `Remove student "${st.full_name || st.admission_no}" (${st.admission_no})? This will also remove linked records.`
     );
-
     if (!confirmed) return;
 
-    const { error } = await supabase
-      .from("students")
-      .delete()
-      .eq("id", id);
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) return;
 
+    setDeletingId(st.id);
+    setNotice(null);
+
+    const { error } = await supabase.from("students").delete().eq("id", st.id);
     if (error) {
-      setNotice(error.message);
+      setNotice({ type: "err", text: error.message });
+    } else {
+      setNotice({
+        type: "ok",
+        text: `Removed student ${st.full_name || st.admission_no}.`,
+      });
+      if (editingStudentId === st.id) resetForm();
+      await loadData();
+    }
+    setDeletingId(null);
+  }
+
+  function classLabel(id: string | null) {
+    if (!id) return "Unassigned";
+    const cls = classes.find((c) => c.id === id);
+    if (!cls) return "Unassigned";
+    return `${cls.name}${cls.section ? ` - ${cls.section}` : ""}`;
+  }
+
+  function formatDateDisplay(dateStr: string | null) {
+    if (!dateStr) return "—";
+    const parsed = new Date(dateStr);
+    if (Number.isNaN(parsed.getTime())) return dateStr;
+    return parsed.toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  }
+
+  function calculateAge(dob: string | null): string {
+    if (!dob) return "—";
+    const birth = new Date(dob);
+    if (Number.isNaN(birth.getTime())) return "—";
+    const today = new Date();
+    let age = today.getFullYear() - birth.getFullYear();
+    const m = today.getMonth() - birth.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+      age--;
+    }
+    return age >= 0 ? `${age} yrs` : "—";
+  }
+
+  function normalizeExcelDate(raw: string): string | null {
+    const val = raw.trim();
+    if (!val) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+
+    const dmy = val.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (dmy) {
+      const dd = dmy[1].padStart(2, "0");
+      const mm = dmy[2].padStart(2, "0");
+      const yyyy = dmy[3];
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    const parsed = new Date(val);
+    if (!Number.isNaN(parsed.getTime())) {
+      const yyyy = parsed.getFullYear();
+      const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+      const dd = String(parsed.getDate()).padStart(2, "0");
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    return null;
+  }
+
+  const selectedClassObj = classes.find((c) => c.id === selectedClassId) || null;
+
+  const filteredStudents = students.filter((st) => {
+    if (selectedClassId && st.class_id !== selectedClassId) return false;
+    if (
+      selectedGender &&
+      (st.gender || "").toLowerCase() !== selectedGender.toLowerCase()
+    ) {
+      return false;
+    }
+    if (
+      selectedStatus !== "all" &&
+      (st.status || "active").toLowerCase() !== selectedStatus.toLowerCase()
+    ) {
+      return false;
+    }
+    if (searchTerm.trim()) {
+      const q = searchTerm.trim().toLowerCase();
+      const hay = [
+        st.full_name,
+        st.father_name,
+        st.guardian_name,
+        st.admission_no,
+        st.roll_no,
+        st.guardian_phone,
+        st.phone,
+        st.cnic_bform,
+        st.email,
+        st.username,
+        classLabel(st.class_id),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  // --- CLASS-WISE EXCEL CSV DOWNLOAD (INCLUDING LOGIN USERNAME & PASSWORD) ---
+  function handleDownloadClassExcel() {
+    const clsName = selectedClassObj
+      ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
+      : "All_Classes";
+
+    const headers = [
+      "Student_ID",
+      "Admission_No",
+      "Roll_No",
+      "Student_Name",
+      "Father_Name",
+      "Date_of_Birth",
+      "Age",
+      "Gender",
+      "Class_Section",
+      "Guardian_Phone",
+      "B_Form_CNIC",
+      "Blood_Group",
+      "Email",
+      "Login_Username",
+      "Login_Password",
+      "Residential_Address",
+      "Enrollment_Status",
+    ];
+
+    const rowsToExport = filteredStudents.length > 0 ? filteredStudents : [];
+    const csvRows: string[][] = rowsToExport.map((st) => [
+      `"${(st.id || "").replace(/"/g, '""')}"`,
+      `"${(st.admission_no || "").replace(/"/g, '""')}"`,
+      `"${(st.roll_no || "").replace(/"/g, '""')}"`,
+      `"${(st.full_name || "").replace(/"/g, '""')}"`,
+      `"${(st.father_name || st.guardian_name || "").replace(/"/g, '""')}"`,
+      `"${st.date_of_birth ? st.date_of_birth.slice(0, 10) : ""}"`,
+      `"${calculateAge(st.date_of_birth)}"`,
+      `"${(st.gender || "").replace(/"/g, '""')}"`,
+      `"${classLabel(st.class_id).replace(/"/g, '""')}"`,
+      `"${(st.guardian_phone || st.phone || "").replace(/"/g, '""')}"`,
+      `"${(st.cnic_bform || "").replace(/"/g, '""')}"`,
+      `"${(st.blood_group || "").replace(/"/g, '""')}"`,
+      `"${(st.email || "").replace(/"/g, '""')}"`,
+      `"${resolveStudentLoginUsername(st).replace(/"/g, '""')}"`,
+      `"${(st.portal_password || "").replace(/"/g, '""')}"`,
+      `"${(st.address || "").replace(/"/g, '""')}"`,
+      `"${(st.status || "active").toUpperCase()}"`,
+    ]);
+
+    if (csvRows.length === 0) {
+      csvRows.push([
+        '""',
+        '"ADM-2026-001"',
+        '"01"',
+        '"Student Name"',
+        '"Father Name"',
+        '"2012-05-14"',
+        '"14 yrs"',
+        '"Male"',
+        `"${clsName}"`,
+        '"0300-1234567"',
+        '"15302-1234567-1"',
+        '"O+"',
+        '"student@zamora.edu.pk"',
+        '"adm2026001"',
+        '"Zamora@123"',
+        '"Timergara, Dir Lower"',
+        '"ACTIVE"',
+      ]);
+    }
+
+    const csvContent =
+      "\uFEFF" + [headers.join(","), ...csvRows.map((r) => r.join(","))].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ZAMORA_${clsName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_Student_Directory.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    setNotice({
+      type: "ok",
+      text: `Downloaded Excel sheet for "${clsName}" (${rowsToExport.length} student(s)). Edit any details or login credentials on your laptop, save, and click "Choose File & Upload" to update directly!`,
+    });
+  }
+
+  // --- DIRECT EXCEL / CSV UPLOAD & AUTO-UPDATE ---
+  function parseCsvLine(line: string): string[] {
+    const result: string[] = [];
+    let current = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === "," && !inQuotes) {
+        result.push(current.trim());
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    result.push(current.trim());
+    return result;
+  }
+
+  async function handleDirectExcelUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !supabase) return;
+
+    const isAdmin = await verifyAdmin();
+    if (!isAdmin) {
+      e.target.value = "";
       return;
     }
 
-    setNotice("Student deleted successfully.");
-    await loadData();
+    setUploadingExcel(true);
+    setNotice(null);
+
+    try {
+      const text = await file.text();
+      const lines = text
+        .replace(/^\uFEFF/, "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      if (lines.length < 2) {
+        throw new Error("The uploaded file is empty or contains no student rows.");
+      }
+
+      const headerCols = parseCsvLine(lines[0]).map((h) => h.toLowerCase().trim());
+      const hasStudentIdCol = headerCols[0] === "student_id";
+      const hasLoginCols = headerCols.includes("login_username");
+      const offset = hasStudentIdCol ? 1 : 0;
+
+      const dataLines = lines.slice(1);
+      let updatedCount = 0;
+      let insertedCount = 0;
+
+      for (let idx = 0; idx < dataLines.length; idx++) {
+        const cols = parseCsvLine(dataLines[idx]);
+        const rowStudentId = hasStudentIdCol ? (cols[0] || "").trim() : "";
+        const adm =
+          (cols[offset + 0] || "").trim() || generateNextAdmissionNo(idx + 1);
+        const rNo = (cols[offset + 1] || "").trim();
+        const sName = (cols[offset + 2] || "").trim();
+        const fName = (cols[offset + 3] || "").trim();
+        const rawDob = (cols[offset + 4] || "").trim();
+        const dobVal = normalizeExcelDate(rawDob);
+        const genVal = (cols[offset + 6] || "").trim();
+        const clsText = (cols[offset + 7] || "").trim();
+        const phoneVal = (cols[offset + 8] || "").trim();
+        const cnicVal = (cols[offset + 9] || "").trim();
+        const bloodVal = (cols[offset + 10] || "").trim();
+        const emailVal = (cols[offset + 11] || "").trim();
+
+        const loginUserVal = hasLoginCols
+          ? (cols[offset + 12] || "").trim().toLowerCase()
+          : "";
+        const loginPassVal = hasLoginCols ? (cols[offset + 13] || "").trim() : "";
+        const addrVal = hasLoginCols
+          ? (cols[offset + 14] || "").trim()
+          : (cols[offset + 12] || "").trim();
+        const statusRaw = (
+          hasLoginCols ? cols[offset + 15] || "" : cols[offset + 13] || ""
+        )
+          .trim()
+          .toLowerCase();
+
+        if (!sName) continue;
+
+        const matchedClass =
+          classes.find(
+            (c) =>
+              classLabel(c.id).toLowerCase() === clsText.toLowerCase() ||
+              c.name.toLowerCase() === clsText.toLowerCase()
+          ) ||
+          selectedClassObj ||
+          classes[0] ||
+          null;
+
+        const existing =
+          (rowStudentId
+            ? students.find((s) => s.id === rowStudentId)
+            : undefined) ||
+          students.find(
+            (s) => s.admission_no.trim().toLowerCase() === adm.toLowerCase()
+          );
+
+        const resolvedStatus = ["active", "inactive", "graduated"].includes(statusRaw)
+          ? statusRaw
+          : existing?.status || "active";
+
+        const recordPayload: Record<string, unknown> = {
+          admission_no: adm,
+          full_name: sName,
+          class_id: matchedClass ? matchedClass.id : existing?.class_id || null,
+          institution_id:
+            matchedClass?.institution_id ||
+            existing?.institution_id ||
+            institutionId ||
+            null,
+          guardian_name: fName || null,
+          date_of_birth: dobVal,
+          gender: genVal || null,
+          guardian_phone: phoneVal || null,
+          email: emailVal || null,
+          address: addrVal || null,
+          status: resolvedStatus,
+        };
+
+        const extras: Array<[string, unknown]> = [
+          ["father_name", fName || null],
+          ["roll_no", rNo || null],
+          ["cnic_bform", cnicVal || null],
+          ["blood_group", bloodVal || null],
+          ["username", loginUserVal || null],
+          ["portal_password", loginPassVal || null],
+        ];
+
+        for (const [k, v] of extras) {
+          if (availableCols.size === 0 || availableCols.has(k)) {
+            recordPayload[k] = v;
+          }
+        }
+
+        if (existing) {
+          const { error } = await supabase
+            .from("students")
+            .update(recordPayload)
+            .eq("id", existing.id);
+
+          if (error) {
+            if (error.message.includes("column")) {
+              const { error: retryErr } = await supabase
+                .from("students")
+                .update({
+                  admission_no: adm,
+                  full_name: sName,
+                  class_id: matchedClass ? matchedClass.id : existing.class_id || null,
+                  guardian_name: fName || null,
+                  date_of_birth: dobVal,
+                  gender: genVal || null,
+                  guardian_phone: phoneVal || null,
+                  email: emailVal || null,
+                  address: addrVal || null,
+                  status: resolvedStatus,
+                })
+                .eq("id", existing.id);
+              if (retryErr) throw retryErr;
+            } else {
+              throw error;
+            }
+          }
+          updatedCount++;
+        } else {
+          let newInsertedId: string | null = null;
+          const { data: insData, error } = await supabase
+            .from("students")
+            .insert(recordPayload)
+            .select("id")
+            .single();
+
+          if (error) {
+            if (error.message.includes("column")) {
+              const { data: retryIns, error: retryErr } = await supabase
+                .from("students")
+                .insert({
+                  admission_no: adm,
+                  full_name: sName,
+                  class_id: matchedClass ? matchedClass.id : null,
+                  institution_id:
+                    matchedClass?.institution_id || institutionId || null,
+                  guardian_name: fName || null,
+                  date_of_birth: dobVal,
+                  gender: genVal || null,
+                  guardian_phone: phoneVal || null,
+                  email: emailVal || null,
+                  address: addrVal || null,
+                  status: resolvedStatus,
+                })
+                .select("id")
+                .single();
+              if (retryErr) throw retryErr;
+              newInsertedId = retryIns?.id || null;
+            } else {
+              throw error;
+            }
+          } else {
+            newInsertedId = insData?.id || null;
+          }
+
+          // Automatically provision login account if valid username + 8-char password were supplied in Excel
+          if (
+            newInsertedId &&
+            /^[a-z0-9._-]{3,30}$/.test(loginUserVal) &&
+            loginPassVal.length >= 8
+          ) {
+            await fetch("/api/login-accounts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                record_id: newInsertedId,
+                username: loginUserVal,
+                password: loginPassVal,
+                account_type: "student",
+              }),
+            }).catch(() => null);
+          }
+
+          insertedCount++;
+        }
+      }
+
+      const totalProcessed = updatedCount + insertedCount;
+      if (totalProcessed === 0) {
+        throw new Error(
+          "No valid student rows were found in the uploaded file. Ensure Student_Name is filled."
+        );
+      }
+
+      setNotice({
+        type: "ok",
+        text: `Excel upload complete from "${file.name}"! Updated ${updatedCount} existing student(s) and added ${insertedCount} new student(s) directly in the app.`,
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to upload student Excel file.",
+      });
+    } finally {
+      setUploadingExcel(false);
+      e.target.value = "";
+    }
   }
 
-  const filteredStudents = students.filter((student) => {
-    const text = [
-      student.full_name,
-      student.admission_no,
-      student.guardian_name,
-      student.phone,
-    ]
-      .join(" ")
-      .toLowerCase();
+  // --- HELPER TO ENCODE CANVAS TO EXACT-BORDER PDF ---
+  function exportCanvasAsExactPdf(canvas: HTMLCanvasElement, filenameBase: string) {
+    const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.96);
+    const base64 = jpegDataUrl.split(",")[1];
+    const binaryStr = atob(base64);
+    const imgBytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+      imgBytes[i] = binaryStr.charCodeAt(i);
+    }
 
-    return text.includes(search.toLowerCase());
-  });
+    const pdfW = canvas.width / 2;
+    const pdfH = canvas.height / 2;
+    const encoder = new TextEncoder();
 
-  function className(classId: string | null) {
-    const found = classes.find((item) => item.id === classId);
+    const obj1 = encoder.encode("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    const obj2 = encoder.encode("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+    const obj3 = encoder.encode(
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+    );
+    const obj4Header = encoder.encode(
+      `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
+    );
+    const obj4Footer = encoder.encode("\nendstream\nendobj\n");
+    const contentStream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im0 Do\nQ\n`;
+    const obj5 = encoder.encode(
+      `5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
+    );
 
-    return found
-      ? `${found.name}${found.section ? " - " + found.section : ""}`
-      : "Not assigned";
+    const header = encoder.encode("%PDF-1.4\n");
+    const parts: Uint8Array[] = [header, obj1, obj2, obj3, obj4Header, imgBytes, obj4Footer, obj5];
+
+    const offsets: number[] = [];
+    let pos = header.length;
+    offsets[1] = pos;
+    pos += obj1.length;
+    offsets[2] = pos;
+    pos += obj2.length;
+    offsets[3] = pos;
+    pos += obj3.length;
+    offsets[4] = pos;
+    pos += obj4Header.length + imgBytes.length + obj4Footer.length;
+    offsets[5] = pos;
+    pos += obj5.length;
+
+    const xrefStart = pos;
+    const pad = (n: number) => String(n).padStart(10, "0");
+    const xref = encoder.encode(
+      `xref\n0 6\n0000000000 65535 f \n${pad(offsets[1])} 00000 n \n${pad(offsets[2])} 00000 n \n${pad(offsets[3])} 00000 n \n${pad(offsets[4])} 00000 n \n${pad(offsets[5])} 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+    );
+    parts.push(xref);
+
+    const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
+    const pdfBytes = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const part of parts) {
+      pdfBytes.set(part, offset);
+      offset += part.length;
+    }
+
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${filenameBase}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
-  const inputStyle: React.CSSProperties = {
-    width: "100%",
-    padding: "11px",
-    border: "1px solid #d1d5db",
-    borderRadius: "7px",
-    fontSize: "14px",
-    boxSizing: "border-box",
-  };
+  // --- CLASS-WISE LOGIN CREDENTIALS PDF (STUDENT NAME, USERNAME & PASSWORD) ---
+  function handleDownloadClassLoginPdf() {
+    const clsName = selectedClassObj
+      ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
+      : "All Enrolled Classes";
+    const cleanFilename = `ZAMORA_${clsName}_Student_Login_Credentials`
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
 
-  const labelStyle: React.CSSProperties = {
-    display: "block",
-    marginBottom: "6px",
-    fontWeight: 600,
-    fontSize: "13px",
-  };
+    const rowsToRender = filteredStudents;
+    const rowHeight = 36;
+    const headerBlockHeight = 148;
+    const tableHeaderHeight = 36;
+    const bodyRowsCount = Math.max(rowsToRender.length, 1);
+    const footerBlockHeight = 76;
+    const contentHeight =
+      headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
+    const width = Math.max(1260, Math.round(contentHeight * 1.44));
+    const height = contentHeight;
+
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = "#b68d40";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(4, 4, width - 8, height - 8);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#9c752b";
+    ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      "ZAMORA INSTITUTE OF EXCELLENCE  •  STUDENT PORTAL ACCESS & LOGIN CREDENTIALS",
+      width / 2,
+      34
+    );
+
+    ctx.fillStyle = "#2b2115";
+    ctx.font = "800 22px system-ui, -apple-system, sans-serif";
+    ctx.fillText(`CLASS STUDENT LOGIN DIRECTORY — ${clsName.toUpperCase()}`, width / 2, 64);
+
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      `Total Accounts: ${rowsToRender.length}   |   Session: 2026-2027   |   Confidential IT & Registrar Copy`,
+      width / 2,
+      90
+    );
+
+    ctx.strokeStyle = "#e6d7b8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(32, 108);
+    ctx.lineTo(width - 32, 108);
+    ctx.stroke();
+
+    const tableTop = 122;
+    const innerWidth = width - 64;
+    ctx.fillStyle = "#f7f2e7";
+    ctx.fillRect(32, tableTop, innerWidth, tableHeaderHeight);
+    ctx.strokeStyle = "#e4d7be";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(32, tableTop, innerWidth, tableHeaderHeight);
+
+    const cols = [
+      { label: "Adm No", x: 46 },
+      { label: "Student Name", x: 46 + Math.round(innerWidth * 0.12) },
+      { label: "Father Name", x: 46 + Math.round(innerWidth * 0.30) },
+      { label: "Class / Section", x: 46 + Math.round(innerWidth * 0.47) },
+      { label: "Portal Username", x: 46 + Math.round(innerWidth * 0.62) },
+      { label: "Login Password", x: 46 + Math.round(innerWidth * 0.82) },
+    ];
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
+    cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 22));
+
+    let y = tableTop + tableHeaderHeight;
+    if (rowsToRender.length === 0) {
+      ctx.fillStyle = "#7c6b56";
+      ctx.font = "500 13px system-ui, -apple-system, sans-serif";
+      ctx.fillText("No students found for the selected class.", 46, y + 23);
+      y += rowHeight;
+    } else {
+      rowsToRender.forEach((st) => {
+        ctx.strokeStyle = "#f0e8d8";
+        ctx.beginPath();
+        ctx.moveTo(32, y + rowHeight);
+        ctx.lineTo(width - 32, y + rowHeight);
+        ctx.stroke();
+
+        ctx.fillStyle = "#5c4d3c";
+        ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.admission_no || "—", cols[0].x, y + 23);
+
+        ctx.fillStyle = "#2b2115";
+        ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.full_name || "Unnamed", cols[1].x, y + 23);
+
+        ctx.fillStyle = "#4a3b28";
+        ctx.font = "500 12.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.father_name || st.guardian_name || "—", cols[2].x, y + 23);
+        ctx.fillText(classLabel(st.class_id), cols[3].x, y + 23);
+
+        ctx.fillStyle = "#1e5b3f";
+        ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(resolveStudentLoginUsername(st), cols[4].x, y + 23);
+
+        ctx.fillStyle = st.portal_password ? "#735318" : "#7c6b56";
+        ctx.font = st.portal_password
+          ? "800 13px monospace"
+          : "italic 12px system-ui, -apple-system, sans-serif";
+        ctx.fillText(resolveStudentLoginPassword(st), cols[5].x, y + 23);
+
+        y += rowHeight;
+      });
+    }
+
+    const footerY = y + 18;
+    ctx.strokeStyle = "#ede2cc";
+    ctx.beginPath();
+    ctx.moveTo(32, footerY);
+    ctx.lineTo(width - 32, footerY);
+    ctx.stroke();
+
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      "ZAMORA Student Portal Credentials • Please advise students to change their password after first login.",
+      32,
+      footerY + 24
+    );
+
+    ctx.strokeStyle = "#8a7356";
+    ctx.beginPath();
+    ctx.moveTo(width - 220, footerY + 34);
+    ctx.lineTo(width - 32, footerY + 34);
+    ctx.stroke();
+
+    ctx.textAlign = "right";
+    ctx.fillText("IT Administrator / Registrar", width - 32, footerY + 49);
+
+    exportCanvasAsExactPdf(canvas, cleanFilename);
+
+    setNotice({
+      type: "ok",
+      text: `Downloaded "${cleanFilename}.pdf" with Student Names, Usernames, and Passwords for ${clsName}!`,
+    });
+  }
+
+  // --- CLASS-WISE LANDSCAPE NOMINAL ROLL PDF (CROPPED STRICTLY TO OUTER GOLD BORDER) ---
+  function handleDownloadClassLandscapePdf() {
+    const clsName = selectedClassObj
+      ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
+      : "All Enrolled Classes";
+    const cleanFilename = `ZAMORA_${clsName}_Nominal_Roll_Landscape`
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+
+    const rowsToRender = filteredStudents;
+    const rowHeight = 34;
+    const headerBlockHeight = 148;
+    const tableHeaderHeight = 34;
+    const bodyRowsCount = Math.max(rowsToRender.length, 1);
+    const footerBlockHeight = 76;
+    const contentHeight =
+      headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
+    const width = Math.max(1280, Math.round(contentHeight * 1.44));
+    const height = contentHeight;
+
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = "#b68d40";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(4, 4, width - 8, height - 8);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#9c752b";
+    ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      "ZAMORA INSTITUTE OF EXCELLENCE  •  REGISTRAR & ADMISSIONS OFFICE",
+      width / 2,
+      34
+    );
+
+    ctx.fillStyle = "#2b2115";
+    ctx.font = "800 22px system-ui, -apple-system, sans-serif";
+    ctx.fillText(`OFFICIAL CLASS STUDENT DIRECTORY — ${clsName.toUpperCase()}`, width / 2, 64);
+
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      `Total Students: ${rowsToRender.length}   |   Session: 2026-2027   |   Generated: ${new Date().toLocaleDateString("en-GB")}`,
+      width / 2,
+      90
+    );
+
+    ctx.strokeStyle = "#e6d7b8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(32, 108);
+    ctx.lineTo(width - 32, 108);
+    ctx.stroke();
+
+    const tableTop = 122;
+    const innerWidth = width - 64;
+    ctx.fillStyle = "#f7f2e7";
+    ctx.fillRect(32, tableTop, innerWidth, tableHeaderHeight);
+    ctx.strokeStyle = "#e4d7be";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(32, tableTop, innerWidth, tableHeaderHeight);
+
+    const cols = [
+      { label: "Adm No", x: 44 },
+      { label: "Student Name", x: 44 + Math.round(innerWidth * 0.11) },
+      { label: "Father Name", x: 44 + Math.round(innerWidth * 0.28) },
+      { label: "Date of Birth", x: 44 + Math.round(innerWidth * 0.45) },
+      { label: "Gender", x: 44 + Math.round(innerWidth * 0.56) },
+      { label: "Class", x: 44 + Math.round(innerWidth * 0.64) },
+      { label: "Guardian Phone", x: 44 + Math.round(innerWidth * 0.76) },
+      { label: "B-Form / Status", x: 44 + Math.round(innerWidth * 0.89) },
+    ];
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "700 12px system-ui, -apple-system, sans-serif";
+    cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 21));
+
+    let y = tableTop + tableHeaderHeight;
+    if (rowsToRender.length === 0) {
+      ctx.fillStyle = "#7c6b56";
+      ctx.font = "500 13px system-ui, -apple-system, sans-serif";
+      ctx.fillText("No students found for the selected filter.", 44, y + 22);
+      y += rowHeight;
+    } else {
+      rowsToRender.forEach((st) => {
+        ctx.strokeStyle = "#f0e8d8";
+        ctx.beginPath();
+        ctx.moveTo(32, y + rowHeight);
+        ctx.lineTo(width - 32, y + rowHeight);
+        ctx.stroke();
+
+        ctx.fillStyle = "#5c4d3c";
+        ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.admission_no || "—", cols[0].x, y + 22);
+
+        ctx.fillStyle = "#2b2115";
+        ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.full_name || "Unnamed", cols[1].x, y + 22);
+
+        ctx.fillStyle = "#4a3b28";
+        ctx.font = "500 12.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.father_name || st.guardian_name || "—", cols[2].x, y + 22);
+        ctx.fillText(formatDateDisplay(st.date_of_birth), cols[3].x, y + 22);
+        ctx.fillText(st.gender || "—", cols[4].x, y + 22);
+        ctx.fillText(classLabel(st.class_id), cols[5].x, y + 22);
+        ctx.fillText(st.guardian_phone || st.phone || "—", cols[6].x, y + 22);
+
+        ctx.fillStyle = st.status === "active" ? "#1e5b3f" : "#8a621b";
+        ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          st.cnic_bform || (st.status || "ACTIVE").toUpperCase(),
+          cols[7].x,
+          y + 22
+        );
+
+        y += rowHeight;
+      });
+    }
+
+    const footerY = y + 18;
+    ctx.strokeStyle = "#ede2cc";
+    ctx.beginPath();
+    ctx.moveTo(32, footerY);
+    ctx.lineTo(width - 32, footerY);
+    ctx.stroke();
+
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      "Official ZAMORA Student Nominal Roll • Verified by Admissions & Registrar Office",
+      32,
+      footerY + 24
+    );
+
+    ctx.strokeStyle = "#8a7356";
+    ctx.beginPath();
+    ctx.moveTo(width - 220, footerY + 34);
+    ctx.lineTo(width - 32, footerY + 34);
+    ctx.stroke();
+
+    ctx.textAlign = "right";
+    ctx.fillText("Principal / Registrar Signature", width - 32, footerY + 49);
+
+    exportCanvasAsExactPdf(canvas, cleanFilename);
+
+    setNotice({
+      type: "ok",
+      text: `Downloaded "${cleanFilename}.pdf" in Landscape orientation cropped strictly to the outer gold border!`,
+    });
+  }
+
+  function handlePrintNominalRoll() {
+    const originalTitle = document.title;
+    document.title = "ZAMORA_Class_Student_Directory";
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => {
+        document.title = originalTitle;
+      }, 600);
+    }, 60);
+  }
+
+  const activeCount = students.filter((s) => (s.status || "active") === "active").length;
+  const maleCount = students.filter((s) => (s.gender || "").toLowerCase() === "male").length;
+  const femaleCount = students.filter((s) => (s.gender || "").toLowerCase() === "female").length;
+
+  if (!authorized) {
+    return (
+      <div style={{ padding: 40, background: "#faf8f3", minHeight: "100vh", color: "#5c4d3c" }}>
+        Verifying administrator access...
+      </div>
+    );
+  }
 
   return (
-    <main style={{ padding: "24px", maxWidth: "1200px", margin: "auto" }}>
-      <div style={{ marginBottom: "24px" }}>
-        <h1 style={{ fontSize: "28px", fontWeight: 700 }}>
-          Students Management
-        </h1>
-        <p style={{ color: "#64748b" }}>
-          Manage student admissions and records.
-        </p>
-      </div>
+    <div style={pageShell} className="zst-shell">
+      <style>{`
+        .zst-shell, .zst-shell * {
+          box-sizing: border-box;
+        }
+        .zst-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px;
+          margin-top: 18px;
+        }
+        @media (min-width: 768px) {
+          .zst-kpi-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 14px;
+          }
+        }
+        .zst-filter-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+        }
+        @media (min-width: 640px) {
+          .zst-filter-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        @media (min-width: 1024px) {
+          .zst-filter-grid {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+          }
+        }
+        .zst-form-grid {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+        }
+        @media (min-width: 640px) {
+          .zst-form-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        @media (min-width: 1024px) {
+          .zst-form-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+        }
+        .zst-desktop-table {
+          display: none;
+        }
+        .zst-mobile-cards {
+          display: grid;
+          gap: 10px;
+        }
+        @media (min-width: 768px) {
+          .zst-desktop-table {
+            display: block;
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+          }
+          .zst-mobile-cards {
+            display: none;
+          }
+        }
+        @media print {
+          @page {
+            size: landscape;
+            margin: 0;
+          }
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+          }
+          .zamora-global-back-bar,
+          .no-print {
+            display: none !important;
+          }
+          .zst-shell {
+            padding: 0 !important;
+            background: #ffffff !important;
+          }
+          #printable-students-card {
+            border: 2px solid #b68d40 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            padding: 16px !important;
+          }
+          .zst-desktop-table {
+            display: block !important;
+            overflow: visible !important;
+          }
+          .zst-mobile-cards {
+            display: none !important;
+          }
+          #printable-students-card table {
+            min-width: 0 !important;
+            width: 100% !important;
+          }
+        }
+      `}</style>
 
-      {notice && (
-        <div
-          style={{
-            padding: "12px",
-            marginBottom: "18px",
-            background: "#eff6ff",
-            borderRadius: "8px",
-            color: "#1e40af",
-          }}
-        >
-          {notice}
-          <button
-            onClick={() => setNotice("")}
-            style={{ float: "right", border: 0, background: "none" }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
+      <div style={containerStyle}>
+        {/* LUXURY HERO HEADER */}
+        <header style={headerCard} className="no-print">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
+            <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+              <div style={eyebrowBadge}>
+                <Sparkles size={13} /> ZAMORA STUDENT REGISTRY & ADMISSIONS
+              </div>
+              <h1 style={titleStyle}>Student Directory & Class Rosters</h1>
+              <p style={subtitleStyle}>
+                Manage student admissions, Father Name, Date of Birth, Guardian Contacts, Portal Login Credentials, and download class-wise Excel or PDF directories.
+              </p>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <button
+                type="button"
+                onClick={openNewAdmissionForm}
+                style={goldPrimaryBtn}
+              >
+                <Plus size={16} /> New Student Admission
+              </button>
+              <Link href="/" style={backBtn}>
+                <ArrowLeft size={16} /> Admin Overview
+              </Link>
+            </div>
+          </div>
 
-      <section
-        style={{
-          background: "white",
-          padding: "20px",
-          borderRadius: "12px",
-          border: "1px solid #e5e7eb",
-          marginBottom: "24px",
-        }}
-      >
-        <h2 style={{ fontSize: "20px", fontWeight: 700, marginBottom: "18px" }}>
-          {editingId ? "Edit Student" : "Add New Student"}
-        </h2>
+          <div className="zst-kpi-grid">
+            <div style={kpiBox}>
+              <span style={kpiLabel}>Total Enrolled</span>
+              <strong style={kpiValue}>{loading ? "—" : students.length}</strong>
+            </div>
+            <div style={kpiBox}>
+              <span style={kpiLabel}>Active Students</span>
+              <strong style={{ ...kpiValue, color: "#1e5b3f" }}>
+                {loading ? "—" : activeCount}
+              </strong>
+            </div>
+            <div style={kpiBox}>
+              <span style={kpiLabel}>Boys / Girls</span>
+              <strong style={kpiValue}>
+                {loading ? "—" : `${maleCount} / ${femaleCount}`}
+              </strong>
+            </div>
+            <div style={kpiBox}>
+              <span style={kpiLabel}>Filtered Roster</span>
+              <strong style={kpiValue}>{loading ? "—" : filteredStudents.length}</strong>
+            </div>
+          </div>
+        </header>
 
-        <form onSubmit={saveStudent}>
+        {notice && (
           <div
+            className="no-print"
+            role="status"
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-              gap: "16px",
+              ...noticeBanner,
+              background: notice.type === "ok" ? "#f4fbf7" : "#fff5f5",
+              borderColor: notice.type === "ok" ? "#b7dec8" : "#f1c2c2",
+              color: notice.type === "ok" ? "#1e5b3f" : "#992626",
             }}
           >
-            <label>
-              <span style={labelStyle}>Student Full Name *</span>
-              <input
-                style={inputStyle}
-                required
-                value={form.full_name}
-                onChange={(e) => updateField("full_name", e.target.value)}
-              />
-            </label>
+            <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+            <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{notice.text}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              style={{ border: 0, background: "transparent", color: "inherit", fontWeight: 700, fontSize: 18, cursor: "pointer" }}
+              aria-label="Close notice"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
-            <label>
-              <span style={labelStyle}>Admission Number *</span>
-              <input
-                style={inputStyle}
-                required
-                value={form.admission_no}
-                onChange={(e) => updateField("admission_no", e.target.value)}
-              />
-            </label>
+        {/* ADD / EDIT STUDENT ADMISSION FORM */}
+        {showForm && (
+          <section style={cardStyle} className="no-print">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+              <div>
+                <h2 style={sectionHeading}>
+                  <UserCheck size={20} color="#b68d40" />
+                  <span>
+                    {editingStudentId
+                      ? `Edit Student Profile — ${fullName}`
+                      : "New Student Admission Form"}
+                  </span>
+                </h2>
+                <p style={mutedText}>
+                  Enter complete student, guardian, and portal login details for official records and class-wise exports.
+                </p>
+              </div>
+              <button type="button" onClick={resetForm} style={backBtn}>
+                <X size={15} /> Close Form
+              </button>
+            </div>
 
-            <label>
-              <span style={labelStyle}>Class *</span>
-              <select
-                style={inputStyle}
-                required
-                value={form.class_id}
-                onChange={(e) => updateField("class_id", e.target.value)}
+            <form onSubmit={handleSaveStudent}>
+              <div className="zst-form-grid">
+                <label style={labelStyle}>
+                  Admission Number *
+                  <div style={{ display: "flex", gap: 6, marginTop: 5 }}>
+                    <input
+                      required
+                      value={admissionNo}
+                      onChange={(e) => setAdmissionNo(e.target.value)}
+                      placeholder="ADM-2026-001"
+                      style={{ ...inputStyle, marginTop: 0 }}
+                    />
+                    {!editingStudentId && (
+                      <button
+                        type="button"
+                        onClick={() => setAdmissionNo(generateNextAdmissionNo(1))}
+                        style={goldOutlineBtn}
+                        title="Auto-generate Admission Number"
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </div>
+                </label>
+
+                <label style={labelStyle}>
+                  Student Full Name *
+                  <input
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="e.g., Muhammad Ayaan Khan"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Father / Guardian Name *
+                  <input
+                    required
+                    value={fatherName}
+                    onChange={(e) => setFatherName(e.target.value)}
+                    placeholder="e.g., Tariq Mahmood"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Date of Birth
+                  <input
+                    type="date"
+                    value={dateOfBirth}
+                    onChange={(e) => setDateOfBirth(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Admission Date
+                  <input
+                    type="date"
+                    value={admissionDate}
+                    onChange={(e) => setAdmissionDate(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Gender
+                  <select
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value)}
+                    style={inputStyle}
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </label>
+
+                <label style={labelStyle}>
+                  Assigned Class / Section *
+                  <select
+                    required
+                    value={classId}
+                    onChange={(e) => setClassId(e.target.value)}
+                    style={inputStyle}
+                  >
+                    <option value="">Select Class</option>
+                    {classes.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name} {cls.section ? `- ${cls.section}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={labelStyle}>
+                  Class Roll Number
+                  <input
+                    value={rollNo}
+                    onChange={(e) => setRollNo(e.target.value)}
+                    placeholder="e.g., 01"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Guardian Phone / WhatsApp
+                  <input
+                    type="tel"
+                    value={guardianPhone}
+                    onChange={(e) => setGuardianPhone(e.target.value)}
+                    placeholder="e.g., 0300-1234567"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  B-Form / CNIC Number
+                  <input
+                    value={cnicBform}
+                    onChange={(e) => setCnicBform(e.target.value)}
+                    placeholder="e.g., 15302-1234567-1"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Portal Login Username {!editingStudentId ? "*" : ""}
+                  <input
+                    required={!editingStudentId}
+                    minLength={3}
+                    maxLength={30}
+                    pattern="[a-zA-Z0-9._-]+"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="e.g., shayan123"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Portal Login Password {!editingStudentId ? "*" : ""}
+                  <input
+                    required={!editingStudentId}
+                    minLength={editingStudentId ? undefined : 8}
+                    value={portalPassword}
+                    onChange={(e) => setPortalPassword(e.target.value)}
+                    placeholder="Minimum 8 characters"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Student / Parent Email
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="student@zamora.edu.pk"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Blood Group
+                  <select
+                    value={bloodGroup}
+                    onChange={(e) => setBloodGroup(e.target.value)}
+                    style={inputStyle}
+                  >
+                    <option value="">Select Blood Group</option>
+                    {BLOOD_GROUPS.map((bg) => (
+                      <option key={bg} value={bg}>
+                        {bg}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={labelStyle}>
+                  Enrollment Status
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                    style={inputStyle}
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive / On Leave</option>
+                    <option value="graduated">Graduated / Alumni</option>
+                  </select>
+                </label>
+
+                <label style={{ ...labelStyle, gridColumn: "1 / -1" }}>
+                  Residential Address
+                  <input
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="House / Street / Village / City"
+                    style={inputStyle}
+                  />
+                </label>
+              </div>
+
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
+                <button type="submit" disabled={saving} style={goldPrimaryBtn}>
+                  <Plus size={16} />
+                  {saving
+                    ? "Saving Record..."
+                    : editingStudentId
+                    ? "Update Student Profile"
+                    : "Save & Create Student Login"}
+                </button>
+                <button type="button" onClick={resetForm} style={backBtn}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {/* CLASS-WISE FILTER & ROUND-TRIP EXCEL SYNC TOOLBAR */}
+        <section style={cardStyle} className="no-print">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 14 }}>
+            <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+              <h2 style={sectionHeading}>
+                <Users size={20} color="#b68d40" />
+                <span>Class-Wise Excel Sync & Login Credentials Export</span>
+              </h2>
+              <p style={mutedText}>
+                Select a class to download its Excel sheet (edit on laptop & upload back via <strong>Choose File & Upload</strong>) or download the class-wise <strong>Login Credentials PDF</strong> (Student Name, Username & Password).
+              </p>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <button
+                type="button"
+                onClick={handleDownloadClassExcel}
+                style={excelBtn}
               >
-                <option value="">Select Class</option>
-                {classes.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}{item.section ? ` - ${item.section}` : ""}
+                <Download size={16} />
+                Download Class Excel ({filteredStudents.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingExcel}
+                style={goldPrimaryBtn}
+              >
+                <Upload size={16} />
+                {uploadingExcel ? "Updating Students..." : "Choose File & Upload"}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,.txt"
+                onChange={handleDirectExcelUpload}
+                style={{ display: "none" }}
+              />
+            </div>
+          </div>
+
+          <div className="zst-filter-grid">
+            <label style={labelStyle}>
+              Filter by Class / Section
+              <select
+                value={selectedClassId}
+                onChange={(e) => setSelectedClassId(e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">All Classes ({students.length})</option>
+                {classes.map((cls) => (
+                  <option key={cls.id} value={cls.id}>
+                    {cls.name} {cls.section ? `- ${cls.section}` : ""}
                   </option>
                 ))}
               </select>
             </label>
 
-            <label>
-              <span style={labelStyle}>Gender</span>
+            <label style={labelStyle}>
+              Filter by Gender
               <select
+                value={selectedGender}
+                onChange={(e) => setSelectedGender(e.target.value)}
                 style={inputStyle}
-                value={form.gender}
-                onChange={(e) => updateField("gender", e.target.value)}
               >
-                <option value="">Select Gender</option>
+                <option value="">All Genders</option>
                 <option value="Male">Male</option>
                 <option value="Female">Female</option>
-                <option value="Other">Other</option>
               </select>
             </label>
 
-            <label>
-              <span style={labelStyle}>Date of Birth</span>
-              <input
-                style={inputStyle}
-                type="date"
-                value={form.date_of_birth}
-                onChange={(e) => updateField("date_of_birth", e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span style={labelStyle}>Admission Date</span>
-              <input
-                style={inputStyle}
-                type="date"
-                value={form.admission_date}
-                onChange={(e) => updateField("admission_date", e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span style={labelStyle}>Student Phone</span>
-              <input
-                style={inputStyle}
-                value={form.phone}
-                onChange={(e) => updateField("phone", e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span style={labelStyle}>Student Email</span>
-              <input
-                style={inputStyle}
-                type="email"
-                value={form.email}
-                onChange={(e) => updateField("email", e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span style={labelStyle}>Guardian Name</span>
-              <input
-                style={inputStyle}
-                value={form.guardian_name}
-                onChange={(e) => updateField("guardian_name", e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span style={labelStyle}>Guardian Phone</span>
-              <input
-                style={inputStyle}
-                value={form.guardian_phone}
-                onChange={(e) => updateField("guardian_phone", e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span style={labelStyle}>Status</span>
+            <label style={labelStyle}>
+              Enrollment Status
               <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
                 style={inputStyle}
-                value={form.status}
-                onChange={(e) => updateField("status", e.target.value)}
               >
-                <option value="active">Active</option>
+                <option value="all">All Statuses</option>
+                <option value="active">Active Only</option>
                 <option value="inactive">Inactive</option>
+                <option value="graduated">Graduated</option>
               </select>
             </label>
 
-            <label style={{ gridColumn: "1 / -1" }}>
-              <span style={labelStyle}>Address</span>
-              <textarea
-                style={{ ...inputStyle, minHeight: "70px" }}
-                value={form.address}
-                onChange={(e) => updateField("address", e.target.value)}
-              />
+            <label style={labelStyle}>
+              Search Student / Father / Username
+              <div style={{ position: "relative", marginTop: 5 }}>
+                <Search
+                  size={15}
+                  color="#8c7a64"
+                  style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)" }}
+                />
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Name, Father, Adm No, Username..."
+                  style={{ ...inputStyle, marginTop: 0, paddingLeft: 34 }}
+                />
+              </div>
             </label>
           </div>
+        </section>
 
-          {!editingId && (
-            <div
-              style={{
-                marginTop: "22px",
-                padding: "18px",
-                background: "#f0fdfa",
-                border: "1px solid #99f6e4",
-                borderRadius: "10px",
-              }}
-            >
-              <h3
-                style={{
-                  fontSize: "16px",
-                  fontWeight: 700,
-                  marginBottom: "6px",
-                  color: "#115e59",
-                }}
-              >
-                Student Login Credentials
-              </h3>
-
-              <p
-                style={{
-                  fontSize: "13px",
-                  color: "#475569",
-                  marginBottom: "16px",
-                }}
-              >
-                Create the username and password the student will use to log in to ZAMORA.
+        {/* STUDENT DIRECTORY TABLE & PRINTABLE NOMINAL ROLL */}
+        <section style={cardStyle} id="printable-students-card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
+            <div>
+              <h2 style={{ ...sectionHeading, margin: 0 }}>
+                {selectedClassObj
+                  ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""} — Student Directory (${filteredStudents.length})`
+                  : `All Enrolled Students (${filteredStudents.length})`}
+              </h2>
+              <p style={{ ...mutedText, marginTop: 4 }}>
+                Official ZAMORA Student Nominal Roll & Portal Access • Session 2026-2027
               </p>
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-                  gap: "16px",
-                }}
-              >
-                <label>
-                  <span style={labelStyle}>Student Username *</span>
-                  <input
-                    style={inputStyle}
-                    required
-                    minLength={3}
-                    maxLength={30}
-                    pattern="[a-zA-Z0-9._-]+"
-                    autoComplete="off"
-                    placeholder="e.g. shayan123"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                  />
-                  <span style={{ fontSize: "11px", color: "#64748b" }}>
-                    3–30 letters, numbers, dots, underscores or hyphens.
-                  </span>
-                </label>
-
-                <label>
-                  <span style={labelStyle}>Student Password *</span>
-                  <input
-                    style={inputStyle}
-                    type="password"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    placeholder="Enter password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                  <span style={{ fontSize: "11px", color: "#64748b" }}>
-                    Minimum 8 characters.
-                  </span>
-                </label>
-              </div>
             </div>
-          )}
 
-          <div
-            style={{
-              display: "flex",
-              gap: "10px",
-              marginTop: "20px",
-              flexWrap: "wrap",
-            }}
-          >
-            <button
-              type="submit"
-              disabled={saving}
-              style={{
-                padding: "11px 20px",
-                background: saving ? "#64748b" : "#1d4ed8",
-                color: "white",
-                border: 0,
-                borderRadius: "7px",
-                fontWeight: 600,
-                cursor: saving ? "not-allowed" : "pointer",
-              }}
-            >
-              {saving
-                ? "Please wait..."
-                : editingId
-                  ? "Update Student"
-                  : "Save Student & Create Login"}
-            </button>
-
-            {editingId && (
+            <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               <button
                 type="button"
-                onClick={resetForm}
-                style={{
-                  padding: "11px 20px",
-                  border: "1px solid #d1d5db",
-                  borderRadius: "7px",
-                  background: "white",
-                }}
+                onClick={handleDownloadClassLoginPdf}
+                style={loginPdfBtn}
               >
-                Cancel
+                <KeyRound size={16} /> Download Class Login PDF
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={handleDownloadClassLandscapePdf}
+                style={pdfBtn}
+              >
+                <FileDown size={16} /> Download Class Roster PDF
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrintNominalRoll}
+                style={goldOutlineBtn}
+              >
+                <Printer size={16} /> Print Nominal Roll
+              </button>
+            </div>
           </div>
-        </form>
-      </section>
 
-      <section
-        style={{
-          background: "white",
-          padding: "20px",
-          borderRadius: "12px",
-          border: "1px solid #e5e7eb",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            gap: "12px",
-            flexWrap: "wrap",
-            marginBottom: "18px",
-          }}
-        >
-          <h2 style={{ fontSize: "20px", fontWeight: 700 }}>
-            Student Records ({filteredStudents.length})
-          </h2>
+          {loading ? (
+            <p style={mutedText}>Loading student records...</p>
+          ) : filteredStudents.length === 0 ? (
+            <div style={{ padding: "28px 12px", textAlign: "center", color: "#7c6b56" }}>
+              <FileSpreadsheet size={28} color="#b68d40" style={{ marginBottom: 8 }} />
+              <p style={{ margin: 0, fontWeight: 600 }}>No students match the current filter.</p>
+              <p style={{ margin: "4px 0 0", fontSize: 13 }}>
+                Click <strong>New Student Admission</strong> above or upload a class roster via <strong>Choose File & Upload</strong>.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* DESKTOP & PRINT TABLE */}
+              <div className="zst-desktop-table">
+                <table style={tableStyle}>
+                  <thead>
+                    <tr style={{ background: "#f7f2e7" }}>
+                      <th style={thStyle}>Adm / Roll No</th>
+                      <th style={thStyle}>Student Name</th>
+                      <th style={thStyle}>Father Name</th>
+                      <th style={thStyle}>Date of Birth</th>
+                      <th style={thStyle}>Class</th>
+                      <th style={thStyle}>Login Username & Password</th>
+                      <th style={thStyle}>Status</th>
+                      <th style={thStyle} className="no-print">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStudents.map((st) => {
+                      const isActive = (st.status || "active") === "active";
+                      return (
+                        <tr key={st.id}>
+                          <td style={tdStyle}>
+                            <strong>{st.admission_no || "—"}</strong>
+                            {st.roll_no && (
+                              <div style={{ fontSize: 11.5, color: "#7a6850" }}>
+                                Roll #{st.roll_no}
+                              </div>
+                            )}
+                          </td>
+                          <td style={tdStyle}>
+                            <strong>{st.full_name || "Unnamed Student"}</strong>
+                            {st.gender && (
+                              <div style={{ fontSize: 11.5, color: "#7a6850" }}>
+                                {st.gender}
+                                {st.guardian_phone || st.phone
+                                  ? ` • ${st.guardian_phone || st.phone}`
+                                  : ""}
+                              </div>
+                            )}
+                          </td>
+                          <td style={tdStyle}>
+                            {st.father_name || st.guardian_name || "—"}
+                          </td>
+                          <td style={tdStyle}>
+                            <span>{formatDateDisplay(st.date_of_birth)}</span>
+                            {st.date_of_birth && (
+                              <div style={{ fontSize: 11.5, color: "#7a6850" }}>
+                                {calculateAge(st.date_of_birth)}
+                              </div>
+                            )}
+                          </td>
+                          <td style={tdStyle}>
+                            <span style={classPill}>{classLabel(st.class_id)}</span>
+                          </td>
+                          <td style={tdStyle}>
+                            <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1e5b3f" }}>
+                              {resolveStudentLoginUsername(st)}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: "#735318", fontFamily: "monospace" }}>
+                              Pass: {resolveStudentLoginPassword(st)}
+                            </div>
+                          </td>
+                          <td style={tdStyle}>
+                            <span style={isActive ? statusActiveBadge : statusInactiveBadge}>
+                              {(st.status || "active").toUpperCase()}
+                            </span>
+                          </td>
+                          <td style={tdStyle} className="no-print">
+                            <div style={{ display: "flex", gap: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() => setViewingStudent(st)}
+                                style={iconActionBtn}
+                                title="View Complete Student Card"
+                              >
+                                <Eye size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => startEditStudent(st)}
+                                style={iconActionBtn}
+                                title="Edit Student Profile"
+                              >
+                                <Edit3 size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteStudent(st)}
+                                disabled={deletingId === st.id}
+                                style={iconDeleteBtn}
+                                title="Delete Student"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-          <input
-            style={{ ...inputStyle, maxWidth: "280px" }}
-            placeholder="Search students..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+              {/* MOBILE CARDS */}
+              <div className="zst-mobile-cards no-print">
+                {filteredStudents.map((st) => {
+                  const isActive = (st.status || "active") === "active";
+                  return (
+                    <div key={st.id} style={mobileStudentCard}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+                        <div>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: "#8f6922" }}>
+                            {st.admission_no} {st.roll_no ? `• Roll #${st.roll_no}` : ""}
+                          </span>
+                          <strong style={{ display: "block", fontSize: 15.5, color: "#2b2115" }}>
+                            {st.full_name || "Unnamed Student"}
+                          </strong>
+                          <span style={{ fontSize: 12.5, color: "#6d5c46" }}>
+                            S/O, D/O: <strong>{st.father_name || st.guardian_name || "—"}</strong>
+                          </span>
+                        </div>
+                        <span style={isActive ? statusActiveBadge : statusInactiveBadge}>
+                          {(st.status || "active").toUpperCase()}
+                        </span>
+                      </div>
 
-        {loading ? (
-          <p>Loading students...</p>
-        ) : filteredStudents.length === 0 ? (
-          <p style={{ color: "#64748b" }}>No student records found.</p>
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table
-              style={{
-                width: "100%",
-                borderCollapse: "collapse",
-                minWidth: "750px",
-                textAlign: "left",
-              }}
-            >
-              <thead>
-                <tr style={{ background: "#f1f5f9" }}>
-                  {[
-                    "Name",
-                    "Admission No.",
-                    "Class",
-                    "Guardian",
-                    "Phone",
-                    "Status",
-                    "Actions",
-                  ].map((heading) => (
-                    <th
-                      key={heading}
-                      style={{ padding: "12px", fontSize: "13px" }}
-                    >
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, marginTop: 10, padding: "8px 10px", background: "#faf6ed", borderRadius: 10, border: "1px solid #eadec6", fontSize: 12 }}>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
+                            Date of Birth
+                          </span>
+                          <strong>
+                            {formatDateDisplay(st.date_of_birth)}{" "}
+                            {st.date_of_birth ? `(${calculateAge(st.date_of_birth)})` : ""}
+                          </strong>
+                        </div>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
+                            Class & Gender
+                          </span>
+                          <strong>
+                            {classLabel(st.class_id)} {st.gender ? `• ${st.gender}` : ""}
+                          </strong>
+                        </div>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
+                            Login Username
+                          </span>
+                          <strong style={{ color: "#1e5b3f", wordBreak: "break-all" }}>
+                            {resolveStudentLoginUsername(st)}
+                          </strong>
+                        </div>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
+                            Login Password
+                          </span>
+                          <strong style={{ color: "#735318" }}>
+                            {resolveStudentLoginPassword(st)}
+                          </strong>
+                        </div>
+                      </div>
 
-              <tbody>
-                {filteredStudents.map((student) => (
-                  <tr
-                    key={student.id}
-                    style={{ borderTop: "1px solid #e5e7eb" }}
-                  >
-                    <td style={{ padding: "12px" }}>
-                      {student.full_name || "—"}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {student.admission_no}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {className(student.class_id)}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {student.guardian_name || "—"}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {student.guardian_phone || "—"}
-                    </td>
-                    <td style={{ padding: "12px" }}>
-                      {student.status}
-                    </td>
-                    <td style={{ padding: "12px", whiteSpace: "nowrap" }}>
-                      <button
-                        onClick={() => editStudent(student)}
-                        style={{ marginRight: "8px" }}
-                      >
-                        Edit
-                      </button>
+                      <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 10, paddingTop: 8, borderTop: "1px solid #efe7d8" }}>
+                        <button
+                          type="button"
+                          onClick={() => setViewingStudent(st)}
+                          style={iconActionBtn}
+                          title="View Details"
+                        >
+                          <Eye size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startEditStudent(st)}
+                          style={iconActionBtn}
+                          title="Edit"
+                        >
+                          <Edit3 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteStudent(st)}
+                          disabled={deletingId === st.id}
+                          style={iconDeleteBtn}
+                          title="Delete"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
 
-                      <button
-                        onClick={() => deleteStudent(student.id)}
-                        style={{ color: "#dc2626" }}
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {/* STUDENT PROFILE QUICK-VIEW MODAL */}
+        {viewingStudent && (
+          <div
+            className="no-print"
+            style={modalOverlay}
+            onClick={() => setViewingStudent(null)}
+          >
+            <div style={modalCard} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, borderBottom: "1px solid #eadec6", paddingBottom: 12, marginBottom: 14 }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "#8f6922", letterSpacing: 0.8 }}>
+                    ZAMORA STUDENT IDENTITY & PORTAL CARD
+                  </div>
+                  <h3 style={{ margin: "4px 0 2px", fontSize: 20, fontWeight: 800, color: "#2b2115" }}>
+                    {viewingStudent.full_name || "Unnamed Student"}
+                  </h3>
+                  <span style={{ fontSize: 13, color: "#6d5c46" }}>
+                    {viewingStudent.admission_no} • {classLabel(viewingStudent.class_id)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingStudent(null)}
+                  style={iconActionBtn}
+                  aria-label="Close modal"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12, fontSize: 13.5 }}>
+                <div>
+                  <span style={modalFieldLabel}>Father / Guardian Name</span>
+                  <strong>{viewingStudent.father_name || viewingStudent.guardian_name || "—"}</strong>
+                </div>
+                <div>
+                  <span style={modalFieldLabel}>Date of Birth & Age</span>
+                  <strong>
+                    {formatDateDisplay(viewingStudent.date_of_birth)} (
+                    {calculateAge(viewingStudent.date_of_birth)})
+                  </strong>
+                </div>
+                <div>
+                  <span style={modalFieldLabel}>Portal Login Username</span>
+                  <strong style={{ color: "#1e5b3f" }}>
+                    {resolveStudentLoginUsername(viewingStudent)}
+                  </strong>
+                </div>
+                <div>
+                  <span style={modalFieldLabel}>Portal Login Password</span>
+                  <strong style={{ color: "#735318", fontFamily: "monospace" }}>
+                    {resolveStudentLoginPassword(viewingStudent)}
+                  </strong>
+                </div>
+                <div>
+                  <span style={modalFieldLabel}>Guardian Phone / WhatsApp</span>
+                  <strong>{viewingStudent.guardian_phone || viewingStudent.phone || "—"}</strong>
+                </div>
+                <div>
+                  <span style={modalFieldLabel}>B-Form / CNIC</span>
+                  <strong>{viewingStudent.cnic_bform || "—"}</strong>
+                </div>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <span style={modalFieldLabel}>Residential Address</span>
+                  <strong>{viewingStudent.address || "—"}</strong>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 18, paddingTop: 14, borderTop: "1px solid #eadec6" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const st = viewingStudent;
+                    setViewingStudent(null);
+                    startEditStudent(st);
+                  }}
+                  style={goldPrimaryBtn}
+                >
+                  <Edit3 size={15} /> Edit Profile & Login
+                </button>
+                <Link href="/results" style={goldOutlineBtn}>
+                  <Calendar size={15} /> View Exam Results
+                </Link>
+              </div>
+            </div>
           </div>
         )}
-      </section>
-    </main>
+      </div>
+    </div>
   );
 }
+
+// --- ZAMORA PEARL & GOLD LUXURY STYLES ---
+const pageShell: React.CSSProperties = {
+  minHeight: "100vh",
+  width: "100%",
+  maxWidth: "100vw",
+  overflowX: "hidden",
+  background: "linear-gradient(180deg, #faf8f3 0%, #f3ede0 100%)",
+  color: "#2b2115",
+  padding: "16px 12px 56px",
+  fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+};
+
+const containerStyle: React.CSSProperties = {
+  width: "100%",
+  maxWidth: 1240,
+  minWidth: 0,
+  margin: "0 auto",
+  display: "grid",
+  gap: 18,
+};
+
+const headerCard: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
+  background: "#fffdf9",
+  border: "1px solid #e6dcc8",
+  borderRadius: 18,
+  padding: "20px 16px",
+  boxShadow: "0 10px 30px rgba(84, 63, 30, 0.06)",
+};
+
+const eyebrowBadge: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "5px 11px",
+  borderRadius: 999,
+  background: "#f7f0df",
+  border: "1px solid #e2cfa4",
+  color: "#8f6922",
+  fontSize: 10.5,
+  fontWeight: 700,
+  letterSpacing: 0.9,
+  marginBottom: 8,
+};
+
+const titleStyle: React.CSSProperties = {
+  margin: "0 0 6px",
+  fontSize: "clamp(22px, 5.5vw, 28px)",
+  fontWeight: 800,
+  color: "#2b2115",
+  lineHeight: 1.2,
+};
+
+const subtitleStyle: React.CSSProperties = {
+  margin: 0,
+  color: "#6d5c46",
+  fontSize: 14,
+  lineHeight: 1.5,
+};
+
+const kpiBox: React.CSSProperties = {
+  minWidth: 0,
+  background: "#faf6ed",
+  border: "1px solid #eadec6",
+  borderRadius: 12,
+  padding: "12px 13px",
+  display: "flex",
+  flexDirection: "column",
+  gap: 4,
+};
+
+const kpiLabel: React.CSSProperties = {
+  fontSize: 11.5,
+  color: "#7a6850",
+  fontWeight: 600,
+};
+
+const kpiValue: React.CSSProperties = {
+  fontSize: 20,
+  color: "#2b2115",
+  fontWeight: 800,
+};
+
+const cardStyle: React.CSSProperties = {
+  width: "100%",
+  minWidth: 0,
+  background: "#fffdf9",
+  border: "1px solid #e6dcc8",
+  borderRadius: 18,
+  padding: "20px 16px",
+  boxShadow: "0 8px 24px rgba(84, 63, 30, 0.05)",
+};
+
+const sectionHeading: React.CSSProperties = {
+  margin: "0 0 6px",
+  fontSize: 18,
+  fontWeight: 700,
+  color: "#2b2115",
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  lineHeight: 1.25,
+};
+
+const mutedText: React.CSSProperties = {
+  margin: 0,
+  fontSize: 13.5,
+  color: "#6d5c46",
+  lineHeight: 1.45,
+};
+
+const labelStyle: React.CSSProperties = {
+  display: "block",
+  minWidth: 0,
+  fontSize: 12,
+  fontWeight: 600,
+  color: "#4a3b28",
+};
+
+const inputStyle: React.CSSProperties = {
+  display: "block",
+  width: "100%",
+  padding: "9px 11px",
+  marginTop: 5,
+  border: "1px solid #dccfb8",
+  borderRadius: 10,
+  background: "#ffffff",
+  color: "#2b2115",
+  fontSize: 13.5,
+  minHeight: 40,
+};
+
+const goldPrimaryBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 15px",
+  borderRadius: 10,
+  border: "1px solid #9f782d",
+  background: "linear-gradient(135deg, #c59b43 0%, #9f782d 100%)",
+  color: "#ffffff",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+  textDecoration: "none",
+  minHeight: 42,
+};
+
+const loginPdfBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 13px",
+  borderRadius: 10,
+  border: "1px solid #1e5b3f",
+  background: "#eaf7f0",
+  color: "#174b33",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+  minHeight: 42,
+};
+
+const pdfBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 13px",
+  borderRadius: 10,
+  border: "1px solid #8a3a2b",
+  background: "#fdf2f0",
+  color: "#7a2c1e",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+  minHeight: 42,
+};
+
+const goldOutlineBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 13px",
+  borderRadius: 10,
+  border: "1px solid #c59b43",
+  background: "#fbf6ea",
+  color: "#7d5b1b",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+  textDecoration: "none",
+  minHeight: 42,
+};
+
+const excelBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 13px",
+  borderRadius: 10,
+  border: "1px solid #2b6e49",
+  background: "#eef8f2",
+  color: "#1f5939",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+  minHeight: 42,
+};
+
+const backBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 13px",
+  borderRadius: 10,
+  border: "1px solid #dccfb8",
+  background: "#faf6ed",
+  color: "#4a3b28",
+  fontWeight: 600,
+  fontSize: 13,
+  cursor: "pointer",
+  textDecoration: "none",
+  minHeight: 42,
+};
+
+const iconActionBtn: React.CSSProperties = {
+  padding: "7px 9px",
+  borderRadius: 8,
+  border: "1px solid #dccfb8",
+  background: "#faf6ed",
+  color: "#4a3b28",
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+};
+
+const iconDeleteBtn: React.CSSProperties = {
+  padding: "7px 9px",
+  borderRadius: 8,
+  border: "1px solid #f0caca",
+  background: "#fff4f4",
+  color: "#a82828",
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
+};
+
+const noticeBanner: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  padding: "13px 14px",
+  borderRadius: 12,
+  border: "1px solid",
+  fontSize: 13.5,
+  fontWeight: 600,
+};
+
+const tableStyle: React.CSSProperties = {
+  width: "100%",
+  borderCollapse: "collapse",
+  minWidth: 820,
+};
+
+const thStyle: React.CSSProperties = {
+  padding: "11px 10px",
+  textAlign: "left",
+  fontSize: 12,
+  fontWeight: 700,
+  color: "#5c4d3c",
+  borderBottom: "1px solid #e4d7be",
+  whiteSpace: "nowrap",
+};
+
+const tdStyle: React.CSSProperties = {
+  padding: "11px 10px",
+  fontSize: 13,
+  color: "#2b2115",
+  borderBottom: "1px solid #f0e8d8",
+};
+
+const classPill: React.CSSProperties = {
+  display: "inline-block",
+  padding: "4px 10px",
+  borderRadius: 999,
+  background: "#f7f0df",
+  border: "1px solid #e2cfa4",
+  color: "#735318",
+  fontWeight: 700,
+  fontSize: 12,
+};
+
+const statusActiveBadge: React.CSSProperties = {
+  display: "inline-block",
+  padding: "4px 10px",
+  borderRadius: 999,
+  background: "#e7f6ee",
+  border: "1px solid #b7dec8",
+  color: "#1e5b3f",
+  fontSize: 11.5,
+  fontWeight: 700,
+};
+
+const statusInactiveBadge: React.CSSProperties = {
+  display: "inline-block",
+  padding: "4px 10px",
+  borderRadius: 999,
+  background: "#fdf5e4",
+  border: "1px solid #e5cfa0",
+  color: "#8a621b",
+  fontSize: 11.5,
+  fontWeight: 700,
+};
+
+const mobileStudentCard: React.CSSProperties = {
+  background: "#ffffff",
+  border: "1px solid #e6dcc8",
+  borderRadius: 14,
+  padding: "14px",
+};
+
+const modalOverlay: React.CSSProperties = {
+  position: "fixed",
+  inset: 0,
+  background: "rgba(33, 24, 12, 0.55)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: 16,
+  zIndex: 9999,
+};
+
+const modalCard: React.CSSProperties = {
+  width: "100%",
+  maxWidth: 540,
+  background: "#fffdf9",
+  border: "2px solid #b68d40",
+  borderRadius: 18,
+  padding: "20px",
+  boxShadow: "0 20px 50px rgba(0, 0, 0, 0.25)",
+};
+
+const modalFieldLabel: React.CSSProperties = {
+  display: "block",
+  fontSize: 11,
+  fontWeight: 700,
+  color: "#7a6850",
+  marginBottom: 2,
+};
