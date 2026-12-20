@@ -553,8 +553,224 @@ export default function ExaminationsPage() {
     }
   }
 
-  // --- EXACT-FIT PRINT & DOWNLOAD PDF (ONLY THE BORDERED DATE SHEET BOX) ---
-  function triggerExactDateSheetPrint(isPdfDownload = false) {
+  // --- EXACT-BORDER PDF DOWNLOAD (ZERO EXTRA BLANK PAGE SPACE) ---
+  function handleDownloadExactPdf() {
+    const classLabel = selectedClassObj
+      ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
+      : "All Classes";
+    const examTitle = selectedExam ? selectedExam.name.toUpperCase() : "EXAMINATION DATE SHEET";
+    const academicSession = selectedExam?.academic_year || "2026-2027";
+    const cleanFilename = `${selectedExam ? selectedExam.name : "Examination"}_${classLabel}_DateSheet`
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+
+    const rowHeight = 36;
+    const headerBlockHeight = 148;
+    const tableHeaderHeight = 34;
+    const bodyRowsCount = Math.max(activeClassSchedules.length, 1);
+    const footerBlockHeight = 76;
+    const width = 900;
+    const height = headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
+
+    const scale = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.scale(scale, scale);
+
+    // Pure white card background & outer gold border
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = "#b68d40";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(4, 4, width - 8, height - 8);
+
+    // Header
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#9c752b";
+    ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+    ctx.fillText("ZAMORA INSTITUTE OF EXCELLENCE  •  OFFICIAL EXAMINATION SCHEDULE", width / 2, 34);
+
+    ctx.fillStyle = "#2b2115";
+    ctx.font = "800 22px system-ui, -apple-system, sans-serif";
+    ctx.fillText(examTitle, width / 2, 64);
+
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      `Class: ${classLabel}     |     Academic Year: ${academicSession}     |     Total Papers: ${activeClassSchedules.length}`,
+      width / 2,
+      90
+    );
+
+    ctx.strokeStyle = "#e6d7b8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(28, 108);
+    ctx.lineTo(width - 28, 108);
+    ctx.stroke();
+
+    // Table Header
+    const tableTop = 122;
+    ctx.fillStyle = "#f7f2e7";
+    ctx.fillRect(28, tableTop, width - 56, tableHeaderHeight);
+    ctx.strokeStyle = "#e4d7be";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(28, tableTop, width - 56, tableHeaderHeight);
+
+    const cols = [
+      { label: "Date", x: 42 },
+      { label: "Day", x: 165 },
+      { label: "Subject", x: 295 },
+      { label: "Timing", x: 475 },
+      { label: "Room / Hall", x: 675 },
+      { label: "Max Marks", x: 800 },
+    ];
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
+    cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 21));
+
+    // Table Rows
+    let y = tableTop + tableHeaderHeight;
+    if (activeClassSchedules.length === 0) {
+      ctx.fillStyle = "#7c6b56";
+      ctx.font = "500 13px system-ui, -apple-system, sans-serif";
+      ctx.fillText("No papers scheduled for this class yet.", 42, y + 23);
+      y += rowHeight;
+    } else {
+      activeClassSchedules.forEach((item) => {
+        ctx.strokeStyle = "#f0e8d8";
+        ctx.beginPath();
+        ctx.moveTo(28, y + rowHeight);
+        ctx.lineTo(width - 28, y + rowHeight);
+        ctx.stroke();
+
+        ctx.fillStyle = "#2b2115";
+        ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+        ctx.fillText(item.exam_date, 42, y + 23);
+
+        ctx.font = "400 13px system-ui, -apple-system, sans-serif";
+        ctx.fillText(getDayName(item.exam_date), 165, y + 23);
+
+        ctx.fillStyle = "#735318";
+        ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+        ctx.fillText(item.subject_name, 295, y + 23);
+
+        ctx.fillStyle = "#2b2115";
+        ctx.font = "400 13px system-ui, -apple-system, sans-serif";
+        ctx.fillText(`${item.start_time} – ${item.end_time}`, 475, y + 23);
+        ctx.fillText(item.room_no || "Main Hall", 675, y + 23);
+        ctx.fillText(String(item.total_marks), 800, y + 23);
+
+        y += rowHeight;
+      });
+    }
+
+    // Footer
+    const footerY = y + 18;
+    ctx.strokeStyle = "#ede2cc";
+    ctx.beginPath();
+    ctx.moveTo(28, footerY);
+    ctx.lineTo(width - 28, footerY);
+    ctx.stroke();
+
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      "Important Instructions: Students must arrive 15 minutes before the paper starts with their ZAMORA Admit Card.",
+      28,
+      footerY + 24
+    );
+
+    ctx.strokeStyle = "#8a7356";
+    ctx.beginPath();
+    ctx.moveTo(width - 200, footerY + 34);
+    ctx.lineTo(width - 28, footerY + 34);
+    ctx.stroke();
+
+    ctx.textAlign = "right";
+    ctx.fillText("Controller of Examinations", width - 28, footerY + 49);
+
+    // Build an exact-sized single-page PDF wrapping the JPEG image (zero extra blank area!)
+    const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.96);
+    const base64 = jpegDataUrl.split(",")[1];
+    const binaryStr = atob(base64);
+    const imgBytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+      imgBytes[i] = binaryStr.charCodeAt(i);
+    }
+
+    const pdfW = width;
+    const pdfH = height;
+    const encoder = new TextEncoder();
+
+    const obj1 = encoder.encode("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    const obj2 = encoder.encode("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+    const obj3 = encoder.encode(
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+    );
+    const obj4Header = encoder.encode(
+      `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
+    );
+    const obj4Footer = encoder.encode("\nendstream\nendobj\n");
+    const contentStream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im0 Do\nQ\n`;
+    const obj5 = encoder.encode(
+      `5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
+    );
+
+    const header = encoder.encode("%PDF-1.4\n");
+    const parts: Uint8Array[] = [header, obj1, obj2, obj3, obj4Header, imgBytes, obj4Footer, obj5];
+
+    const offsets: number[] = [];
+    let pos = header.length;
+    offsets[1] = pos;
+    pos += obj1.length;
+    offsets[2] = pos;
+    pos += obj2.length;
+    offsets[3] = pos;
+    pos += obj3.length;
+    offsets[4] = pos;
+    pos += obj4Header.length + imgBytes.length + obj4Footer.length;
+    offsets[5] = pos;
+    pos += obj5.length;
+
+    const xrefStart = pos;
+    const pad = (n: number) => String(n).padStart(10, "0");
+    const xref = encoder.encode(
+      `xref\n0 6\n0000000000 65535 f \n${pad(offsets[1])} 00000 n \n${pad(offsets[2])} 00000 n \n${pad(offsets[3])} 00000 n \n${pad(offsets[4])} 00000 n \n${pad(offsets[5])} 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+    );
+    parts.push(xref);
+
+    const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
+    const pdfBytes = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const part of parts) {
+      pdfBytes.set(part, offset);
+      offset += part.length;
+    }
+
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${cleanFilename}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    setNotice({
+      type: "ok",
+      text: `Downloaded "${cleanFilename}.pdf" cropped strictly to the exact Date Sheet border (zero extra blank space)!`,
+    });
+  }
+
+  function handlePrintExactDateSheet() {
     const classLabel = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
       : "All-Classes";
@@ -565,20 +781,12 @@ export default function ExaminationsPage() {
 
     const originalTitle = document.title;
     document.title = cleanFilename;
-
-    if (isPdfDownload) {
-      setNotice({
-        type: "ok",
-        text: `Choose "Save as PDF" in the print dialog to save "${cleanFilename}.pdf" (exact Date Sheet size only, with zero extra blank pages).`,
-      });
-    }
-
     setTimeout(() => {
       window.print();
       setTimeout(() => {
         document.title = originalTitle;
       }, 600);
-    }, 80);
+    }, 60);
   }
 
   function getDayName(dateStr: string) {
@@ -696,11 +904,11 @@ export default function ExaminationsPage() {
           -webkit-overflow-scrolling: touch;
         }
 
-        /* STRICT EXACT-FIT PRINT & PDF RULES: ONLY THE DATE SHEET BOX PRINTS, NO EXTRA BLANK SPACE */
+        /* STRICT EXACT-FIT PRINT RULES */
         @media print {
           @page {
             size: auto;
-            margin: 8mm;
+            margin: 0;
           }
 
           html, body {
@@ -740,7 +948,7 @@ export default function ExaminationsPage() {
             padding: 18px 20px !important;
             background: #ffffff !important;
             border: 2px solid #b68d40 !important;
-            border-radius: 10px !important;
+            border-radius: 0 !important;
             box-shadow: none !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
@@ -767,7 +975,7 @@ export default function ExaminationsPage() {
               </div>
               <h1 style={titleStyle}>Examinations & Printable Date Sheets</h1>
               <p style={subtitleStyle}>
-                Create exams, generate separate class-wise date sheets, download in Excel or PDF, and print official schedules.
+                Create exams, generate separate class-wise date sheets, download in Excel or exact-border PDF, and print official schedules.
               </p>
             </div>
             <div className="zex-btn-group">
@@ -826,7 +1034,7 @@ export default function ExaminationsPage() {
                 <span>Separate Class Date Sheet & Excel / PDF Export</span>
               </h2>
               <p style={mutedText}>
-                Choose an examination and a separate class to build, download in Excel or PDF, upload updates, or print its official Date Sheet.
+                Choose an examination and a separate class to build, download in Excel or exact-border PDF, upload updates, or print its official Date Sheet.
               </p>
             </div>
 
@@ -858,7 +1066,7 @@ export default function ExaminationsPage() {
 
               <button
                 type="button"
-                onClick={() => triggerExactDateSheetPrint(true)}
+                onClick={handleDownloadExactPdf}
                 style={pdfBtn}
               >
                 <FileDown size={16} /> Download PDF
@@ -866,7 +1074,7 @@ export default function ExaminationsPage() {
 
               <button
                 type="button"
-                onClick={() => triggerExactDateSheetPrint(false)}
+                onClick={handlePrintExactDateSheet}
                 style={goldPrimaryBtn}
               >
                 <Printer size={16} /> Print Date Sheet
