@@ -61,12 +61,6 @@ const EMPTY_FORM: TeacherForm = {
 const SUPABASE_UNAVAILABLE_ERROR =
   "Supabase client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.";
 
-const inputClass =
-  "w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 shadow-xs outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/10";
-
-const labelClass =
-  "mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-600";
-
 const nullableText = (value: string): string | null => {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
@@ -88,6 +82,777 @@ const getInitials = (name: string) => {
   if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
   return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
 };
+
+const ZAMORA_TEACHERS_CSS = `
+  .zamora-teachers-page {
+    width: 100%;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .zamora-teachers-page *,
+  .zamora-teachers-page *::before,
+  .zamora-teachers-page *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-teachers-page {
+      padding: 32px 24px 64px;
+    }
+  }
+
+  .zt-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 24px 22px;
+    margin-bottom: 22px;
+    border: 1px solid #dfc99f;
+    border-radius: 18px;
+    background:
+      radial-gradient(ellipse at 90% 10%, #f1dfbb 0%, transparent 42%),
+      radial-gradient(ellipse at 10% 100%, #e9e7f3 0%, transparent 45%),
+      linear-gradient(120deg, #fffdf7 0%, #f7f0e3 55%, #f4edf0 100%);
+    box-shadow: 0 10px 28px rgba(128, 107, 66, 0.08), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zt-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 34px;
+    }
+  }
+
+  .zt-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    margin-bottom: 10px;
+    border: 1px solid #ddc99f;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #92713f;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zt-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #c5a05d;
+  }
+
+  .zt-title {
+    margin: 0;
+    color: #454258;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    line-height: 1.2;
+  }
+
+  @media (min-width: 640px) {
+    .zt-title {
+      font-size: 28px;
+    }
+  }
+
+  .zt-subtitle {
+    margin: 6px 0 0;
+    max-width: 600px;
+    color: #7d798a;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .zt-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(167, 134, 75, 0.25);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    white-space: nowrap;
+  }
+
+  .zt-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(167, 134, 75, 0.35);
+  }
+
+  .zt-btn-primary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .zt-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid #e1d5c0;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #fffefa, #f8f3e9);
+    color: #5c5569;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background 0.18s ease;
+  }
+
+  .zt-btn-secondary:hover:not(:disabled) {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zt-btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid #f2cfd6;
+    border-radius: 10px;
+    background: #fff6f8;
+    color: #b84a62;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease;
+  }
+
+  .zt-btn-danger:hover:not(:disabled) {
+    border-color: #e4a6b4;
+    background: #ffecef;
+  }
+
+  .zt-alert {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .zt-alert-error {
+    border: 1px solid #f1c6ce;
+    background: #fff4f6;
+    color: #a3384f;
+  }
+
+  .zt-alert-success {
+    border: 1px solid #c6e5d5;
+    background: #f1fbf6;
+    color: #266b4e;
+  }
+
+  .zt-alert-dismiss {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .zt-stats-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 640px) {
+    .zt-stats-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  .zt-stat-card {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 18px 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  .zt-stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 18px;
+    right: 18px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zt-stat-card.gold::before {
+    background: linear-gradient(90deg, #efd18f, #bf934c);
+  }
+
+  .zt-stat-card.green::before {
+    background: linear-gradient(90deg, #70b99a, #31866a);
+  }
+
+  .zt-stat-card.slate::before {
+    background: linear-gradient(90deg, #b8becf, #7d859c);
+  }
+
+  .zt-stat-label {
+    margin: 0;
+    color: #85899b;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+  }
+
+  .zt-stat-value {
+    margin: 6px 0 0;
+    color: #3d3a4f;
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  .zt-stat-icon {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 13px;
+  }
+
+  .zt-stat-icon.gold {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zt-stat-icon.green {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  .zt-stat-icon.slate {
+    background: #eceef5;
+    color: #6b7287;
+  }
+
+  .zt-toolbar {
+    padding: 16px 18px;
+    margin-bottom: 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.04);
+  }
+
+  .zt-toolbar-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  @media (min-width: 640px) {
+    .zt-toolbar-controls {
+      flex-direction: row;
+      align-items: center;
+    }
+  }
+
+  .zt-search-wrap {
+    position: relative;
+    flex: 1;
+  }
+
+  .zt-search-icon {
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #9b95a3;
+    pointer-events: none;
+  }
+
+  .zt-input,
+  .zt-select,
+  .zt-textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 10px 14px;
+    border: 1px solid #e3d8c5;
+    border-radius: 11px;
+    background: #ffffff;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zt-search-wrap .zt-input {
+    padding-left: 38px;
+  }
+
+  .zt-input:focus,
+  .zt-select:focus,
+  .zt-textarea:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  .zt-filter-select {
+    width: 100%;
+  }
+
+  @media (min-width: 640px) {
+    .zt-filter-select {
+      width: 190px;
+      flex-shrink: 0;
+    }
+  }
+
+  .zt-toolbar-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #f0e9dc;
+    color: #85899b;
+    font-size: 12px;
+  }
+
+  .zt-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: capitalize;
+    white-space: nowrap;
+  }
+
+  .zt-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+
+  .zt-status.active {
+    background: #e4f4ec;
+    color: #2b7556;
+    border: 1px solid #c5e6d5;
+  }
+
+  .zt-status.active .zt-status-dot {
+    background: #36946d;
+  }
+
+  .zt-status.inactive {
+    background: #f0f1f6;
+    color: #676c80;
+    border: 1px solid #dfe2ec;
+  }
+
+  .zt-status.inactive .zt-status-dot {
+    background: #8b90a3;
+  }
+
+  .zt-cards-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  @media (min-width: 680px) {
+    .zt-cards-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .zt-cards-grid {
+      display: none;
+    }
+  }
+
+  .zt-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  .zt-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .zt-teacher-identity {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+  }
+
+  .zt-avatar {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc693;
+    border-radius: 12px;
+    background: linear-gradient(145deg, #f7e8c9, #e3c88b);
+    color: #6b4f26;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .zt-teacher-name {
+    margin: 0;
+    color: #3d3a4f;
+    font-size: 15px;
+    font-weight: 800;
+    word-break: break-word;
+  }
+
+  .zt-teacher-role {
+    margin: 2px 0 0;
+    color: #85899b;
+    font-size: 12px;
+  }
+
+  .zt-card-details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 16px 0;
+    padding: 13px;
+    border: 1px solid #efe7d8;
+    border-radius: 12px;
+    background: #fcfaf4;
+  }
+
+  .zt-detail-full {
+    grid-column: span 2;
+  }
+
+  .zt-detail-label {
+    display: block;
+    color: #9396a6;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+
+  .zt-detail-value {
+    display: block;
+    margin-top: 3px;
+    color: #3d3a4f;
+    font-size: 13px;
+    font-weight: 600;
+    word-break: break-word;
+  }
+
+  .zt-card-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .zt-table-wrap {
+    display: none;
+  }
+
+  @media (min-width: 1024px) {
+    .zt-table-wrap {
+      display: block;
+      overflow: hidden;
+      border: 1px solid #e8dfd0;
+      border-radius: 16px;
+      background: #fffefa;
+      box-shadow: 0 8px 24px rgba(89, 72, 39, 0.05);
+    }
+  }
+
+  .zt-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 13px;
+  }
+
+  .zt-table th {
+    padding: 15px 18px;
+    border-bottom: 1px solid #e8dfd0;
+    background: #f8f3e8;
+    color: #7c6d53;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+  }
+
+  .zt-table td {
+    padding: 15px 18px;
+    border-bottom: 1px solid #f2ece0;
+    color: #454258;
+    vertical-align: middle;
+  }
+
+  .zt-table tbody tr:hover {
+    background: #fcf8ef;
+  }
+
+  .zt-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .zt-table-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .zt-empty {
+    padding: 44px 20px;
+    border: 1px dashed #dccda8;
+    border-radius: 16px;
+    background: #fffdf8;
+    text-align: center;
+  }
+
+  .zt-empty h3 {
+    margin: 0;
+    color: #454258;
+    font-size: 16px;
+  }
+
+  .zt-empty p {
+    margin: 6px 0 0;
+    color: #85899b;
+    font-size: 13px;
+  }
+
+  .zt-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+    background: rgba(34, 31, 46, 0.58);
+    backdrop-filter: blur(3px);
+  }
+
+  @media (min-width: 640px) {
+    .zt-modal-backdrop {
+      align-items: center;
+      padding: 16px;
+    }
+  }
+
+  .zt-modal {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 720px;
+    max-height: 94dvh;
+    overflow: hidden;
+    border: 1px solid #e2d3b5;
+    border-radius: 22px 22px 0 0;
+    background: #fffdf8;
+    box-shadow: 0 24px 60px rgba(34, 31, 46, 0.25);
+  }
+
+  @media (min-width: 640px) {
+    .zt-modal {
+      max-height: 90dvh;
+      border-radius: 22px;
+    }
+  }
+
+  .zt-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 22px;
+    border-bottom: 1px solid #ebe2d2;
+    background: linear-gradient(120deg, #fffdf8, #f7f0e2);
+  }
+
+  .zt-modal-eyebrow {
+    display: block;
+    color: #a1844e;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+  }
+
+  .zt-modal-title {
+    margin: 3px 0 0;
+    color: #454258;
+    font-size: 19px;
+    font-weight: 800;
+  }
+
+  .zt-modal-close {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e2d5be;
+    border-radius: 50%;
+    background: #ffffff;
+    color: #6b6478;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zt-modal-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 22px;
+  }
+
+  .zt-info-box {
+    padding: 13px 15px;
+    margin-bottom: 18px;
+    border: 1px solid #e6d5b2;
+    border-radius: 12px;
+    background: #fbf4e4;
+    color: #74582b;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
+  .zt-form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+
+  @media (min-width: 640px) {
+    .zt-form-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .zt-field-full {
+    grid-column: 1 / -1;
+  }
+
+  .zt-label {
+    display: block;
+    margin-bottom: 6px;
+    color: #5c576b;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+
+  .zt-hint {
+    display: block;
+    margin-top: 5px;
+    color: #8b8e9e;
+    font-size: 11px;
+  }
+
+  .zt-password-wrap {
+    position: relative;
+  }
+
+  .zt-password-wrap .zt-input {
+    padding-right: 60px;
+  }
+
+  .zt-password-toggle {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    border: 0;
+    background: transparent;
+    color: #9e7b42;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zt-modal-footer {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 10px;
+    padding: 16px 22px;
+    border-top: 1px solid #ebe2d2;
+    background: #faf6ed;
+  }
+
+  @media (min-width: 640px) {
+    .zt-modal-footer {
+      flex-direction: row;
+      justify-content: flex-end;
+    }
+  }
+`;
 
 export default function TeachersPage() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -404,810 +1169,654 @@ export default function TeachersPage() {
     await fetchTeachers();
   };
 
-  const statusBadge = (status: string | null) => {
-    const normalized = (status ?? "").toLowerCase();
-    const isActive = normalized === "active";
-
+  const renderStatus = (status: string | null) => {
+    const isActive = (status ?? "").toLowerCase() === "active";
     return (
-      <span
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold capitalize ring-1 ring-inset ${
-          isActive
-            ? "bg-emerald-50 text-emerald-700 ring-emerald-600/20"
-            : "bg-slate-100 text-slate-600 ring-slate-500/20"
-        }`}
-      >
-        <span
-          className={`h-1.5 w-1.5 rounded-full ${
-            isActive ? "bg-emerald-500" : "bg-slate-400"
-          }`}
-        />
+      <span className={`zt-status ${isActive ? "active" : "inactive"}`}>
+        <span className="zt-status-dot" />
         {status || "Unknown"}
       </span>
     );
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/70 text-slate-900">
-      <main className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        {/* HERO HEADER */}
-        <section className="relative overflow-hidden rounded-3xl border border-emerald-900/10 bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900 p-6 text-white shadow-lg shadow-emerald-950/10 sm:p-8">
-          <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-emerald-400/10 blur-2xl" />
-          <div className="pointer-events-none absolute -bottom-20 left-1/3 h-56 w-56 rounded-full bg-teal-300/10 blur-2xl" />
+    <main className="zamora-teachers-page">
+      <style dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHERS_CSS }} />
 
-          <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 space-y-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-semibold tracking-wider text-emerald-100">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                ZAMORA MANAGEMENT
-              </div>
-
-              <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                Teachers Directory
-              </h1>
-
-              <p className="max-w-2xl text-sm leading-relaxed text-emerald-100/90">
-                Manage teacher profiles, login credentials, employment records,
-                and active staff status in one place.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-emerald-900 shadow-md transition hover:bg-emerald-50 active:scale-[0.99] sm:w-auto"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                className="h-4 w-4"
-                aria-hidden="true"
-              >
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              Add New Teacher
-            </button>
+      {/* HERO HEADER */}
+      <section className="zt-hero">
+        <div>
+          <div className="zt-badge">
+            <span className="zt-badge-dot" />
+            ZAMORA MANAGEMENT
           </div>
-        </section>
+          <h1 className="zt-title">Teachers Directory</h1>
+          <p className="zt-subtitle">
+            Manage teacher profiles, login credentials, employment records, and
+            active staff status in one place.
+          </p>
+        </div>
 
-        {/* ALERTS */}
-        {error && !modalOpen && (
-          <div
-            role="alert"
-            className="flex items-start justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm text-red-800 shadow-xs"
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="zt-btn-primary"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            aria-hidden="true"
           >
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 font-bold text-red-600">!</span>
-              <p className="break-words">{error}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setError(null)}
-              className="shrink-0 text-xs font-semibold text-red-700 hover:underline"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          Add New Teacher
+        </button>
+      </section>
 
-        {success && (
-          <div
-            role="status"
-            className="flex items-start justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm text-emerald-900 shadow-xs"
+      {/* ALERTS */}
+      {error && !modalOpen && (
+        <div role="alert" className="zt-alert zt-alert-error">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="zt-alert-dismiss"
           >
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 font-bold text-emerald-600">✓</span>
-              <p className="break-words">{success}</p>
-            </div>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {success && (
+        <div role="status" className="zt-alert zt-alert-success">
+          <span>{success}</span>
+          <button
+            type="button"
+            onClick={() => setSuccess(null)}
+            className="zt-alert-dismiss"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* KPI SUMMARY CARDS */}
+      <section className="zt-stats-grid">
+        <div className="zt-stat-card gold">
+          <div>
+            <p className="zt-stat-label">Total Teachers</p>
+            <p className="zt-stat-value">{loading ? "-" : teachers.length}</p>
+          </div>
+          <div className="zt-stat-icon gold">
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              aria-hidden="true"
+            >
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="zt-stat-card green">
+          <div>
+            <p className="zt-stat-label">Active Staff</p>
+            <p className="zt-stat-value">{loading ? "-" : activeCount}</p>
+          </div>
+          <div className="zt-stat-icon green">
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              aria-hidden="true"
+            >
+              <path d="m5 12 4 4L19 6" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="zt-stat-card slate">
+          <div>
+            <p className="zt-stat-label">Inactive Staff</p>
+            <p className="zt-stat-value">{loading ? "-" : inactiveCount}</p>
+          </div>
+          <div className="zt-stat-icon slate">
+            <svg
+              width="21"
+              height="21"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      {/* SEARCH & FILTER TOOLBAR */}
+      <section className="zt-toolbar">
+        <div className="zt-toolbar-controls">
+          <div className="zt-search-wrap">
+            <svg
+              width="16"
+              height="16"
+              className="zt-search-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-4-4" />
+            </svg>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name, employee no, email, phone, or role..."
+              className="zt-input"
+            />
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="zt-select zt-filter-select"
+            aria-label="Filter teachers by status"
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active Only</option>
+            <option value="inactive">Inactive Only</option>
+          </select>
+        </div>
+
+        <div className="zt-toolbar-meta">
+          <span>
+            Showing <strong>{loading ? "-" : filteredTeachers.length}</strong>{" "}
+            of <strong>{loading ? "-" : teachers.length}</strong> teachers
+          </span>
+
+          {(search || statusFilter !== "all") && (
             <button
               type="button"
-              onClick={() => setSuccess(null)}
-              className="shrink-0 text-xs font-semibold text-emerald-800 hover:underline"
+              onClick={() => {
+                setSearch("");
+                setStatusFilter("all");
+              }}
+              className="zt-alert-dismiss"
             >
-              Dismiss
+              Reset filters
             </button>
+          )}
+        </div>
+      </section>
+
+      {/* MOBILE & TABLET CARDS */}
+      <section className="zt-cards-grid">
+        {loading ? (
+          <div className="zt-empty" style={{ gridColumn: "1 / -1" }}>
+            <p>Loading teachers directory...</p>
           </div>
-        )}
-
-        {/* KPI SUMMARY CARDS */}
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Total Teachers
-              </p>
-              <p className="mt-1.5 text-3xl font-bold tabular-nums text-slate-900">
-                {loading ? "-" : teachers.length}
-              </p>
-            </div>
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                className="h-6 w-6"
-                aria-hidden="true"
-              >
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-            </div>
+        ) : filteredTeachers.length === 0 ? (
+          <div className="zt-empty" style={{ gridColumn: "1 / -1" }}>
+            <h3>No teachers found</h3>
+            <p>Try changing your search query or add a new teacher.</p>
           </div>
+        ) : (
+          filteredTeachers.map((teacher) => (
+            <article key={teacher.id} className="zt-card">
+              <div>
+                <div className="zt-card-top">
+                  <div className="zt-teacher-identity">
+                    <div className="zt-avatar">
+                      {getInitials(teacher.full_name)}
+                    </div>
+                    <div>
+                      <h3 className="zt-teacher-name">{teacher.full_name}</h3>
+                      <p className="zt-teacher-role">
+                        {teacher.designation || "Teacher"}
+                      </p>
+                    </div>
+                  </div>
+                  {renderStatus(teacher.status)}
+                </div>
 
-          <div className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Active Staff
-              </p>
-              <p className="mt-1.5 text-3xl font-bold tabular-nums text-emerald-700">
-                {loading ? "-" : activeCount}
-              </p>
-            </div>
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                className="h-6 w-6"
-                aria-hidden="true"
-              >
-                <path d="m5 12 4 4L19 6" />
-              </svg>
-            </div>
-          </div>
+                <div className="zt-card-details">
+                  <div>
+                    <span className="zt-detail-label">Employee No.</span>
+                    <span className="zt-detail-value">
+                      {teacher.employee_no || "-"}
+                    </span>
+                  </div>
 
-          <div className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Inactive Staff
-              </p>
-              <p className="mt-1.5 text-3xl font-bold tabular-nums text-slate-600">
-                {loading ? "-" : inactiveCount}
-              </p>
-            </div>
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                className="h-6 w-6"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 2" />
-              </svg>
-            </div>
-          </div>
-        </section>
+                  <div>
+                    <span className="zt-detail-label">Phone</span>
+                    <span className="zt-detail-value">
+                      {teacher.phone || "-"}
+                    </span>
+                  </div>
 
-        {/* FILTER & SEARCH TOOLBAR */}
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs sm:p-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-4-4" />
-              </svg>
+                  <div className="zt-detail-full">
+                    <span className="zt-detail-label">Email</span>
+                    <span className="zt-detail-value">
+                      {teacher.email || "-"}
+                    </span>
+                  </div>
 
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name, employee no, email, phone, or role..."
-                className={`${inputClass} pl-10`}
-              />
-            </div>
+                  <div>
+                    <span className="zt-detail-label">Qualification</span>
+                    <span className="zt-detail-value">
+                      {teacher.qualification || "-"}
+                    </span>
+                  </div>
 
-            <div className="flex items-center gap-2 sm:w-48">
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className={inputClass}
-                aria-label="Filter teachers by status"
-              >
-                <option value="all">All Statuses</option>
-                <option value="active">Active Only</option>
-                <option value="inactive">Inactive Only</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            <span>
-              Showing{" "}
-              <strong className="font-semibold text-slate-800">
-                {loading ? "-" : filteredTeachers.length}
-              </strong>{" "}
-              of{" "}
-              <strong className="font-semibold text-slate-800">
-                {loading ? "-" : teachers.length}
-              </strong>{" "}
-              teachers
-            </span>
-
-            {(search || statusFilter !== "all") && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setStatusFilter("all");
-                }}
-                className="font-semibold text-emerald-700 hover:text-emerald-900 hover:underline"
-              >
-                Reset filters
-              </button>
-            )}
-          </div>
-        </section>
-
-        {/* MOBILE & TABLET CARDS (< lg) */}
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:hidden">
-          {loading ? (
-            Array.from({ length: 4 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="animate-pulse space-y-4 rounded-2xl border border-slate-200 bg-white p-5"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="h-11 w-11 rounded-xl bg-slate-200" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-4 w-32 rounded bg-slate-200" />
-                    <div className="h-3 w-20 rounded bg-slate-100" />
+                  <div>
+                    <span className="zt-detail-label">Salary</span>
+                    <span className="zt-detail-value">
+                      {formatSalary(teacher.salary)}
+                    </span>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                  <div className="h-10 rounded bg-slate-100" />
-                  <div className="h-10 rounded bg-slate-100" />
-                </div>
               </div>
-            ))
-          ) : filteredTeachers.length === 0 ? (
-            <div className="col-span-full rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-14 text-center">
-              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  className="h-6 w-6"
-                  aria-hidden="true"
+
+              <div className="zt-card-actions">
+                <button
+                  type="button"
+                  onClick={() => openEditModal(teacher)}
+                  className="zt-btn-secondary"
                 >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-4-4" />
-                </svg>
+                  Edit Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDelete(teacher)}
+                  className="zt-btn-danger"
+                >
+                  Delete
+                </button>
               </div>
-              <p className="font-semibold text-slate-800">No teachers found</p>
-              <p className="mt-1 text-sm text-slate-500">
-                Try adjusting your search query or add a new teacher.
-              </p>
-            </div>
-          ) : (
-            filteredTeachers.map((teacher) => (
-              <article
-                key={teacher.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs transition hover:border-emerald-300 hover:shadow-md"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-100 to-teal-100 text-sm font-bold text-emerald-900">
+            </article>
+          ))
+        )}
+      </section>
+
+      {/* DESKTOP TABLE */}
+      <section className="zt-table-wrap">
+        <table className="zt-table">
+          <thead>
+            <tr>
+              <th>Teacher</th>
+              <th>Emp. No.</th>
+              <th>Designation</th>
+              <th>Contact</th>
+              <th>Salary</th>
+              <th>Status</th>
+              <th style={{ textAlign: "right" }}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={7} style={{ textAlign: "center", padding: "40px" }}>
+                  Loading teachers directory...
+                </td>
+              </tr>
+            ) : filteredTeachers.length === 0 ? (
+              <tr>
+                <td colSpan={7} style={{ textAlign: "center", padding: "40px" }}>
+                  No teachers match your search criteria.
+                </td>
+              </tr>
+            ) : (
+              filteredTeachers.map((teacher) => (
+                <tr key={teacher.id}>
+                  <td>
+                    <div className="zt-teacher-identity">
+                      <div className="zt-avatar">
                         {getInitials(teacher.full_name)}
                       </div>
-
-                      <div className="min-w-0">
-                        <h3 className="truncate font-bold text-slate-900">
+                      <div>
+                        <div className="zt-teacher-name">
                           {teacher.full_name}
-                        </h3>
-                        <p className="truncate text-xs font-medium text-slate-500">
-                          {teacher.designation || "Teacher"}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0">
-                      {statusBadge(teacher.status)}
-                    </div>
-                  </div>
-
-                  <dl className="my-4 grid grid-cols-2 gap-3 rounded-xl bg-slate-50/80 p-3.5 text-xs">
-                    <div>
-                      <dt className="text-slate-400">Employee No.</dt>
-                      <dd className="mt-0.5 font-semibold text-slate-800">
-                        {teacher.employee_no || "-"}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="text-slate-400">Phone</dt>
-                      <dd className="mt-0.5 font-medium text-slate-800">
-                        {teacher.phone || "-"}
-                      </dd>
-                    </div>
-
-                    <div className="col-span-2">
-                      <dt className="text-slate-400">Email</dt>
-                      <dd className="mt-0.5 truncate font-medium text-slate-800">
-                        {teacher.email || "-"}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="text-slate-400">Qualification</dt>
-                      <dd className="mt-0.5 truncate font-medium text-slate-800">
-                        {teacher.qualification || "-"}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="text-slate-400">Salary</dt>
-                      <dd className="mt-0.5 font-semibold text-slate-800">
-                        {formatSalary(teacher.salary)}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(teacher)}
-                    className="inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
-                  >
-                    Edit Profile
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(teacher)}
-                    className="inline-flex min-h-10 items-center justify-center rounded-xl border border-red-100 bg-red-50/40 px-3 py-2 text-xs font-semibold text-red-600 transition hover:border-red-200 hover:bg-red-50"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </article>
-            ))
-          )}
-        </section>
-
-        {/* DESKTOP TABLE (lg+) */}
-        <section className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs lg:block">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-slate-200/80 bg-slate-50/90 text-xs font-bold uppercase tracking-wider text-slate-500">
-                  <th className="px-5 py-4">Teacher</th>
-                  <th className="px-4 py-4">Emp. No.</th>
-                  <th className="px-4 py-4">Designation</th>
-                  <th className="px-4 py-4">Contact</th>
-                  <th className="px-4 py-4">Salary</th>
-                  <th className="px-4 py-4">Status</th>
-                  <th className="px-5 py-4 text-right">Actions</th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-slate-100">
-                {loading ? (
-                  Array.from({ length: 5 }).map((_, idx) => (
-                    <tr key={idx} className="animate-pulse">
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="h-9 w-9 rounded-xl bg-slate-200" />
-                          <div className="h-4 w-32 rounded bg-slate-200" />
                         </div>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="h-4 w-16 rounded bg-slate-100" />
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="h-4 w-24 rounded bg-slate-100" />
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="h-4 w-36 rounded bg-slate-100" />
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="h-4 w-16 rounded bg-slate-100" />
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="h-6 w-16 rounded-full bg-slate-100" />
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        <div className="ml-auto h-8 w-24 rounded bg-slate-100" />
-                      </td>
-                    </tr>
-                  ))
-                ) : filteredTeachers.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="px-5 py-14 text-center text-slate-500"
-                    >
-                      No teachers match your search criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredTeachers.map((teacher) => (
-                    <tr
-                      key={teacher.id}
-                      className="transition hover:bg-emerald-50/30"
-                    >
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100/80 text-xs font-bold text-emerald-900">
-                            {getInitials(teacher.full_name)}
+                        {teacher.qualification && (
+                          <div className="zt-teacher-role">
+                            {teacher.qualification}
                           </div>
-                          <div>
-                            <p className="font-semibold text-slate-900">
-                              {teacher.full_name}
-                            </p>
-                            {teacher.qualification && (
-                              <p className="text-xs text-slate-500">
-                                {teacher.qualification}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-4 font-mono text-xs font-semibold text-slate-700">
-                        {teacher.employee_no || "-"}
-                      </td>
-
-                      <td className="px-4 py-4 text-slate-700">
-                        {teacher.designation || "-"}
-                      </td>
-
-                      <td className="px-4 py-4">
-                        <p className="font-medium text-slate-700">
-                          {teacher.phone || "-"}
-                        </p>
-                        {teacher.email && (
-                          <p className="text-xs text-slate-500">
-                            {teacher.email}
-                          </p>
                         )}
-                      </td>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <strong>{teacher.employee_no || "-"}</strong>
+                  </td>
+                  <td>{teacher.designation || "-"}</td>
+                  <td>
+                    <div>{teacher.phone || "-"}</div>
+                    {teacher.email && (
+                      <div className="zt-teacher-role">{teacher.email}</div>
+                    )}
+                  </td>
+                  <td>
+                    <strong>{formatSalary(teacher.salary)}</strong>
+                  </td>
+                  <td>{renderStatus(teacher.status)}</td>
+                  <td>
+                    <div className="zt-table-actions">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(teacher)}
+                        className="zt-btn-secondary"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(teacher)}
+                        className="zt-btn-danger"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </section>
 
-                      <td className="px-4 py-4 font-medium tabular-nums text-slate-700">
-                        {formatSalary(teacher.salary)}
-                      </td>
-
-                      <td className="px-4 py-4">
-                        {statusBadge(teacher.status)}
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(teacher)}
-                            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
-                          >
-                            Edit
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => void handleDelete(teacher)}
-                            className="rounded-xl border border-red-100 bg-red-50/40 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:border-red-200 hover:bg-red-50"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* ADD / EDIT MODAL */}
-        {modalOpen && (
+      {/* ADD / EDIT MODAL */}
+      {modalOpen && (
+        <div
+          className="zt-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeModal();
+          }}
+        >
           <div
-            className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 p-0 backdrop-blur-xs sm:p-4"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) closeModal();
-            }}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="teacher-modal-title"
+            className="zt-modal"
           >
-            <div className="mx-auto flex min-h-full w-full items-end justify-center sm:items-center">
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="teacher-modal-title"
-                className="flex max-h-[95dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-h-[90dvh] sm:max-w-3xl sm:rounded-3xl"
-              >
-                {/* MODAL HEADER */}
-                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-5 py-4 sm:px-6">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-700">
-                      ZAMORA Staff Portal
-                    </span>
-                    <h2
-                      id="teacher-modal-title"
-                      className="mt-0.5 text-lg font-bold text-slate-900 sm:text-xl"
-                    >
-                      {editingTeacher
-                        ? "Edit Teacher Profile"
-                        : "Add New Teacher"}
-                    </h2>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    disabled={saving}
-                    aria-label="Close modal"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
-                  >
-                    X
-                  </button>
-                </div>
-
-                {/* MODAL BODY */}
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
-                  {!editingTeacher && (
-                    <div className="mb-5 rounded-2xl border border-emerald-200/70 bg-emerald-50/70 p-4 text-xs leading-relaxed text-emerald-950 sm:text-sm">
-                      Assign a <strong>login username</strong> and{" "}
-                      <strong>password</strong> so this teacher can sign in to
-                      ZAMORA immediately. Email is optional.
-                    </div>
-                  )}
-
-                  {error && (
-                    <div
-                      role="alert"
-                      className="mb-4 break-words rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-                    >
-                      {error}
-                    </div>
-                  )}
-
-                  <form
-                    id="teacher-form"
-                    onSubmit={handleSubmit}
-                    className="grid grid-cols-1 gap-4 sm:grid-cols-2"
-                  >
-                    <div>
-                      <label className={labelClass}>Employee No *</label>
-                      <input
-                        required
-                        type="text"
-                        value={form.employee_no}
-                        onChange={(e) =>
-                          updateField("employee_no", e.target.value)
-                        }
-                        className={inputClass}
-                        placeholder="e.g. EMP-001"
-                      />
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Full Name *</label>
-                      <input
-                        required
-                        type="text"
-                        value={form.full_name}
-                        onChange={(e) =>
-                          updateField("full_name", e.target.value)
-                        }
-                        className={inputClass}
-                        placeholder="Enter full name"
-                      />
-                    </div>
-
-                    {!editingTeacher && (
-                      <div>
-                        <label className={labelClass}>Login Username *</label>
-                        <input
-                          required
-                          type="text"
-                          minLength={3}
-                          maxLength={30}
-                          value={form.username}
-                          onChange={(e) =>
-                            updateField(
-                              "username",
-                              e.target.value.toLowerCase().replace(/\s/g, "")
-                            )
-                          }
-                          placeholder="e.g. teacher001"
-                          autoComplete="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          className={inputClass}
-                        />
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          3-30 chars (letters, numbers, dots, underscores,
-                          hyphens).
-                        </p>
-                      </div>
-                    )}
-
-                    {!editingTeacher && (
-                      <div>
-                        <label className={labelClass}>Login Password *</label>
-                        <div className="relative">
-                          <input
-                            required
-                            type={showPassword ? "text" : "password"}
-                            minLength={8}
-                            value={form.password}
-                            onChange={(e) =>
-                              updateField("password", e.target.value)
-                            }
-                            autoComplete="new-password"
-                            placeholder="Minimum 8 characters"
-                            className={`${inputClass} pr-16`}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
-                          >
-                            {showPassword ? "Hide" : "Show"}
-                          </button>
-                        </div>
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          At least 8 characters.
-                        </p>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className={labelClass}>Email (Optional)</label>
-                      <input
-                        type="email"
-                        value={form.email}
-                        onChange={(e) => updateField("email", e.target.value)}
-                        autoComplete="email"
-                        placeholder="teacher@school.edu"
-                        className={inputClass}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Phone</label>
-                      <input
-                        type="text"
-                        value={form.phone}
-                        onChange={(e) => updateField("phone", e.target.value)}
-                        placeholder="e.g. 03001234567"
-                        className={inputClass}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Gender</label>
-                      <select
-                        value={form.gender}
-                        onChange={(e) => updateField("gender", e.target.value)}
-                        className={inputClass}
-                      >
-                        <option value="">Select gender</option>
-                        <option value="male">Male</option>
-                        <option value="female">Female</option>
-                        <option value="other">Other</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Designation</label>
-                      <input
-                        type="text"
-                        value={form.designation}
-                        onChange={(e) =>
-                          updateField("designation", e.target.value)
-                        }
-                        placeholder="e.g. Senior Teacher"
-                        className={inputClass}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Qualification</label>
-                      <input
-                        type="text"
-                        value={form.qualification}
-                        onChange={(e) =>
-                          updateField("qualification", e.target.value)
-                        }
-                        placeholder="e.g. M.Sc, B.Ed"
-                        className={inputClass}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Joining Date</label>
-                      <input
-                        type="date"
-                        value={form.joining_date}
-                        onChange={(e) =>
-                          updateField("joining_date", e.target.value)
-                        }
-                        className={inputClass}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Salary</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={form.salary}
-                        onChange={(e) => updateField("salary", e.target.value)}
-                        placeholder="Enter monthly salary"
-                        className={inputClass}
-                      />
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Status</label>
-                      <select
-                        value={form.status}
-                        onChange={(e) => updateField("status", e.target.value)}
-                        className={inputClass}
-                      >
-                        <option value="active">Active</option>
-                        <option value="inactive">Inactive</option>
-                      </select>
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <label className={labelClass}>Address</label>
-                      <textarea
-                        rows={2}
-                        value={form.address}
-                        onChange={(e) => updateField("address", e.target.value)}
-                        placeholder="Enter residential address"
-                        className={`${inputClass} resize-y`}
-                      />
-                    </div>
-                  </form>
-                </div>
-
-                {/* MODAL FOOTER */}
-                <div className="flex shrink-0 flex-col-reverse gap-2.5 border-t border-slate-100 bg-slate-50/80 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    disabled={saving}
-                    className="min-h-11 rounded-xl border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-
-                  <button
-                    type="submit"
-                    form="teacher-form"
-                    disabled={saving}
-                    className="min-h-11 rounded-xl bg-emerald-800 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {saving
-                      ? "Saving..."
-                      : editingTeacher
-                        ? "Save Changes"
-                        : "Create Teacher & Login"}
-                  </button>
-                </div>
+            <div className="zt-modal-header">
+              <div>
+                <span className="zt-modal-eyebrow">ZAMORA Staff Portal</span>
+                <h2 id="teacher-modal-title" className="zt-modal-title">
+                  {editingTeacher ? "Edit Teacher Profile" : "Add New Teacher"}
+                </h2>
               </div>
+
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={saving}
+                aria-label="Close modal"
+                className="zt-modal-close"
+              >
+                X
+              </button>
+            </div>
+
+            <div className="zt-modal-body">
+              {!editingTeacher && (
+                <div className="zt-info-box">
+                  Assign a <strong>login username</strong> and{" "}
+                  <strong>password</strong> so this teacher can sign in to
+                  ZAMORA immediately. Email is optional.
+                </div>
+              )}
+
+              {error && (
+                <div role="alert" className="zt-alert zt-alert-error">
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <form
+                id="teacher-form"
+                onSubmit={handleSubmit}
+                className="zt-form-grid"
+              >
+                <div>
+                  <label className="zt-label">Employee No *</label>
+                  <input
+                    required
+                    type="text"
+                    value={form.employee_no}
+                    onChange={(e) =>
+                      updateField("employee_no", e.target.value)
+                    }
+                    className="zt-input"
+                    placeholder="e.g. EMP-001"
+                  />
+                </div>
+
+                <div>
+                  <label className="zt-label">Full Name *</label>
+                  <input
+                    required
+                    type="text"
+                    value={form.full_name}
+                    onChange={(e) => updateField("full_name", e.target.value)}
+                    className="zt-input"
+                    placeholder="Enter full name"
+                  />
+                </div>
+
+                {!editingTeacher && (
+                  <div>
+                    <label className="zt-label">Login Username *</label>
+                    <input
+                      required
+                      type="text"
+                      minLength={3}
+                      maxLength={30}
+                      value={form.username}
+                      onChange={(e) =>
+                        updateField(
+                          "username",
+                          e.target.value.toLowerCase().replace(/\s/g, "")
+                        )
+                      }
+                      placeholder="e.g. teacher001"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className="zt-input"
+                    />
+                    <span className="zt-hint">
+                      3-30 chars (letters, numbers, dots, underscores, hyphens).
+                    </span>
+                  </div>
+                )}
+
+                {!editingTeacher && (
+                  <div>
+                    <label className="zt-label">Login Password *</label>
+                    <div className="zt-password-wrap">
+                      <input
+                        required
+                        type={showPassword ? "text" : "password"}
+                        minLength={8}
+                        value={form.password}
+                        onChange={(e) =>
+                          updateField("password", e.target.value)
+                        }
+                        autoComplete="new-password"
+                        placeholder="Minimum 8 characters"
+                        className="zt-input"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="zt-password-toggle"
+                      >
+                        {showPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                    <span className="zt-hint">At least 8 characters.</span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="zt-label">Email (Optional)</label>
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => updateField("email", e.target.value)}
+                    autoComplete="email"
+                    placeholder="teacher@school.edu"
+                    className="zt-input"
+                  />
+                </div>
+
+                <div>
+                  <label className="zt-label">Phone</label>
+                  <input
+                    type="text"
+                    value={form.phone}
+                    onChange={(e) => updateField("phone", e.target.value)}
+                    placeholder="e.g. 03001234567"
+                    className="zt-input"
+                  />
+                </div>
+
+                <div>
+                  <label className="zt-label">Gender</label>
+                  <select
+                    value={form.gender}
+                    onChange={(e) => updateField("gender", e.target.value)}
+                    className="zt-select"
+                  >
+                    <option value="">Select gender</option>
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="zt-label">Designation</label>
+                  <input
+                    type="text"
+                    value={form.designation}
+                    onChange={(e) =>
+                      updateField("designation", e.target.value)
+                    }
+                    placeholder="e.g. Senior Teacher"
+                    className="zt-input"
+                  />
+                </div>
+
+                <div>
+                  <label className="zt-label">Qualification</label>
+                  <input
+                    type="text"
+                    value={form.qualification}
+                    onChange={(e) =>
+                      updateField("qualification", e.target.value)
+                    }
+                    placeholder="e.g. M.Sc, B.Ed"
+                    className="zt-input"
+                  />
+                </div>
+
+                <div>
+                  <label className="zt-label">Joining Date</label>
+                  <input
+                    type="date"
+                    value={form.joining_date}
+                    onChange={(e) =>
+                      updateField("joining_date", e.target.value)
+                    }
+                    className="zt-input"
+                  />
+                </div>
+
+                <div>
+                  <label className="zt-label">Salary</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={form.salary}
+                    onChange={(e) => updateField("salary", e.target.value)}
+                    placeholder="Enter monthly salary"
+                    className="zt-input"
+                  />
+                </div>
+
+                <div>
+                  <label className="zt-label">Status</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) => updateField("status", e.target.value)}
+                    className="zt-select"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </div>
+
+                <div className="zt-field-full">
+                  <label className="zt-label">Address</label>
+                  <textarea
+                    rows={2}
+                    value={form.address}
+                    onChange={(e) => updateField("address", e.target.value)}
+                    placeholder="Enter residential address"
+                    className="zt-textarea"
+                  />
+                </div>
+              </form>
+            </div>
+
+            <div className="zt-modal-footer">
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={saving}
+                className="zt-btn-secondary"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                form="teacher-form"
+                disabled={saving}
+                className="zt-btn-primary"
+              >
+                {saving
+                  ? "Saving..."
+                  : editingTeacher
+                    ? "Save Changes"
+                    : "Create Teacher & Login"}
+              </button>
             </div>
           </div>
-        )}
-      </main>
-    </div>
+        </div>
+      )}
+    </main>
   );
 }
