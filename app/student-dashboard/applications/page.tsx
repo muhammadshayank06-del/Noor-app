@@ -27,7 +27,9 @@ type ApplicationRecord = {
 
 type StudentProfile = {
   id: string;
+  institution_id: string;
   full_name: string;
+  class_id: string | null;
   class_name: string | null;
   roll_number: string | null;
 };
@@ -396,6 +398,7 @@ const APPLICATION_TYPES = [
 export default function StudentApplicationsPage() {
   const router = useRouter();
 
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [student, setStudent] = useState<StudentProfile | null>(null);
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -427,30 +430,97 @@ export default function StudentApplicationsPage() {
         return;
       }
 
-      const { data: studentRow, error: studentError } = await supabase
-        .from("students")
-        .select("id, full_name, class_name, roll_number")
-        .eq("profile_id", user.id)
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role, institution_id")
+        .eq("id", user.id)
         .maybeSingle();
+
+      if (!active) return;
+
+      if (profileError || profile?.role !== "student") {
+        router.replace("/login");
+        return;
+      }
+
+      let studentQuery = supabase
+        .from("students")
+        .select("id, institution_id, full_name, class_id, class_name, roll_number")
+        .eq("profile_id", user.id);
+
+      if (profile.institution_id) {
+        studentQuery = studentQuery.eq("institution_id", profile.institution_id);
+      }
+
+      const { data: studentRow, error: studentError } =
+        await studentQuery.maybeSingle();
 
       if (!active) return;
 
       if (studentError || !studentRow) {
         setFeedback({
           type: "error",
-          text: "Could not locate your student profile. Please contact the school administrator.",
+          text: "Could not locate your student profile. Please contact your institution administrator.",
         });
         setLoading(false);
         return;
       }
 
-      setStudent(studentRow);
+      const activeInstitutionId =
+        studentRow.institution_id || profile.institution_id || "";
+
+      if (!activeInstitutionId) {
+        setFeedback({
+          type: "error",
+          text: "Your student profile is not linked to an institution. Please contact your administrator.",
+        });
+        setLoading(false);
+        return;
+      }
+
+      const { data: inst } = await supabase
+        .from("institutions")
+        .select("name")
+        .eq("id", activeInstitutionId)
+        .maybeSingle();
+
+      if (inst?.name && active) {
+        setInstitutionName(inst.name);
+      }
+
+      let resolvedClassName = studentRow.class_name || null;
+      if (!resolvedClassName && studentRow.class_id) {
+        const { data: cls } = await supabase
+          .from("classes")
+          .select("name, section")
+          .eq("id", studentRow.class_id)
+          .eq("institution_id", activeInstitutionId)
+          .maybeSingle();
+
+        if (cls?.name) {
+          resolvedClassName = cls.section
+            ? `${cls.name} (${cls.section})`
+            : cls.name;
+        }
+      }
+
+      if (!active) return;
+
+      setStudent({
+        id: studentRow.id,
+        institution_id: activeInstitutionId,
+        full_name: studentRow.full_name,
+        class_id: studentRow.class_id ?? null,
+        class_name: resolvedClassName,
+        roll_number: studentRow.roll_number ?? null,
+      });
 
       const { data: appsData, error: appsError } = await supabase
         .from("student_applications")
         .select(
           "id, application_type, subject, message, status, admin_remarks, created_at"
         )
+        .eq("institution_id", activeInstitutionId)
         .eq("student_id", studentRow.id)
         .order("created_at", { ascending: false });
 
@@ -474,7 +544,7 @@ export default function StudentApplicationsPage() {
     e.preventDefault();
     setFeedback(null);
 
-    if (!student || !supabase) return;
+    if (!student || !supabase || !student.institution_id) return;
 
     if (!subject.trim() || !message.trim()) {
       setFeedback({
@@ -489,6 +559,7 @@ export default function StudentApplicationsPage() {
     const { data, error } = await supabase
       .from("student_applications")
       .insert({
+        institution_id: student.institution_id,
         student_id: student.id,
         student_name: student.full_name,
         class_name: student.class_name || null,
@@ -520,7 +591,7 @@ export default function StudentApplicationsPage() {
     setMessage("");
     setFeedback({
       type: "success",
-      text: "Your application has been submitted to the ZAMORA Administration desk.",
+      text: `Your application has been submitted to the ${institutionName} Administration desk.`,
     });
   }
 
@@ -549,7 +620,7 @@ export default function StudentApplicationsPage() {
         </div>
 
         <section className="zamora-hero">
-          <p className="zamora-eyebrow">ZAMORA STUDENT DESK</p>
+          <p className="zamora-eyebrow">{institutionName} STUDENT DESK</p>
           <h1>Applications to Administration</h1>
           <p>
             Submit leave requests, certificate applications, or administrative
