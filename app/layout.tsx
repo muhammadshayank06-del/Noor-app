@@ -84,6 +84,8 @@ export default function RootLayout({
 
   function handleBackToSidebar() {
     if (typeof window !== "undefined") {
+      window.sessionStorage.setItem("zamora_open_sidebar", "1");
+
       const role = window.localStorage.getItem("zamora_role");
       if (role === "teacher") {
         router.push("/teacher-dashboard");
