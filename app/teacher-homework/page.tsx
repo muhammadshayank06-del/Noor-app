@@ -587,6 +587,8 @@ export default function TeacherHomeworkPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
 
+  const [institutionId, setInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [teacherId, setTeacherId] = useState("");
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [homework, setHomework] = useState<Homework[]>([]);
@@ -627,7 +629,7 @@ export default function TeacherHomeworkPage() {
 
       const { data: profile, error: profileError } = await client
         .from("profiles")
-        .select("role")
+        .select("role, institution_id")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -648,11 +650,17 @@ export default function TeacherHomeworkPage() {
         return;
       }
 
-      const { data: teacher, error: teacherError } = await client
+      let teacherQuery = client
         .from("teachers")
-        .select("id")
-        .eq("profile_id", user.id)
-        .maybeSingle();
+        .select("id, institution_id")
+        .eq("profile_id", user.id);
+
+      if (profile.institution_id) {
+        teacherQuery = teacherQuery.eq("institution_id", profile.institution_id);
+      }
+
+      const { data: teacher, error: teacherError } =
+        await teacherQuery.maybeSingle();
 
       if (teacherError) throw teacherError;
 
@@ -660,11 +668,32 @@ export default function TeacherHomeworkPage() {
         throw new Error("Your teacher profile could not be found.");
       }
 
+      const activeInstitutionId =
+        teacher.institution_id || profile.institution_id || "";
+
+      if (!activeInstitutionId) {
+        throw new Error(
+          "Your teacher profile is not linked to an institution."
+        );
+      }
+
+      setInstitutionId(activeInstitutionId);
       setTeacherId(teacher.id);
+
+      const { data: inst } = await client
+        .from("institutions")
+        .select("name")
+        .eq("id", activeInstitutionId)
+        .maybeSingle();
+
+      if (inst?.name) {
+        setInstitutionName(inst.name);
+      }
 
       const { data: timetable, error: timetableError } = await client
         .from("timetable")
         .select("class_id")
+        .eq("institution_id", activeInstitutionId)
         .eq("teacher_id", teacher.id);
 
       if (timetableError) throw timetableError;
@@ -682,6 +711,7 @@ export default function TeacherHomeworkPage() {
       const { data: classData, error: classError } = await client
         .from("classes")
         .select("id, name, section")
+        .eq("institution_id", activeInstitutionId)
         .in("id", classIds)
         .order("name");
 
@@ -696,6 +726,7 @@ export default function TeacherHomeworkPage() {
         .select(
           "id, title, description, class_id, subject, due_date, created_at, assigned_by"
         )
+        .eq("institution_id", activeInstitutionId)
         .in("class_id", classIds)
         .order("created_at", { ascending: false });
 
@@ -722,8 +753,8 @@ export default function TeacherHomeworkPage() {
 
     const client = supabase;
 
-    if (!client) {
-      setError("Database connection is not configured.");
+    if (!client || !institutionId) {
+      setError("Database connection or institution context is missing.");
       return;
     }
 
@@ -749,7 +780,7 @@ export default function TeacherHomeworkPage() {
 
       const { data: profile, error: profileError } = await client
         .from("profiles")
-        .select("role")
+        .select("role, institution_id")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -763,6 +794,7 @@ export default function TeacherHomeworkPage() {
         .from("teachers")
         .select("id")
         .eq("profile_id", user.id)
+        .eq("institution_id", institutionId)
         .maybeSingle();
 
       if (teacherError) throw teacherError;
@@ -774,6 +806,7 @@ export default function TeacherHomeworkPage() {
       const { data: assignment, error: assignmentError } = await client
         .from("timetable")
         .select("id")
+        .eq("institution_id", institutionId)
         .eq("teacher_id", teacher.id)
         .eq("class_id", classId)
         .limit(1)
@@ -786,6 +819,7 @@ export default function TeacherHomeworkPage() {
       }
 
       const { error: insertError } = await client.from("homework").insert({
+        institution_id: institutionId,
         title: title.trim(),
         description: description.trim() || null,
         subject: subject.trim(),
@@ -818,7 +852,7 @@ export default function TeacherHomeworkPage() {
   async function deleteHomework(id: string) {
     const client = supabase;
 
-    if (!client) return;
+    if (!client || !institutionId) return;
 
     const confirmed = window.confirm(
       "Are you sure you want to delete this homework?"
@@ -857,6 +891,7 @@ export default function TeacherHomeworkPage() {
         .from("teachers")
         .select("id")
         .eq("profile_id", user.id)
+        .eq("institution_id", institutionId)
         .maybeSingle();
 
       if (teacherError) throw teacherError;
@@ -869,6 +904,7 @@ export default function TeacherHomeworkPage() {
         .from("homework")
         .select("id, class_id, assigned_by")
         .eq("id", id)
+        .eq("institution_id", institutionId)
         .maybeSingle();
 
       if (itemError) throw itemError;
@@ -880,6 +916,7 @@ export default function TeacherHomeworkPage() {
       const { data: assignment, error: assignmentError } = await client
         .from("timetable")
         .select("id")
+        .eq("institution_id", institutionId)
         .eq("teacher_id", teacher.id)
         .eq("class_id", item.class_id)
         .limit(1)
@@ -894,7 +931,8 @@ export default function TeacherHomeworkPage() {
       const { error: deleteError } = await client
         .from("homework")
         .delete()
-        .eq("id", id);
+        .eq("id", id)
+        .eq("institution_id", institutionId);
 
       if (deleteError) throw deleteError;
 
@@ -959,7 +997,7 @@ export default function TeacherHomeworkPage() {
 
           <div className="zth-nav-brand">
             <BookOpen size={17} />
-            <span>ZAMORA</span>
+            <span>{institutionName}</span>
           </div>
         </nav>
 
