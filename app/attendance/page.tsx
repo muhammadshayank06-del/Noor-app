@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -9,6 +8,17 @@ type SchoolClass = {
   id: string;
   name: string;
   section: string | null;
+};
+
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+type AuthContext = {
+  role: "platform_owner" | "admin";
+  institutionId: string | null;
 };
 
 type Student = {
@@ -50,11 +60,20 @@ export default function AttendancePage() {
   const router = useRouter();
 
   const [authorized, setAuthorized] = useState(false);
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(
+    null
+  );
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] =
+    useState<string>("");
+
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [classId, setClassId] = useState("");
   const [date, setDate] = useState(today());
   const [students, setStudents] = useState<Student[]>([]);
-  const [statuses, setStatuses] = useState<Record<string, AttendanceStatus>>({});
+  const [statuses, setStatuses] = useState<Record<string, AttendanceStatus>>(
+    {}
+  );
   const [records, setRecords] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -71,10 +90,10 @@ export default function AttendancePage() {
   const [reportLoading, setReportLoading] = useState(false);
   const [reportNotice, setReportNotice] = useState("");
 
-  async function verifyAdmin() {
+  async function verifyAdmin(): Promise<AuthContext | null> {
     if (!supabase) {
       setNotice("Supabase is not configured.");
-      return false;
+      return null;
     }
 
     const {
@@ -85,12 +104,12 @@ export default function AttendancePage() {
     if (authError || !user) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, institution_id")
       .eq("id", user.id)
       .maybeSingle();
 
@@ -101,49 +120,115 @@ export default function AttendancePage() {
     ) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
-    return true;
+    const role = profile.role as "platform_owner" | "admin";
+    setUserRole(role);
+
+    return {
+      role,
+      institutionId: profile.institution_id ?? null,
+    };
+  }
+
+  async function loadClassesForInstitution(targetInstitutionId: string) {
+    if (!supabase || !targetInstitutionId) {
+      setClasses([]);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("classes")
+      .select("id, name, section")
+      .eq("institution_id", targetInstitutionId)
+      .order("name");
+
+    if (error) {
+      setNotice(error.message);
+      setClasses([]);
+      return;
+    }
+
+    setClasses((data || []) as SchoolClass[]);
   }
 
   useEffect(() => {
     let active = true;
 
     async function initialize() {
-      const isAdmin = await verifyAdmin();
+      const auth = await verifyAdmin();
 
-      if (!active || !isAdmin || !supabase) return;
+      if (!active || !auth || !supabase) return;
 
       setAuthorized(true);
 
-      const { data, error } = await supabase
-        .from("classes")
-        .select("id, name, section")
-        .order("name");
+      if (auth.role === "admin") {
+        if (!auth.institutionId) {
+          setNotice(
+            "Your admin account is not linked to an institution. Please contact the Platform Owner."
+          );
+          return;
+        }
 
-      if (!active) return;
-
-      if (error) {
-        setNotice(error.message);
+        setSelectedInstitutionId(auth.institutionId);
+        await loadClassesForInstitution(auth.institutionId);
         return;
       }
 
-      setClasses((data || []) as SchoolClass[]);
+      // Platform Owner: load all institutions for campus switcher
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
+      if (!active) return;
+
+      if (instError) {
+        setNotice(instError.message);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInstId = available[0]?.id || "";
+      setSelectedInstitutionId(defaultInstId);
+
+      if (defaultInstId) {
+        await loadClassesForInstitution(defaultInstId);
+      } else {
+        setNotice(
+          "No institutions found yet. Create an institution in the Platform Owner Console first."
+        );
+      }
     }
 
-    initialize();
+    void initialize();
 
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    setClassId("");
+    setStudents([]);
+    setStatuses({});
+    setRecords({});
+    setReportRows([]);
+    setReportNotice("");
+    setNotice("");
+    await loadClassesForInstitution(newInstitutionId);
+  }
 
   useEffect(() => {
     if (!authorized) return;
 
     async function loadStudents() {
-      if (!supabase || !classId || !date) {
+      if (!supabase || !classId || !date || !selectedInstitutionId) {
         setStudents([]);
         setStatuses({});
         setRecords({});
@@ -164,6 +249,7 @@ export default function AttendancePage() {
         .from("students")
         .select("id, full_name, admission_no")
         .eq("class_id", classId)
+        .eq("institution_id", selectedInstitutionId)
         .order("full_name");
 
       if (studentError) {
@@ -188,7 +274,11 @@ export default function AttendancePage() {
             .from("attendance")
             .select("id, student_id, status")
             .eq("attendance_date", date)
-            .in("student_id", studentList.map((student) => student.id));
+            .eq("institution_id", selectedInstitutionId)
+            .in(
+              "student_id",
+              studentList.map((student) => student.id)
+            );
 
         if (attendanceError) {
           setNotice(attendanceError.message);
@@ -208,8 +298,8 @@ export default function AttendancePage() {
       setLoading(false);
     }
 
-    loadStudents();
-  }, [authorized, classId, date]);
+    void loadStudents();
+  }, [authorized, classId, date, selectedInstitutionId]);
 
   function changeStatus(studentId: string, status: AttendanceStatus) {
     setStatuses((previous) => ({
@@ -224,8 +314,16 @@ export default function AttendancePage() {
       return;
     }
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice("Please select an institution before saving attendance.");
+      return;
+    }
 
     const client = supabase;
 
@@ -240,6 +338,7 @@ export default function AttendancePage() {
           student_id: student.id,
           attendance_date: date,
           status: statuses[student.id] || "present",
+          institution_id: activeInstitutionId,
         };
 
         return recordId
@@ -247,6 +346,7 @@ export default function AttendancePage() {
               .from("attendance")
               .update(attendanceData)
               .eq("id", recordId)
+              .eq("institution_id", activeInstitutionId)
           : client.from("attendance").insert(attendanceData);
       })
     );
@@ -260,7 +360,11 @@ export default function AttendancePage() {
         .from("attendance")
         .select("id, student_id")
         .eq("attendance_date", date)
-        .in("student_id", students.map((student) => student.id));
+        .eq("institution_id", activeInstitutionId)
+        .in(
+          "student_id",
+          students.map((student) => student.id)
+        );
 
       if (error) {
         setNotice(
@@ -288,8 +392,16 @@ export default function AttendancePage() {
       return;
     }
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setReportNotice("Please select an institution first.");
+      return;
+    }
 
     if (!reportFrom || !reportTo || reportFrom > reportTo) {
       setReportNotice("Please select a valid date range.");
@@ -312,7 +424,11 @@ export default function AttendancePage() {
     const { data, error } = await client
       .from("attendance")
       .select("student_id, status, attendance_date")
-      .in("student_id", students.map((student) => student.id))
+      .eq("institution_id", activeInstitutionId)
+      .in(
+        "student_id",
+        students.map((student) => student.id)
+      )
       .gte("attendance_date", reportFrom)
       .lte("attendance_date", reportTo);
 
@@ -333,9 +449,7 @@ export default function AttendancePage() {
       total: 0,
     }));
 
-    const rowMap = new Map(
-      rows.map((row) => [row.studentId, row])
-    );
+    const rowMap = new Map(rows.map((row) => [row.studentId, row]));
 
     (data || []).forEach((record) => {
       const row = rowMap.get(record.student_id);
@@ -436,6 +550,40 @@ export default function AttendancePage() {
       <p style={{ color: "#64748b", marginBottom: "24px" }}>
         Mark and manage daily student attendance.
       </p>
+
+      {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
+      {userRole === "platform_owner" && institutions.length > 0 && (
+        <section
+          style={{
+            background: "#fffdf7",
+            border: "1px solid #e3d5ba",
+            borderRadius: "12px",
+            padding: "14px 18px",
+            marginBottom: "18px",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+          }}
+        >
+          <strong style={{ fontSize: "13px", color: "#6b4f26" }}>
+            VIEWING INSTITUTION CAMPUS
+          </strong>
+          <select
+            style={{ ...inputStyle, width: "auto", minWidth: "240px", fontWeight: 700 }}
+            value={selectedInstitutionId}
+            onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+          >
+            {institutions.map((inst) => (
+              <option key={inst.id} value={inst.id}>
+                {inst.name}
+                {inst.code ? ` (${inst.code})` : ""}
+              </option>
+            ))}
+          </select>
+        </section>
+      )}
 
       {notice && (
         <div
@@ -683,7 +831,7 @@ export default function AttendancePage() {
         </h2>
 
         <p style={{ color: "#64748b" }}>
-          View each student's attendance summary for a selected period.
+          View each student&apos;s attendance summary for a selected period.
         </p>
 
         <div
