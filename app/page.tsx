@@ -28,6 +28,7 @@ import {
   CalendarDays,
   Grid2X2,
   Home as HomeIcon,
+  FileCheck2,
 } from "lucide-react";
 
 type NavItem = {
@@ -55,6 +56,11 @@ type RecentActivity = {
 const nav: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Students", icon: GraduationCap, href: "/students" },
+  {
+    label: "Student Applications",
+    icon: FileCheck2,
+    href: "/admin/applications",
+  },
   { label: "Teachers", icon: Users, href: "/teachers" },
   { label: "Login Accounts", icon: UserCog, href: "/login-accounts" },
   { label: "Classes & Subjects", icon: BookOpen, href: "/classes" },
@@ -309,6 +315,11 @@ const ZAMORA_DASHBOARD_CSS = `
     color: #ffffff;
     font-size: 10.5px;
     font-weight: 800;
+  }
+
+  .zamora-shell .nav-item i.gold-pill {
+    background: #b99250;
+    color: #fffdf7;
   }
 
   .zamora-shell .sidebar-bottom {
@@ -1171,8 +1182,8 @@ const ZAMORA_DASHBOARD_CSS = `
     flex-direction: column;
     align-items: flex-start;
     justify-content: space-between;
-    min-height: 104px;
-    padding: 15px;
+    min-height: 92px;
+    padding: 14px;
     border: 1px solid #e8dfd0;
     border-radius: 16px;
     background: #ffffff;
@@ -1188,8 +1199,8 @@ const ZAMORA_DASHBOARD_CSS = `
   }
 
   .zamora-shell .quick-action span {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
     display: grid;
     place-items: center;
     border-radius: 11px;
@@ -1216,15 +1227,15 @@ const ZAMORA_DASHBOARD_CSS = `
   }
 
   .zamora-shell .quick-action b {
-    margin-top: 14px;
-    font-size: 13.5px;
+    margin-top: 12px;
+    font-size: 13px;
     font-weight: 800;
   }
 
   .zamora-shell .quick-action > svg {
     position: absolute;
-    top: 15px;
-    right: 15px;
+    top: 14px;
+    right: 14px;
     color: #9b97a6;
   }
 
@@ -1556,6 +1567,7 @@ export default function Home() {
   const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
   const [feesCollected, setFeesCollected] = useState("Loading...");
   const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const [pendingApplications, setPendingApplications] = useState<number>(0);
   const [recentActivities, setRecentActivities] = useState<RecentActivity[]>(
     []
   );
@@ -1681,10 +1693,12 @@ export default function Home() {
         attendanceResult,
         feesResult,
         unreadResult,
+        pendingAppsResult,
         recentStudents,
         recentTeachers,
         recentAttendance,
         recentFees,
+        recentApplications,
       ] = await Promise.all([
         supabase.from("students").select("*", { count: "exact", head: true }),
 
@@ -1710,6 +1724,11 @@ export default function Home() {
           .eq("is_read", false),
 
         supabase
+          .from("student_applications")
+          .select("*", { count: "exact", head: true })
+          .eq("status", "Pending"),
+
+        supabase
           .from("students")
           .select("full_name, created_at")
           .order("created_at", { ascending: false })
@@ -1732,6 +1751,12 @@ export default function Home() {
           .select("amount, status, created_at")
           .order("created_at", { ascending: false })
           .limit(5),
+
+        supabase
+          .from("student_applications")
+          .select("student_name, application_type, created_at")
+          .order("created_at", { ascending: false })
+          .limit(4),
       ]);
 
       if (!activeRequest) return;
@@ -1746,6 +1771,10 @@ export default function Home() {
 
       if (!unreadResult.error) {
         setUnreadMessages(unreadResult.count ?? 0);
+      }
+
+      if (!pendingAppsResult.error) {
+        setPendingApplications(pendingAppsResult.count ?? 0);
       }
 
       if (feesResult.error) {
@@ -1826,6 +1855,23 @@ export default function Home() {
         });
       }
 
+      if (!recentApplications.error) {
+        (recentApplications.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "Student application received",
+            detail: `${record.student_name || "Student"} · ${
+              record.application_type || "Request"
+            }`,
+            time: formatActivityTime(record.created_at),
+            tag: "Application",
+            color: "gold",
+            createdAt: record.created_at,
+          });
+        });
+      }
+
       if (!recentTeachers.error) {
         (recentTeachers.data ?? []).forEach((record) => {
           if (!record.created_at) return;
@@ -1878,7 +1924,7 @@ export default function Home() {
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
 
-      setRecentActivities(combinedActivities.slice(0, 5));
+      setRecentActivities(combinedActivities.slice(0, 6));
       setActivityLoading(false);
     }
 
@@ -1910,6 +1956,7 @@ export default function Home() {
       ["Metric", "Value"],
       ["Administrator", userName],
       ["Total Students", String(totalStudents ?? 0)],
+      ["Pending Student Applications", String(pendingApplications)],
       ["Teaching Staff", String(totalTeachers ?? 0)],
       ["Attendance Today", attendanceToday],
       ["Fees Collected (This Month)", feesCollected],
@@ -2030,6 +2077,10 @@ export default function Home() {
               >
                 <Icon size={18} />
                 <span className="nav-title">{item.label}</span>
+                {item.label === "Student Applications" &&
+                  pendingApplications > 0 && (
+                    <i className="gold-pill">{pendingApplications}</i>
+                  )}
                 {item.label === "Messages" && unreadMessages > 0 && (
                   <i>{unreadMessages}</i>
                 )}
@@ -2105,6 +2156,18 @@ export default function Home() {
                 placeholder="Filter recent activity..."
               />
             </label>
+
+            <button
+              className={`icon-button ${
+                pendingApplications > 0 ? "notification" : ""
+              }`}
+              onClick={() => router.push("/admin/applications")}
+              title="Student Applications Inbox"
+              aria-label="Student Applications Inbox"
+            >
+              <FileCheck2 size={18} />
+              {pendingApplications > 0 && <i />}
+            </button>
 
             <button
               className="icon-button notification"
@@ -2308,6 +2371,17 @@ export default function Home() {
                     />
 
                     <Quick
+                      icon={<FileCheck2 />}
+                      label={
+                        pendingApplications > 0
+                          ? `Applications (${pendingApplications})`
+                          : "Applications"
+                      }
+                      onClick={() => router.push("/admin/applications")}
+                      tone="gold"
+                    />
+
+                    <Quick
                       icon={<CalendarCheck />}
                       label="Attendance"
                       onClick={() => router.push("/attendance")}
@@ -2318,13 +2392,6 @@ export default function Home() {
                       icon={<Wallet />}
                       label="Record fee"
                       onClick={() => router.push("/fees")}
-                      tone="gold"
-                    />
-
-                    <Quick
-                      icon={<ClipboardList />}
-                      label="Exam results"
-                      onClick={() => router.push("/results")}
                       tone="rose"
                     />
                   </div>
@@ -2364,6 +2431,8 @@ export default function Home() {
                         <div className={`activity-icon ${activity.color}`}>
                           {activity.tag === "Admission" ? (
                             <GraduationCap size={18} />
+                          ) : activity.tag === "Application" ? (
+                            <FileCheck2 size={18} />
                           ) : activity.tag === "Teacher" ? (
                             <Users size={18} />
                           ) : activity.tag === "Attendance" ? (
@@ -2446,13 +2515,13 @@ export default function Home() {
 
           <button
             className="bottom-nav-item"
-            onClick={() => router.push("/messages")}
+            onClick={() => router.push("/admin/applications")}
           >
             <span className="bottom-message-icon">
-              <MessageSquare size={21} />
-              {unreadMessages > 0 && <i>{unreadMessages}</i>}
+              <FileCheck2 size={21} />
+              {pendingApplications > 0 && <i>{pendingApplications}</i>}
             </span>
-            <span>Messages</span>
+            <span>Applications</span>
           </button>
 
           <button
