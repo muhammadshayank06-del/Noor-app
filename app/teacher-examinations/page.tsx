@@ -35,8 +35,6 @@ type Examination = {
   name: string;
   class_id: string | null;
   academic_year?: string | null;
-  start_date?: string | null;
-  end_date?: string | null;
 };
 
 type ExamSchedule = {
@@ -211,7 +209,7 @@ export default function TeacherExaminationsPage() {
       supabase.from("classes").select("id, name, section").order("name"),
       supabase
         .from("examinations")
-        .select("id, name, class_id, academic_year, start_date, end_date")
+        .select("id, name, class_id, academic_year")
         .order("created_at", { ascending: false }),
       supabase
         .from("exam_schedules")
@@ -338,6 +336,33 @@ export default function TeacherExaminationsPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
+
+  // Helper to ensure an Examination ID exists even if none is created/selected yet
+  async function ensureActiveExamId(preferredId: string): Promise<string | null> {
+    if (preferredId) return preferredId;
+    if (examinations.length > 0) return examinations[0].id;
+    if (!supabase) return null;
+
+    const { data, error } = await supabase
+      .from("examinations")
+      .insert({
+        name: "Annual Examination",
+        academic_year: "2026-2027",
+      })
+      .select("id, name, class_id, academic_year")
+      .single();
+
+    if (error || !data) {
+      throw new Error(
+        error?.message || "Please ask the Admin to create an Examination first."
+      );
+    }
+
+    setExaminations((prev) => [data as Examination, ...prev]);
+    setSelectedExamId(data.id);
+    setFormExamId(data.id);
+    return data.id;
+  }
 
   const selectedExam = examinations.find((e) => e.id === selectedExamId) || null;
   const selectedClassObj = classes.find((c) => c.id === selectedClassId) || null;
@@ -608,10 +633,10 @@ export default function TeacherExaminationsPage() {
       return;
     }
 
-    if (!formExamId || !formStudentId) {
+    if (!formStudentId) {
       setNotice({
         type: "err",
-        text: "Please select both an Examination and a Student first.",
+        text: "Please select a Student first.",
       });
       return;
     }
@@ -683,10 +708,13 @@ export default function TeacherExaminationsPage() {
     setNotice(null);
 
     try {
+      const resolvedExamId = await ensureActiveExamId(formExamId || selectedExamId);
+      if (!resolvedExamId) throw new Error("Unable to resolve an Examination.");
+
       for (const item of entriesToSave) {
         const existing = results.find(
           (r) =>
-            r.examination_id === formExamId &&
+            r.examination_id === resolvedExamId &&
             r.student_id === formStudentId &&
             r.subject.trim().toLowerCase() === item.subject.toLowerCase()
         );
@@ -711,7 +739,7 @@ export default function TeacherExaminationsPage() {
           if (error) throw error;
         } else {
           const { error } = await supabase.from("exam_results").insert({
-            examination_id: formExamId,
+            examination_id: resolvedExamId,
             student_id: formStudentId,
             subject: item.subject,
             ...payloadFields,
@@ -761,13 +789,10 @@ export default function TeacherExaminationsPage() {
 
   // --- OFFLINE EXCEL / CSV TEMPLATE DOWNLOAD ---
   function handleDownloadExcelSheet() {
-    if (!selectedExam) {
-      setNotice({
-        type: "err",
-        text: "Please select an Examination first before downloading the Excel Result Sheet.",
-      });
-      return;
-    }
+    const activeExam = selectedExam || examinations[0] || null;
+    const examFilePrefix = activeExam
+      ? activeExam.name.replace(/\s+/g, "_")
+      : "ZAMORA_Examination";
 
     const classLabel = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
@@ -799,12 +824,14 @@ export default function TeacherExaminationsPage() {
     if (targetStudents.length > 0) {
       for (const st of targetStudents) {
         for (const subjName of subjectsList) {
-          const existing = results.find(
-            (r) =>
-              r.examination_id === selectedExam.id &&
-              r.student_id === st.id &&
-              r.subject.trim().toLowerCase() === subjName.toLowerCase()
-          );
+          const existing = activeExam
+            ? results.find(
+                (r) =>
+                  r.examination_id === activeExam.id &&
+                  r.student_id === st.id &&
+                  r.subject.trim().toLowerCase() === subjName.toLowerCase()
+              )
+            : undefined;
 
           const sched = suggestedScheduleItems.find(
             (s) => s.subject_name.trim().toLowerCase() === subjName.toLowerCase()
@@ -847,7 +874,7 @@ export default function TeacherExaminationsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${selectedExam.name.replace(/\s+/g, "_")}_${classLabel}_${subjectsList.length}_Subjects_Marks.csv`;
+    link.download = `${examFilePrefix}_${classLabel}_${subjectsList.length}_Subjects_Marks.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -887,15 +914,6 @@ export default function TeacherExaminationsPage() {
     const file = e.target.files?.[0];
     if (!file || !supabase) return;
 
-    if (!selectedExamId) {
-      setNotice({
-        type: "err",
-        text: "Please select an Examination before uploading a Marks Sheet file.",
-      });
-      e.target.value = "";
-      return;
-    }
-
     const userId = await verifyTeacher();
     if (!userId) {
       e.target.value = "";
@@ -906,6 +924,11 @@ export default function TeacherExaminationsPage() {
     setNotice(null);
 
     try {
+      const targetExamId = await ensureActiveExamId(selectedExamId || formExamId);
+      if (!targetExamId) {
+        throw new Error("Could not find or create an Examination record.");
+      }
+
       const text = await file.text();
       const lines = text
         .replace(/^\uFEFF/, "")
@@ -999,7 +1022,7 @@ export default function TeacherExaminationsPage() {
 
         const existing = results.find(
           (r) =>
-            r.examination_id === selectedExamId &&
+            r.examination_id === targetExamId &&
             r.student_id === matchedStudent.id &&
             r.subject.trim().toLowerCase() === subj.toLowerCase()
         );
@@ -1024,7 +1047,7 @@ export default function TeacherExaminationsPage() {
           if (error) throw error;
         } else {
           const { error } = await supabase.from("exam_results").insert({
-            examination_id: selectedExamId,
+            examination_id: targetExamId,
             student_id: matchedStudent.id,
             subject: subj,
             ...updateFields,
@@ -1859,12 +1882,11 @@ export default function TeacherExaminationsPage() {
                   <label style={labelStyle}>
                     Examination
                     <select
-                      required
                       value={formExamId}
                       onChange={(e) => setFormExamId(e.target.value)}
                       style={inputStyle}
                     >
-                      <option value="">Select Exam</option>
+                      <option value="">Auto / Default Examination</option>
                       {examinations.map((exam) => (
                         <option key={exam.id} value={exam.id}>
                           {exam.name}
