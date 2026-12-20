@@ -117,10 +117,10 @@ export default function RootLayout({
                 type="button"
                 className="zamora-global-back-btn"
                 onClick={handleBackToSidebar}
-                aria-label="Back to Menu"
+                aria-label="Back to Sidebar"
               >
                 <ArrowLeft size={16} />
-                <span>Back to Menu</span>
+                <span>Back to Sidebar</span>
               </button>
 
               <span className="zamora-global-back-brand">
