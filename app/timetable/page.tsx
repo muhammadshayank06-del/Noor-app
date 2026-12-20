@@ -806,6 +806,8 @@ const ZAMORA_TIMETABLE_CSS = `
 export default function TimetablePage() {
   const router = useRouter();
 
+  const [institutionId, setInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [entries, setEntries] = useState<TimetableEntry[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -874,7 +876,7 @@ export default function TimetablePage() {
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, institution_id")
       .eq("id", authData.user.id)
       .single();
 
@@ -887,12 +889,59 @@ export default function TimetablePage() {
       return;
     }
 
-    await loadData();
+    let resolvedInstId = profile.institution_id || "";
+
+    if (!resolvedInstId && profile.role === "platform_owner") {
+      const savedInst =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("zamora_active_institution_id")
+          : null;
+      if (savedInst) {
+        resolvedInstId = savedInst;
+      } else {
+        const { data: firstInst } = await supabase
+          .from("institutions")
+          .select("id")
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (firstInst?.id) {
+          resolvedInstId = firstInst.id;
+        }
+      }
+    }
+
+    if (!resolvedInstId) {
+      setError(
+        "Your account is not linked to an institution. Contact your administrator."
+      );
+      setLoading(false);
+      return;
+    }
+
+    setInstitutionId(resolvedInstId);
+
+    const { data: inst } = await supabase
+      .from("institutions")
+      .select("name")
+      .eq("id", resolvedInstId)
+      .maybeSingle();
+
+    if (inst?.name) {
+      setInstitutionName(inst.name);
+    }
+
+    await loadData(resolvedInstId);
   }
 
-  async function loadData() {
+  async function loadData(activeInstitutionId = institutionId) {
     if (!supabase) {
       setError("Supabase client is not available.");
+      setLoading(false);
+      return;
+    }
+
+    if (!activeInstitutionId) {
       setLoading(false);
       return;
     }
@@ -900,11 +949,20 @@ export default function TimetablePage() {
     setError("");
 
     const [classResult, teacherResult, timetableResult] = await Promise.all([
-      supabase.from("classes").select("id, name, section"),
-      supabase.from("teachers").select("id, full_name"),
+      supabase
+        .from("classes")
+        .select("id, name, section")
+        .eq("institution_id", activeInstitutionId)
+        .order("name"),
+      supabase
+        .from("teachers")
+        .select("id, full_name")
+        .eq("institution_id", activeInstitutionId)
+        .order("full_name"),
       supabase
         .from("timetable")
         .select("*")
+        .eq("institution_id", activeInstitutionId)
         .order("day_of_week")
         .order("start_time"),
     ]);
@@ -964,8 +1022,8 @@ export default function TimetablePage() {
     setError("");
     setMessage("");
 
-    if (!supabase) {
-      setError("Supabase client is not available.");
+    if (!supabase || !institutionId) {
+      setError("Supabase client or institution context is not available.");
       return;
     }
 
@@ -982,6 +1040,7 @@ export default function TimetablePage() {
     setSaving(true);
 
     const payload = {
+      institution_id: institutionId,
       class_id: form.class_id,
       teacher_id: form.teacher_id || null,
       subject: form.subject.trim(),
@@ -992,7 +1051,11 @@ export default function TimetablePage() {
     };
 
     const result = editingId
-      ? await supabase.from("timetable").update(payload).eq("id", editingId)
+      ? await supabase
+          .from("timetable")
+          .update(payload)
+          .eq("id", editingId)
+          .eq("institution_id", institutionId)
       : await supabase.from("timetable").insert(payload);
 
     if (result.error) {
@@ -1008,7 +1071,7 @@ export default function TimetablePage() {
     );
 
     resetForm();
-    await loadData();
+    await loadData(institutionId);
     setSaving(false);
   }
 
@@ -1031,8 +1094,8 @@ export default function TimetablePage() {
   }
 
   async function deleteEntry(id: string) {
-    if (!supabase) {
-      setError("Supabase client is not available.");
+    if (!supabase || !institutionId) {
+      setError("Supabase client or institution context is not available.");
       return;
     }
 
@@ -1048,7 +1111,8 @@ export default function TimetablePage() {
     const { error: deleteError } = await supabase
       .from("timetable")
       .delete()
-      .eq("id", id);
+      .eq("id", id)
+      .eq("institution_id", institutionId);
 
     if (deleteError) {
       setError("Could not delete entry: " + deleteError.message);
@@ -1058,7 +1122,7 @@ export default function TimetablePage() {
     if (editingId === id) resetForm();
 
     setMessage("Timetable entry deleted successfully.");
-    await loadData();
+    await loadData(institutionId);
   }
 
   const filteredEntries = useMemo(() => {
@@ -1151,7 +1215,7 @@ export default function TimetablePage() {
     const link = document.createElement("a");
 
     link.href = url;
-    link.download = "ZAMORA-Timetable.csv";
+    link.download = `${institutionName.replace(/\s+/g, "_")}-Timetable.csv`;
 
     document.body.appendChild(link);
     link.click();
@@ -1174,7 +1238,7 @@ export default function TimetablePage() {
           <div>
             <div className="zt-badge">
               <span className="zt-badge-dot" />
-              ZAMORA Management
+              {institutionName} Management
             </div>
             <h1 className="zt-title">Timetable Management</h1>
             <p className="zt-subtitle">
@@ -1196,7 +1260,7 @@ export default function TimetablePage() {
           <div>
             <div className="zt-badge">
               <span className="zt-badge-dot" />
-              ZAMORA Management
+              {institutionName} Management
             </div>
             <h1 className="zt-title">Timetable Management</h1>
             <p className="zt-subtitle">
@@ -1217,7 +1281,7 @@ export default function TimetablePage() {
               }}
               className="zt-btn-gold"
             >
-              Print Today's Timetable
+              Print Today&apos;s Timetable
             </button>
 
             <button
@@ -1686,10 +1750,10 @@ export default function TimetablePage() {
           )}
 
           <div className="zt-panel-footer">
-            <span>ZAMORA • Timetable Management</span>
+            <span>{institutionName} • Timetable Management</span>
             <button
               type="button"
-              onClick={loadData}
+              onClick={() => loadData(institutionId)}
               className="zt-btn-pearl"
             >
               ↻ Refresh Records
@@ -1701,8 +1765,8 @@ export default function TimetablePage() {
       {/* A4 LANDSCAPE PRINT VIEW */}
       <div className="print-only">
         <div className="print-heading">
-          <h1>ZAMORA</h1>
-          <h2>Quaid-e-Azam Model College</h2>
+          <h1>{institutionName.toUpperCase()}</h1>
+          <h2>Academic Timetable Schedule</h2>
           <p>
             {printMode === "today"
               ? `Today's Timetable — ${today}`
