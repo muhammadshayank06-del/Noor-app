@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -36,6 +35,629 @@ type Message = {
 };
 
 type Tab = "inbox" | "sent";
+
+const ZAMORA_MESSAGES_CSS = `
+  .zamora-messages-wrap {
+    width: 100%;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding-bottom: 48px;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .zamora-messages-wrap *,
+  .zamora-messages-wrap *::before,
+  .zamora-messages-wrap *::after {
+    box-sizing: border-box;
+  }
+
+  /* Notice Banners */
+  .zm-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border-radius: 14px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .zm-notice.success {
+    border: 1px solid #dfc99f;
+    background: #fdf8ee;
+    color: #6b4f26;
+  }
+
+  .zm-notice.error {
+    border: 1px solid #f4c7cb;
+    background: #fff1f2;
+    color: #b42318;
+  }
+
+  .zm-notice-close {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1;
+  }
+
+  /* KPI Summary Strip */
+  .zm-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 720px) {
+    .zm-stats-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zm-stat-card {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 16px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  .zm-stat-card.span-mobile {
+    grid-column: span 2;
+  }
+
+  @media (min-width: 720px) {
+    .zm-stat-card.span-mobile {
+      grid-column: span 1;
+    }
+  }
+
+  .zm-stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zm-stat-card.gold::before {
+    background: linear-gradient(90deg, #efd18f, #bf934c);
+  }
+
+  .zm-stat-card.indigo::before {
+    background: linear-gradient(90deg, #8e86b8, #584e87);
+  }
+
+  .zm-stat-card.green::before {
+    background: linear-gradient(90deg, #70b99a, #31866a);
+  }
+
+  .zm-stat-label {
+    margin: 0;
+    color: #85899b;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zm-stat-value {
+    margin: 6px 0 0;
+    color: #3d3a4f;
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  .zm-stat-icon {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+  }
+
+  .zm-stat-icon.gold {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zm-stat-icon.indigo {
+    background: #eae7f5;
+    color: #5c538a;
+  }
+
+  .zm-stat-icon.green {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  /* Institution Switcher Panel */
+  .zm-inst-panel {
+    padding: 18px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  /* Main Split-Pane Layout */
+  .zm-workspace {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 20px;
+    align-items: start;
+  }
+
+  @media (min-width: 960px) {
+    .zm-workspace {
+      grid-template-columns: 360px minmax(0, 1fr);
+      gap: 22px;
+    }
+  }
+
+  /* Panels */
+  .zm-panel {
+    overflow: hidden;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 8px 24px rgba(89, 72, 39, 0.06);
+  }
+
+  /* Mailbox Header */
+  .zm-mailbox-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px;
+    border-bottom: 1px solid #ebe2d2;
+    background:
+      radial-gradient(ellipse at 90% 10%, #f1dfbb 0%, transparent 50%),
+      linear-gradient(120deg, #fffdf7 0%, #f8f1e4 100%);
+  }
+
+  .zm-panel-title {
+    margin: 0;
+    color: #454258;
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  .zm-panel-subtitle {
+    margin: 4px 0 0;
+    color: #85899b;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  /* Gold & Pearl Buttons */
+  .zm-btn-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 5px 14px rgba(167, 134, 75, 0.24);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zm-btn-gold:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 7px 18px rgba(167, 134, 75, 0.34);
+  }
+
+  .zm-btn-gold:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .zm-btn-pearl {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid #dfc99f;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease;
+  }
+
+  .zm-btn-pearl:hover:not(:disabled) {
+    background: #fff9ec;
+    border-color: #c5a05d;
+  }
+
+  /* Segmented Tabs (Inbox / Sent) */
+  .zm-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px 16px 0;
+  }
+
+  .zm-tab-btn {
+    min-height: 38px;
+    padding: 8px 12px;
+    border: 1px solid #e4d8c3;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #7d798a;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+
+  .zm-tab-btn.active {
+    border-color: #b9985d;
+    background: linear-gradient(135deg, #f8ecd1, #efe0be);
+    color: #6b4f26;
+    font-weight: 800;
+  }
+
+  /* Search & Form Controls */
+  .zm-search-box {
+    padding: 12px 16px;
+    border-bottom: 1px solid #ebe2d2;
+  }
+
+  .zm-label {
+    display: block;
+    margin-bottom: 7px;
+    color: #5c576b;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .zm-control,
+  .zm-textarea {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 14px;
+    border: 1px solid #e3d8c5;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zm-control {
+    min-height: 44px;
+  }
+
+  .zm-textarea {
+    resize: vertical;
+    line-height: 1.55;
+  }
+
+  .zm-control:focus,
+  .zm-textarea:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  /* Message List */
+  .zm-thread-list {
+    max-height: 520px;
+    overflow-y: auto;
+    background: #ffffff;
+  }
+
+  .zm-thread-item {
+    display: block;
+    width: 100%;
+    padding: 15px 18px;
+    border: 0;
+    border-bottom: 1px solid #f2ece0;
+    background: #ffffff;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .zm-thread-item:last-child {
+    border-bottom: 0;
+  }
+
+  .zm-thread-item:hover {
+    background: #fffcf5;
+  }
+
+  .zm-thread-item.selected {
+    background: #fdf6e7;
+    border-left: 3px solid #c5a05d;
+  }
+
+  .zm-thread-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .zm-thread-sender {
+    color: #3d3a4f;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .zm-unread-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border: 1px solid #dfc99f;
+    border-radius: 999px;
+    background: #f8ecd1;
+    color: #7c5e2c;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  .zm-thread-subject {
+    margin: 5px 0 0;
+    color: #4f4c61;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .zm-thread-preview {
+    margin: 4px 0 0;
+    color: #7d798a;
+    font-size: 12.5px;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .zm-thread-date {
+    margin: 7px 0 0;
+    color: #9b97a6;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .zm-list-empty {
+    padding: 36px 20px;
+    text-align: center;
+    color: #85899b;
+    font-size: 13.5px;
+  }
+
+  /* Right Pane: Compose / Conversation / Empty State */
+  .zm-detail-panel {
+    min-height: 460px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .zm-compose-body {
+    padding: 22px 20px;
+  }
+
+  @media (min-width: 640px) {
+    .zm-compose-body {
+      padding: 28px 30px;
+    }
+  }
+
+  .zm-form-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 20px;
+  }
+
+  .zm-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 6px;
+  }
+
+  /* Conversation Header & Chat Stream */
+  .zm-conv-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 18px 22px;
+    border-bottom: 1px solid #ebe2d2;
+    background: #fffdf7;
+  }
+
+  .zm-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 12px;
+    margin-bottom: 6px;
+    border: 1px solid #dfc99f;
+    border-radius: 9px;
+    background: #faf4e8;
+    color: #6b4f26;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  @media (min-width: 960px) {
+    .zm-back-btn {
+      display: none;
+    }
+  }
+
+  .zm-chat-stream {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+    background: #faf7f0;
+    max-height: 460px;
+    overflow-y: auto;
+  }
+
+  .zm-bubble-row {
+    display: flex;
+  }
+
+  .zm-bubble-row.mine {
+    justify-content: flex-end;
+  }
+
+  .zm-bubble-row.theirs {
+    justify-content: flex-start;
+  }
+
+  .zm-bubble {
+    max-width: 86%;
+    padding: 14px 16px;
+    border-radius: 16px;
+    box-shadow: 0 4px 12px rgba(89, 72, 39, 0.06);
+  }
+
+  .zm-bubble.mine {
+    border: 1px solid #b9985d;
+    background: linear-gradient(135deg, #c9a768, #a88242);
+    color: #fffdf7;
+  }
+
+  .zm-bubble.theirs {
+    border: 1px solid #e8dfd0;
+    background: #ffffff;
+    color: #30344b;
+  }
+
+  .zm-bubble-meta {
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.82;
+  }
+
+  .zm-bubble-subject {
+    margin: 0 0 6px;
+    font-size: 13.5px;
+    font-weight: 800;
+  }
+
+  .zm-bubble-text {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* Quick Reply Bar */
+  .zm-reply-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px 20px;
+    border-top: 1px solid #ebe2d2;
+    background: #ffffff;
+  }
+
+  @media (min-width: 640px) {
+    .zm-reply-bar {
+      flex-direction: row;
+      align-items: flex-end;
+    }
+  }
+
+  /* Empty State */
+  .zm-empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 48px 24px;
+    text-align: center;
+    background: #ffffff;
+  }
+
+  .zm-empty-icon {
+    width: 64px;
+    height: 64px;
+    margin-bottom: 16px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fffdf7, #f7edd9);
+    color: #9e7b3f;
+  }
+
+  .zm-empty-title {
+    margin: 0;
+    color: #454258;
+    font-size: 19px;
+    font-weight: 800;
+  }
+
+  .zm-empty-desc {
+    margin: 8px auto 22px;
+    max-width: 360px;
+    color: #7d798a;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+
+  .zm-loading-box {
+    padding: 36px 24px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    text-align: center;
+    color: #6b4f26;
+    font-size: 14px;
+    font-weight: 700;
+  }
+`;
 
 export default function MessagesPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -234,9 +856,7 @@ export default function MessagesPage() {
     [messages, userId]
   );
 
-  const unreadCount = inboxMessages.filter(
-    (item) => !item.is_read
-  ).length;
+  const unreadCount = inboxMessages.filter((item) => !item.is_read).length;
 
   const visibleMessages = useMemo(() => {
     const source = tab === "inbox" ? inboxMessages : sentMessages;
@@ -246,8 +866,7 @@ export default function MessagesPage() {
     if (!term) return source;
 
     return source.filter((item) => {
-      const otherId =
-        tab === "inbox" ? item.sender_id : item.receiver_id;
+      const otherId = tab === "inbox" ? item.sender_id : item.receiver_id;
 
       return (
         getPersonName(otherId).toLowerCase().includes(term) ||
@@ -263,15 +882,12 @@ export default function MessagesPage() {
     return messages
       .filter(
         (item) =>
-          (item.sender_id === selectedUser &&
-            item.receiver_id === userId) ||
-          (item.sender_id === userId &&
-            item.receiver_id === selectedUser)
+          (item.sender_id === selectedUser && item.receiver_id === userId) ||
+          (item.sender_id === userId && item.receiver_id === selectedUser)
       )
       .sort(
         (a, b) =>
-          new Date(a.created_at).getTime() -
-          new Date(b.created_at).getTime()
+          new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
       );
   }, [messages, selectedUser, userId]);
 
@@ -307,9 +923,7 @@ export default function MessagesPage() {
 
     setMessages((previous) =>
       previous.map((item) =>
-        unreadIds.includes(item.id)
-          ? { ...item, is_read: true }
-          : item
+        unreadIds.includes(item.id) ? { ...item, is_read: true } : item
       )
     );
   }
@@ -333,15 +947,13 @@ export default function MessagesPage() {
     setError("");
     setSuccess("");
 
-    const { error: insertError } = await supabase
-      .from("messages")
-      .insert({
-        institution_id: institutionId,
-        sender_id: userId,
-        receiver_id: recipientId,
-        subject: subject.trim(),
-        message: messageText.trim(),
-      });
+    const { error: insertError } = await supabase.from("messages").insert({
+      institution_id: institutionId,
+      sender_id: userId,
+      receiver_id: recipientId,
+      subject: subject.trim(),
+      message: messageText.trim(),
+    });
 
     if (insertError) {
       setError(insertError.message);
@@ -372,15 +984,13 @@ export default function MessagesPage() {
     setError("");
     setSuccess("");
 
-    const { error: insertError } = await supabase
-      .from("messages")
-      .insert({
-        institution_id: institutionId,
-        sender_id: userId,
-        receiver_id: selectedUser,
-        subject: "Re: Conversation",
-        message: replyText.trim(),
-      });
+    const { error: insertError } = await supabase.from("messages").insert({
+      institution_id: institutionId,
+      sender_id: userId,
+      receiver_id: selectedUser,
+      subject: "Re: Conversation",
+      message: replyText.trim(),
+    });
 
     if (insertError) {
       setError(insertError.message);
@@ -402,12 +1012,10 @@ export default function MessagesPage() {
 
   if (loading) {
     return (
-      <ManagementLayout
-        title="Messages"
-        description="ZAMORA Messaging Centre"
-      >
-        <div className="rounded-2xl border bg-white p-8 text-center">
-          Loading Messages...
+      <ManagementLayout title="Messages" description="ZAMORA Messaging Centre">
+        <div className="zamora-messages-wrap">
+          <style dangerouslySetInnerHTML={{ __html: ZAMORA_MESSAGES_CSS }} />
+          <div className="zm-loading-box">Loading Messages...</div>
         </div>
       </ManagementLayout>
     );
@@ -418,29 +1026,112 @@ export default function MessagesPage() {
       title="Messages"
       description="Communicate with your institution"
     >
-      <div className="space-y-5 pb-10">
+      <div className="zamora-messages-wrap">
+        <style dangerouslySetInnerHTML={{ __html: ZAMORA_MESSAGES_CSS }} />
+
+        {/* NOTICE BANNERS */}
         {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            {error}
+          <div role="alert" className="zm-notice error">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setError("")}
+              className="zm-notice-close"
+              aria-label="Dismiss error"
+            >
+              ×
+            </button>
           </div>
         )}
 
         {success && (
-          <div className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-            {success}
+          <div role="status" className="zm-notice success">
+            <span>{success}</span>
+            <button
+              type="button"
+              onClick={() => setSuccess("")}
+              className="zm-notice-close"
+              aria-label="Dismiss notice"
+            >
+              ×
+            </button>
           </div>
         )}
 
-        {isPlatformOwner && (
-          <div className="rounded-2xl border border-gray-200 bg-white p-4">
-            <label className="mb-2 block text-sm font-semibold text-gray-700">
-              Select Institution
-            </label>
+        {/* KPI SUMMARY STRIP */}
+        <section className="zm-stats-grid">
+          <div className="zm-stat-card gold">
+            <div>
+              <p className="zm-stat-label">Inbox</p>
+              <p className="zm-stat-value">{inboxMessages.length}</p>
+            </div>
+            <div className="zm-stat-icon gold">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                aria-hidden="true"
+              >
+                <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+                <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+              </svg>
+            </div>
+          </div>
 
+          <div className="zm-stat-card green">
+            <div>
+              <p className="zm-stat-label">Unread</p>
+              <p className="zm-stat-value">{unreadCount}</p>
+            </div>
+            <div className="zm-stat-icon green">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                aria-hidden="true"
+              >
+                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                <polyline points="22,6 12,13 2,6" />
+              </svg>
+            </div>
+          </div>
+
+          <div className="zm-stat-card indigo span-mobile">
+            <div>
+              <p className="zm-stat-label">Sent</p>
+              <p className="zm-stat-value">{sentMessages.length}</p>
+            </div>
+            <div className="zm-stat-icon indigo">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                aria-hidden="true"
+              >
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+            </div>
+          </div>
+        </section>
+
+        {/* PLATFORM OWNER INSTITUTION SELECTOR */}
+        {isPlatformOwner && (
+          <section className="zm-inst-panel">
+            <label className="zm-label">Select Institution</label>
             <select
               value={institutionId}
               onChange={(event) => setInstitutionId(event.target.value)}
-              className="w-full rounded-xl border border-gray-300 bg-white p-3 text-sm"
+              className="zm-control"
             >
               {institutions.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -448,18 +1139,18 @@ export default function MessagesPage() {
                 </option>
               ))}
             </select>
-          </div>
+          </section>
         )}
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-            <div className="flex items-center justify-between border-b p-4">
+        {/* SPLIT-PANE MAILBOX WORKSPACE */}
+        <div className="zm-workspace">
+          {/* LEFT: MAILBOX SIDEBAR */}
+          <section className="zm-panel">
+            <div className="zm-mailbox-head">
               <div>
-                <h2 className="text-lg font-bold text-gray-900">
-                  Mailbox
-                </h2>
-                <p className="text-xs text-gray-500">
-                  {unreadCount} unread messages
+                <h2 className="zm-panel-title">Mailbox</h2>
+                <p className="zm-panel-subtitle">
+                  {unreadCount} unread message{unreadCount === 1 ? "" : "s"}
                 </p>
               </div>
 
@@ -472,13 +1163,13 @@ export default function MessagesPage() {
                   setSuccess("");
                 }}
                 disabled={!institutionId || recipients.length === 0}
-                className="rounded-xl bg-[#123c35] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="zm-btn-gold"
               >
                 + Compose
               </button>
             </div>
 
-            <div className="grid grid-cols-2 border-b">
+            <div className="zm-tabs">
               <button
                 type="button"
                 onClick={() => {
@@ -486,11 +1177,7 @@ export default function MessagesPage() {
                   setSelectedUser("");
                   setShowCompose(false);
                 }}
-                className={`p-3 text-sm font-semibold ${
-                  tab === "inbox"
-                    ? "border-b-2 border-[#123c35] text-[#123c35]"
-                    : "text-gray-500"
-                }`}
+                className={`zm-tab-btn ${tab === "inbox" ? "active" : ""}`}
               >
                 Inbox {unreadCount > 0 ? `(${unreadCount})` : ""}
               </button>
@@ -502,65 +1189,56 @@ export default function MessagesPage() {
                   setSelectedUser("");
                   setShowCompose(false);
                 }}
-                className={`p-3 text-sm font-semibold ${
-                  tab === "sent"
-                    ? "border-b-2 border-[#123c35] text-[#123c35]"
-                    : "text-gray-500"
-                }`}
+                className={`zm-tab-btn ${tab === "sent" ? "active" : ""}`}
               >
                 Sent
               </button>
             </div>
 
-            <div className="p-3">
+            <div className="zm-search-box">
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search messages..."
-                className="w-full rounded-xl border border-gray-300 p-3 text-sm outline-none focus:border-[#123c35]"
+                className="zm-control"
               />
             </div>
 
-            <div className="max-h-[540px] overflow-y-auto">
+            <div className="zm-thread-list">
               {visibleMessages.length === 0 ? (
-                <div className="p-8 text-center text-sm text-gray-500">
-                  No messages found.
-                </div>
+                <div className="zm-list-empty">No messages found.</div>
               ) : (
                 visibleMessages.map((item) => {
                   const otherId =
-                    tab === "inbox"
-                      ? item.sender_id
-                      : item.receiver_id;
+                    tab === "inbox" ? item.sender_id : item.receiver_id;
+                  const isSelected = selectedUser === otherId;
 
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => openConversation(otherId)}
-                      className="block w-full border-t p-4 text-left transition hover:bg-gray-50"
+                      className={`zm-thread-item ${
+                        isSelected ? "selected" : ""
+                      }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-gray-900">
+                      <div className="zm-thread-top">
+                        <span className="zm-thread-sender">
                           {getPersonName(otherId)}
                         </span>
 
                         {!item.is_read && tab === "inbox" && (
-                          <span className="rounded-full bg-green-100 px-2 py-1 text-xs font-semibold text-green-800">
-                            New
-                          </span>
+                          <span className="zm-unread-pill">New</span>
                         )}
                       </div>
 
-                      <p className="mt-1 text-sm font-medium text-gray-700">
+                      <p className="zm-thread-subject">
                         {item.subject || "No subject"}
                       </p>
 
-                      <p className="mt-1 line-clamp-2 text-xs text-gray-500">
-                        {item.message}
-                      </p>
+                      <p className="zm-thread-preview">{item.message}</p>
 
-                      <p className="mt-2 text-xs text-gray-400">
+                      <p className="zm-thread-date">
                         {formatDate(item.created_at)}
                       </p>
                     </button>
@@ -570,33 +1248,25 @@ export default function MessagesPage() {
             </div>
           </section>
 
-          <section className="min-h-[500px] rounded-2xl border border-gray-200 bg-white shadow-sm lg:col-span-2">
+          {/* RIGHT: COMPOSER / CONVERSATION / EMPTY STATE */}
+          <section className="zm-panel zm-detail-panel">
             {showCompose ? (
-              <div className="p-5 sm:p-7">
-                <h2 className="text-xl font-bold text-gray-900">
-                  Compose New Message
-                </h2>
-
-                <p className="mb-6 mt-1 text-sm text-gray-500">
+              <div className="zm-compose-body">
+                <h2 className="zm-panel-title">Compose New Message</h2>
+                <p className="zm-panel-subtitle">
                   Send a private message to an institution member.
                 </p>
 
-                <form onSubmit={sendMessage} className="space-y-4">
+                <form onSubmit={sendMessage} className="zm-form-stack">
                   <div>
-                    <label className="mb-2 block text-sm font-semibold text-gray-700">
-                      Recipient
-                    </label>
-
+                    <label className="zm-label">Recipient *</label>
                     <select
                       value={recipientId}
-                      onChange={(event) =>
-                        setRecipientId(event.target.value)
-                      }
+                      onChange={(event) => setRecipientId(event.target.value)}
                       required
-                      className="w-full rounded-xl border border-gray-300 bg-white p-3 text-sm"
+                      className="zm-control"
                     >
                       <option value="">Select a recipient</option>
-
                       {recipients.map((person) => (
                         <option key={person.id} value={person.id}>
                           {person.full_name || "Unnamed user"} —{" "}
@@ -607,42 +1277,34 @@ export default function MessagesPage() {
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-sm font-semibold text-gray-700">
-                      Subject
-                    </label>
-
+                    <label className="zm-label">Subject</label>
                     <input
                       value={subject}
                       onChange={(event) => setSubject(event.target.value)}
                       maxLength={200}
                       placeholder="Message subject"
-                      className="w-full rounded-xl border border-gray-300 p-3 text-sm"
+                      className="zm-control"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-sm font-semibold text-gray-700">
-                      Message
-                    </label>
-
+                    <label className="zm-label">Message *</label>
                     <textarea
                       value={messageText}
-                      onChange={(event) =>
-                        setMessageText(event.target.value)
-                      }
+                      onChange={(event) => setMessageText(event.target.value)}
                       required
                       maxLength={10000}
                       rows={7}
                       placeholder="Write your message..."
-                      className="w-full rounded-xl border border-gray-300 p-3 text-sm"
+                      className="zm-textarea"
                     />
                   </div>
 
-                  <div className="flex flex-wrap gap-3">
+                  <div className="zm-form-actions">
                     <button
                       type="submit"
                       disabled={sending || !recipientId || !messageText.trim()}
-                      className="rounded-xl bg-[#123c35] px-6 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                      className="zm-btn-gold"
                     >
                       {sending ? "Sending..." : "Send Message"}
                     </button>
@@ -650,7 +1312,7 @@ export default function MessagesPage() {
                     <button
                       type="button"
                       onClick={() => setShowCompose(false)}
-                      className="rounded-xl border border-gray-300 px-6 py-3 text-sm font-semibold text-gray-700"
+                      className="zm-btn-pearl"
                     >
                       Cancel
                     </button>
@@ -658,28 +1320,26 @@ export default function MessagesPage() {
                 </form>
               </div>
             ) : selectedUser ? (
-              <div className="flex h-full min-h-[500px] flex-col">
-                <div className="border-b p-5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedUser("")}
-                    className="mb-3 text-sm font-semibold text-[#123c35] lg:hidden"
-                  >
-                    ← Back to mailbox
-                  </button>
-
-                  <h2 className="text-lg font-bold text-gray-900">
-                    {getPersonName(selectedUser)}
-                  </h2>
-
-                  <p className="text-xs text-gray-500">
-                    Conversation
-                  </p>
+              <>
+                <div className="zm-conv-head">
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUser("")}
+                      className="zm-back-btn"
+                    >
+                      ← Back to mailbox
+                    </button>
+                    <h2 className="zm-panel-title">
+                      {getPersonName(selectedUser)}
+                    </h2>
+                    <p className="zm-panel-subtitle">Direct Conversation</p>
+                  </div>
                 </div>
 
-                <div className="flex-1 space-y-4 overflow-y-auto bg-gray-50 p-4 sm:p-6">
+                <div className="zm-chat-stream">
                   {conversationMessages.length === 0 ? (
-                    <p className="py-10 text-center text-sm text-gray-500">
+                    <p className="zm-list-empty">
                       No conversation messages yet.
                     </p>
                   ) : (
@@ -689,32 +1349,25 @@ export default function MessagesPage() {
                       return (
                         <div
                           key={item.id}
-                          className={`flex ${
-                            mine ? "justify-end" : "justify-start"
+                          className={`zm-bubble-row ${
+                            mine ? "mine" : "theirs"
                           }`}
                         >
                           <div
-                            className={`max-w-[85%] rounded-2xl p-4 shadow-sm ${
-                              mine
-                                ? "bg-[#123c35] text-white"
-                                : "border border-gray-200 bg-white text-gray-800"
-                            }`}
+                            className={`zm-bubble ${mine ? "mine" : "theirs"}`}
                           >
-                            <p className="mb-2 text-xs font-semibold opacity-75">
-                              {mine ? "You" : getPersonName(item.sender_id)}
-                              {" · "}
+                            <p className="zm-bubble-meta">
+                              {mine ? "You" : getPersonName(item.sender_id)} ·{" "}
                               {formatDate(item.created_at)}
                             </p>
 
                             {item.subject && (
-                              <p className="mb-2 text-sm font-bold">
+                              <p className="zm-bubble-subject">
                                 {item.subject}
                               </p>
                             )}
 
-                            <p className="whitespace-pre-wrap break-words text-sm">
-                              {item.message}
-                            </p>
+                            <p className="zm-bubble-text">{item.message}</p>
                           </div>
                         </div>
                       );
@@ -722,39 +1375,45 @@ export default function MessagesPage() {
                   )}
                 </div>
 
-                <form
-                  onSubmit={sendReply}
-                  className="flex gap-2 border-t p-4"
-                >
+                <form onSubmit={sendReply} className="zm-reply-bar">
                   <textarea
                     value={replyText}
                     onChange={(event) => setReplyText(event.target.value)}
                     rows={2}
                     maxLength={10000}
                     placeholder="Write a reply..."
-                    className="min-w-0 flex-1 resize-none rounded-xl border border-gray-300 p-3 text-sm"
+                    className="zm-textarea"
                   />
 
                   <button
                     type="submit"
                     disabled={sending || !replyText.trim()}
-                    className="self-end rounded-xl bg-[#123c35] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                    className="zm-btn-gold"
                   >
-                    {sending ? "..." : "Reply"}
+                    {sending ? "Sending..." : "Reply"}
                   </button>
                 </form>
-              </div>
+              </>
             ) : (
-              <div className="flex min-h-[500px] flex-col items-center justify-center p-8 text-center">
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-green-50 text-3xl">
-                  ✉
+              <div className="zm-empty-state">
+                <div className="zm-empty-icon">
+                  <svg
+                    width="28"
+                    height="28"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                    <polyline points="22,6 12,13 2,6" />
+                  </svg>
                 </div>
 
-                <h2 className="text-lg font-bold text-gray-900">
-                  Your Messages
-                </h2>
+                <h2 className="zm-empty-title">Your Messages</h2>
 
-                <p className="mt-2 max-w-sm text-sm text-gray-500">
+                <p className="zm-empty-desc">
                   Select a message from your mailbox or compose a new message
                   to start a conversation.
                 </p>
@@ -763,7 +1422,7 @@ export default function MessagesPage() {
                   type="button"
                   onClick={() => setShowCompose(true)}
                   disabled={!institutionId || recipients.length === 0}
-                  className="mt-5 rounded-xl bg-[#123c35] px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                  className="zm-btn-gold"
                 >
                   Compose Message
                 </button>
