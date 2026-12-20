@@ -53,9 +53,32 @@ type ExamResult = {
   examination_id: string;
   student_id: string;
   subject: string;
+  mcqs_marks?: number | null;
+  theory_marks?: number | null;
   total_marks: number;
   obtained_marks: number;
 };
+
+const ALL_STANDARD_SUBJECTS = [
+  "Mathematics",
+  "English",
+  "Urdu",
+  "Physics",
+  "Chemistry",
+  "Biology",
+  "Computer Science",
+  "General Science",
+  "Islamiyat",
+  "Pakistan Studies",
+  "Social Studies",
+  "Economics",
+  "Accounting",
+  "Business Studies",
+  "Statistics",
+  "History",
+  "Geography",
+  "Arabic",
+];
 
 export default function ResultsPage() {
   const router = useRouter();
@@ -66,18 +89,21 @@ export default function ResultsPage() {
   const [schedules, setSchedules] = useState<ExamSchedule[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [results, setResults] = useState<ExamResult[]>([]);
+  const [hasSplitColumns, setHasSplitColumns] = useState(true);
 
   // Active Filter & Excel Sync Context
   const [selectedExamId, setSelectedExamId] = useState("");
   const [selectedClassId, setSelectedClassId] = useState("");
-  const [defaultSubjectForTemplate, setDefaultSubjectForTemplate] = useState("Mathematics");
+  const [defaultSubjectForTemplate, setDefaultSubjectForTemplate] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Manual Entry / Edit Form State
+  // Manual Entry / Edit Form State (with MCQs + Theory + Obtained + Total)
   const [editingResultId, setEditingResultId] = useState<string | null>(null);
   const [formExamId, setFormExamId] = useState("");
   const [formStudentId, setFormStudentId] = useState("");
   const [subject, setSubject] = useState("");
+  const [mcqsMarks, setMcqsMarks] = useState("");
+  const [theoryMarks, setTheoryMarks] = useState("");
   const [totalMarks, setTotalMarks] = useState("100");
   const [obtainedMarks, setObtainedMarks] = useState("");
 
@@ -128,7 +154,7 @@ export default function ResultsPage() {
       return;
     }
 
-    const [classRes, examRes, scheduleRes, studentRes, resultRes] = await Promise.all([
+    const [classRes, examRes, scheduleRes, studentRes] = await Promise.all([
       supabase.from("classes").select("id, name, section").order("name"),
       supabase
         .from("examinations")
@@ -142,11 +168,34 @@ export default function ResultsPage() {
         .from("students")
         .select("id, full_name, admission_no, class_id")
         .order("full_name"),
-      supabase
+    ]);
+
+    // Try loading with mcqs_marks & theory_marks; fallback cleanly if SQL migration hasn't run yet
+    let splitSupported = true;
+    let resultRes = await supabase
+      .from("exam_results")
+      .select(
+        "id, examination_id, student_id, subject, mcqs_marks, theory_marks, total_marks, obtained_marks"
+      )
+      .order("created_at", { ascending: false });
+
+    if (resultRes.error && resultRes.error.message.includes("column")) {
+      splitSupported = false;
+      const fallbackRes = await supabase
         .from("exam_results")
         .select("id, examination_id, student_id, subject, total_marks, obtained_marks")
-        .order("created_at", { ascending: false }),
-    ]);
+        .order("created_at", { ascending: false });
+      resultRes = {
+        ...fallbackRes,
+        data: (fallbackRes.data || []).map((r) => ({
+          ...r,
+          mcqs_marks: 0,
+          theory_marks: r.obtained_marks,
+        })),
+      };
+    }
+
+    setHasSplitColumns(splitSupported);
 
     if (classRes.error || examRes.error || studentRes.error || resultRes.error) {
       setNotice({
@@ -174,7 +223,6 @@ export default function ResultsPage() {
         const firstSubj = loadedSchedules.find((s) => s.examination_id === firstExamId);
         if (firstSubj) {
           setDefaultSubjectForTemplate(firstSubj.subject_name);
-          setSubject(firstSubj.subject_name);
           setTotalMarks(String(firstSubj.total_marks || 100));
         }
       }
@@ -200,11 +248,32 @@ export default function ResultsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
+  // Auto-sum Obtained Marks whenever MCQs or Theory changes
+  function handleMcqsChange(val: string) {
+    setMcqsMarks(val);
+    const m = val.trim() === "" ? 0 : Number(val);
+    const t = theoryMarks.trim() === "" ? 0 : Number(theoryMarks);
+    if (Number.isFinite(m) && Number.isFinite(t) && (val.trim() !== "" || theoryMarks.trim() !== "")) {
+      setObtainedMarks(String(m + t));
+    }
+  }
+
+  function handleTheoryChange(val: string) {
+    setTheoryMarks(val);
+    const m = mcqsMarks.trim() === "" ? 0 : Number(mcqsMarks);
+    const t = val.trim() === "" ? 0 : Number(val);
+    if (Number.isFinite(m) && Number.isFinite(t) && (mcqsMarks.trim() !== "" || val.trim() !== "")) {
+      setObtainedMarks(String(m + t));
+    }
+  }
+
   function resetForm() {
     setEditingResultId(null);
     setFormExamId(selectedExamId || (examinations[0]?.id ?? ""));
     setFormStudentId("");
     setSubject("");
+    setMcqsMarks("");
+    setTheoryMarks("");
     setTotalMarks("100");
     setObtainedMarks("");
   }
@@ -214,6 +283,8 @@ export default function ResultsPage() {
     setFormExamId(row.examination_id);
     setFormStudentId(row.student_id);
     setSubject(row.subject);
+    setMcqsMarks(row.mcqs_marks != null ? String(row.mcqs_marks) : "0");
+    setTheoryMarks(row.theory_marks != null ? String(row.theory_marks) : String(row.obtained_marks));
     setTotalMarks(String(row.total_marks));
     setObtainedMarks(String(row.obtained_marks));
     setNotice({
@@ -227,7 +298,12 @@ export default function ResultsPage() {
     event.preventDefault();
 
     const total = Number(totalMarks);
-    const obtained = Number(obtainedMarks);
+    const mcqs = mcqsMarks.trim() === "" ? 0 : Number(mcqsMarks);
+    const theory = theoryMarks.trim() === "" ? 0 : Number(theoryMarks);
+    const obtained =
+      obtainedMarks.trim() !== ""
+        ? Number(obtainedMarks)
+        : mcqs + theory;
 
     if (!supabase) {
       setNotice({ type: "err", text: "Supabase is not configured." });
@@ -235,20 +311,24 @@ export default function ResultsPage() {
     }
 
     if (!formExamId || !formStudentId || !subject.trim()) {
-      setNotice({ type: "err", text: "Please select an Examination, Student, and Subject." });
+      setNotice({ type: "err", text: "Please select an Examination, Student, and enter a Subject." });
       return;
     }
 
     if (
       !Number.isFinite(total) ||
+      !Number.isFinite(mcqs) ||
+      !Number.isFinite(theory) ||
       !Number.isFinite(obtained) ||
       total <= 0 ||
+      mcqs < 0 ||
+      theory < 0 ||
       obtained < 0 ||
       obtained > total
     ) {
       setNotice({
         type: "err",
-        text: "Enter valid marks. Obtained marks must be between 0 and Total Marks.",
+        text: "Enter valid marks. MCQs + Theory (Obtained Marks) must be between 0 and Total Marks.",
       });
       return;
     }
@@ -259,7 +339,7 @@ export default function ResultsPage() {
     setSaving(true);
     setNotice(null);
 
-    const payload = {
+    const basePayload = {
       examination_id: formExamId,
       student_id: formStudentId,
       subject: subject.trim(),
@@ -267,10 +347,14 @@ export default function ResultsPage() {
       obtained_marks: obtained,
     };
 
+    const fullPayload = hasSplitColumns
+      ? { ...basePayload, mcqs_marks: mcqs, theory_marks: theory }
+      : basePayload;
+
     if (editingResultId) {
       const { error } = await supabase
         .from("exam_results")
-        .update(payload)
+        .update(fullPayload)
         .eq("id", editingResultId);
 
       if (error) {
@@ -283,20 +367,29 @@ export default function ResultsPage() {
     } else {
       const existing = results.find(
         (r) =>
-          r.examination_id === payload.examination_id &&
-          r.student_id === payload.student_id &&
-          r.subject.trim().toLowerCase() === payload.subject.toLowerCase()
+          r.examination_id === basePayload.examination_id &&
+          r.student_id === basePayload.student_id &&
+          r.subject.trim().toLowerCase() === basePayload.subject.toLowerCase()
       );
 
       const res = existing
         ? await supabase
             .from("exam_results")
-            .update({
-              total_marks: payload.total_marks,
-              obtained_marks: payload.obtained_marks,
-            })
+            .update(
+              hasSplitColumns
+                ? {
+                    mcqs_marks: mcqs,
+                    theory_marks: theory,
+                    total_marks: total,
+                    obtained_marks: obtained,
+                  }
+                : {
+                    total_marks: total,
+                    obtained_marks: obtained,
+                  }
+            )
             .eq("id", existing.id)
-        : await supabase.from("exam_results").insert(payload);
+        : await supabase.from("exam_results").insert(fullPayload);
 
       if (res.error) {
         setNotice({ type: "err", text: res.error.message });
@@ -304,9 +397,11 @@ export default function ResultsPage() {
         setNotice({
           type: "ok",
           text: existing
-            ? `Updated existing ${payload.subject} result for ${studentName(payload.student_id)}.`
+            ? `Updated existing ${basePayload.subject} result for ${studentName(basePayload.student_id)}.`
             : "Exam result saved successfully.",
         });
+        setMcqsMarks("");
+        setTheoryMarks("");
         setObtainedMarks("");
         await loadData();
       }
@@ -339,7 +434,7 @@ export default function ResultsPage() {
     setDeletingId(null);
   }
 
-  // --- OFFLINE EXCEL / CSV TEMPLATE DOWNLOAD ---
+  // --- OFFLINE EXCEL / CSV TEMPLATE DOWNLOAD (WITH MCQs + THEORY + TOTAL + OBTAINED) ---
   function handleDownloadExcelSheet() {
     if (!selectedExam) {
       setNotice({
@@ -361,6 +456,8 @@ export default function ResultsPage() {
       "Admission_No",
       "Student_Name",
       "Subject",
+      "MCQs_Marks",
+      "Theory_Marks",
       "Total_Marks",
       "Obtained_Marks",
     ];
@@ -381,52 +478,63 @@ export default function ResultsPage() {
           `"${(st?.admission_no || "").replace(/"/g, '""')}"`,
           `"${(st?.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
           `"${r.subject.replace(/"/g, '""')}"`,
+          String(r.mcqs_marks ?? 0),
+          String(r.theory_marks ?? r.obtained_marks),
           String(r.total_marks),
           String(r.obtained_marks),
         ]);
       }
 
-      const subjClean = defaultSubjectForTemplate.trim() || "Mathematics";
-      const matchedSched = suggestedScheduleItems.find(
-        (s) => s.subject_name.toLowerCase() === subjClean.toLowerCase()
-      );
-      const defaultTotal = matchedSched ? String(matchedSched.total_marks || 100) : "100";
+      if (defaultSubjectForTemplate.trim()) {
+        const subjClean = defaultSubjectForTemplate.trim();
+        const matchedSched = suggestedScheduleItems.find(
+          (s) => s.subject_name.toLowerCase() === subjClean.toLowerCase()
+        );
+        const defaultTotal = matchedSched ? String(matchedSched.total_marks || 100) : "100";
+
+        for (const st of targetStudents) {
+          const alreadyListed = existingForScope.some(
+            (r) =>
+              r.student_id === st.id &&
+              r.subject.trim().toLowerCase() === subjClean.toLowerCase()
+          );
+          if (!alreadyListed) {
+            rows.push([
+              `"${(st.admission_no || "").replace(/"/g, '""')}"`,
+              `"${(st.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
+              `"${subjClean.replace(/"/g, '""')}"`,
+              "",
+              "",
+              defaultTotal,
+              "",
+            ]);
+          }
+        }
+      }
+    } else if (targetStudents.length > 0) {
+      // If a specific subject is typed, use it; otherwise if Date Sheet has scheduled subjects, include all of them!
+      const subjTyped = defaultSubjectForTemplate.trim();
+      const subjectsToExport = subjTyped
+        ? [{ subject_name: subjTyped, total_marks: 100 }]
+        : suggestedScheduleItems.length > 0
+        ? suggestedScheduleItems
+        : [{ subject_name: "Mathematics", total_marks: 100 }];
 
       for (const st of targetStudents) {
-        const alreadyListed = existingForScope.some(
-          (r) =>
-            r.student_id === st.id &&
-            r.subject.trim().toLowerCase() === subjClean.toLowerCase()
-        );
-        if (!alreadyListed) {
+        for (const item of subjectsToExport) {
           rows.push([
             `"${(st.admission_no || "").replace(/"/g, '""')}"`,
             `"${(st.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
-            `"${subjClean.replace(/"/g, '""')}"`,
-            defaultTotal,
+            `"${item.subject_name.replace(/"/g, '""')}"`,
+            "",
+            "",
+            String(item.total_marks || 100),
             "",
           ]);
         }
       }
-    } else if (targetStudents.length > 0) {
-      // If Date Sheet has subjects for this exam/class, pre-generate rows for all scheduled subjects or selected subject
-      const subjClean = defaultSubjectForTemplate.trim() || "Mathematics";
-      const matchedSched = suggestedScheduleItems.find(
-        (s) => s.subject_name.toLowerCase() === subjClean.toLowerCase()
-      );
-      const defaultTotal = matchedSched ? String(matchedSched.total_marks || 100) : "100";
-
-      for (const st of targetStudents) {
-        rows.push([
-          `"${(st.admission_no || "").replace(/"/g, '""')}"`,
-          `"${(st.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
-          `"${subjClean.replace(/"/g, '""')}"`,
-          defaultTotal,
-          "",
-        ]);
-      }
     } else {
-      rows.push(['"ADM-001"', '"Student Name"', '"Mathematics"', "100", "85"]);
+      rows.push(['"ADM-001"', '"Student Name"', '"Mathematics"', "20", "65", "100", "85"]);
     }
 
     const csvContent =
@@ -444,7 +552,7 @@ export default function ResultsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel Result Sheet (${classLabel}). Fill in Obtained_Marks offline on your laptop, save it, and click "Choose File & Upload"!`,
+      text: `Downloaded Excel Result Sheet (${classLabel}) with MCQs, Theory, Total & Obtained columns. Fill offline on your laptop, save, and click "Choose File & Upload"!`,
     });
   }
 
@@ -507,6 +615,10 @@ export default function ResultsPage() {
         throw new Error("The uploaded file is empty or has no data rows.");
       }
 
+      const headerCols = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+      const has7Cols =
+        headerCols.some((h) => h.includes("mcq")) || headerCols.length >= 7;
+
       const dataLines = lines.slice(1);
       let processedCount = 0;
       let skippedBlankMarks = 0;
@@ -517,19 +629,51 @@ export default function ResultsPage() {
         const admNo = (cols[0] || "").trim();
         const stName = (cols[1] || "").trim();
         const subj = (cols[2] || "").trim();
-        const rawTotal = (cols[3] || "").trim();
-        const rawObtained = (cols[4] || "").trim();
 
-        if (!subj) continue;
-        if (rawObtained === "") {
-          skippedBlankMarks++;
-          continue;
+        let mcqs = 0;
+        let theory = 0;
+        let total = 100;
+        let obtained: number | null = null;
+
+        if (has7Cols) {
+          const rawMcqs = (cols[3] || "").trim();
+          const rawTheory = (cols[4] || "").trim();
+          const rawTotal = (cols[5] || "").trim();
+          const rawObtained = (cols[6] || "").trim();
+
+          if (rawMcqs === "" && rawTheory === "" && rawObtained === "") {
+            skippedBlankMarks++;
+            continue;
+          }
+
+          mcqs = rawMcqs === "" ? 0 : Number(rawMcqs);
+          theory = rawTheory === "" ? 0 : Number(rawTheory);
+          total = Number(rawTotal) || 100;
+          obtained =
+            rawObtained !== "" ? Number(rawObtained) : mcqs + theory;
+        } else {
+          // Legacy 5-column CSV compatibility
+          const rawTotal = (cols[3] || "").trim();
+          const rawObtained = (cols[4] || "").trim();
+          if (rawObtained === "") {
+            skippedBlankMarks++;
+            continue;
+          }
+          total = Number(rawTotal) || 100;
+          obtained = Number(rawObtained);
+          theory = obtained;
         }
 
-        const total = Number(rawTotal) || 100;
-        const obtained = Number(rawObtained);
-
-        if (!Number.isFinite(obtained) || obtained < 0 || obtained > total) {
+        if (!subj || obtained === null) continue;
+        if (
+          !Number.isFinite(mcqs) ||
+          !Number.isFinite(theory) ||
+          !Number.isFinite(obtained) ||
+          mcqs < 0 ||
+          theory < 0 ||
+          obtained < 0 ||
+          obtained > total
+        ) {
           continue;
         }
 
@@ -559,13 +703,22 @@ export default function ResultsPage() {
             r.subject.trim().toLowerCase() === subj.toLowerCase()
         );
 
+        const updateFields = hasSplitColumns
+          ? {
+              mcqs_marks: mcqs,
+              theory_marks: theory,
+              total_marks: total,
+              obtained_marks: obtained,
+            }
+          : {
+              total_marks: total,
+              obtained_marks: obtained,
+            };
+
         if (existing) {
           const { error } = await supabase
             .from("exam_results")
-            .update({
-              total_marks: total,
-              obtained_marks: obtained,
-            })
+            .update(updateFields)
             .eq("id", existing.id);
           if (error) throw error;
         } else {
@@ -573,8 +726,7 @@ export default function ResultsPage() {
             examination_id: selectedExamId,
             student_id: matchedStudent.id,
             subject: subj,
-            total_marks: total,
-            obtained_marks: obtained,
+            ...updateFields,
           });
           if (error) throw error;
         }
@@ -586,7 +738,7 @@ export default function ResultsPage() {
         throw new Error(
           unmatchedStudents.length > 0
             ? `Could not match student(s): ${unmatchedStudents.slice(0, 4).join(", ")}. Check Admission_No in Column A.`
-            : "No valid filled marks rows found. Make sure Column E (Obtained_Marks) has numbers."
+            : "No valid filled marks rows found. Fill MCQs_Marks / Theory_Marks or Obtained_Marks."
         );
       }
 
@@ -639,7 +791,7 @@ export default function ResultsPage() {
     const footerBlockHeight = 76;
     const contentHeight =
       headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
-    const width = Math.max(1160, Math.round(contentHeight * 1.42));
+    const width = Math.max(1220, Math.round(contentHeight * 1.44));
     const height = contentHeight;
 
     const scale = 2;
@@ -694,12 +846,14 @@ export default function ResultsPage() {
     ctx.strokeRect(32, tableTop, innerWidth, tableHeaderHeight);
 
     const cols = [
-      { label: "Adm No", x: 48 },
-      { label: "Student Name", x: 48 + Math.round(innerWidth * 0.13) },
-      { label: "Class", x: 48 + Math.round(innerWidth * 0.36) },
-      { label: "Subject", x: 48 + Math.round(innerWidth * 0.51) },
-      { label: "Marks", x: 48 + Math.round(innerWidth * 0.72) },
-      { label: "Score & Grade", x: 48 + Math.round(innerWidth * 0.85) },
+      { label: "Adm No", x: 46 },
+      { label: "Student Name", x: 46 + Math.round(innerWidth * 0.11) },
+      { label: "Class", x: 46 + Math.round(innerWidth * 0.30) },
+      { label: "Subject", x: 46 + Math.round(innerWidth * 0.42) },
+      { label: "MCQs", x: 46 + Math.round(innerWidth * 0.58) },
+      { label: "Theory", x: 46 + Math.round(innerWidth * 0.66) },
+      { label: "Obtained / Total", x: 46 + Math.round(innerWidth * 0.75) },
+      { label: "Grade", x: 46 + Math.round(innerWidth * 0.89) },
     ];
 
     ctx.textAlign = "left";
@@ -711,11 +865,14 @@ export default function ResultsPage() {
     if (rowsToRender.length === 0) {
       ctx.fillStyle = "#7c6b56";
       ctx.font = "500 13px system-ui, -apple-system, sans-serif";
-      ctx.fillText("No examination results recorded for this filter.", 48, y + 22);
+      ctx.fillText("No examination results recorded for this filter.", 46, y + 22);
       y += rowHeight;
     } else {
       rowsToRender.forEach((row) => {
         const pct = (Number(row.obtained_marks) / (Number(row.total_marks) || 1)) * 100;
+        const mcqsVal = row.mcqs_marks ?? 0;
+        const theoryVal = row.theory_marks ?? row.obtained_marks;
+
         ctx.strokeStyle = "#f0e8d8";
         ctx.beginPath();
         ctx.moveTo(32, y + rowHeight);
@@ -723,7 +880,7 @@ export default function ResultsPage() {
         ctx.stroke();
 
         ctx.fillStyle = "#5c4d3c";
-        ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
+        ctx.font = "600 12px system-ui, -apple-system, sans-serif";
         ctx.fillText(studentAdmission(row.student_id), cols[0].x, y + 22);
 
         ctx.fillStyle = "#2b2115";
@@ -737,12 +894,17 @@ export default function ResultsPage() {
         ctx.font = "700 13px system-ui, -apple-system, sans-serif";
         ctx.fillText(row.subject, cols[3].x, y + 22);
 
+        ctx.fillStyle = "#4a3b28";
+        ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(String(mcqsVal), cols[4].x, y + 22);
+        ctx.fillText(String(theoryVal), cols[5].x, y + 22);
+
         ctx.fillStyle = "#2b2115";
         ctx.font = "700 13px system-ui, -apple-system, sans-serif";
-        ctx.fillText(`${row.obtained_marks} / ${row.total_marks}`, cols[4].x, y + 22);
+        ctx.fillText(`${row.obtained_marks} / ${row.total_marks}`, cols[6].x, y + 22);
 
         ctx.fillStyle = pct >= 50 ? "#1e5b3f" : "#9e2626";
-        ctx.fillText(`${pct.toFixed(1)}% (${letterGrade(pct)})`, cols[5].x, y + 22);
+        ctx.fillText(`${pct.toFixed(1)}% (${letterGrade(pct)})`, cols[7].x, y + 22);
 
         y += rowHeight;
       });
@@ -895,7 +1057,7 @@ export default function ResultsPage() {
   const selectedExam = examinations.find((e) => e.id === selectedExamId) || null;
   const selectedClassObj = classes.find((c) => c.id === selectedClassId) || null;
 
-  // Smart subject recommendations pulled from the Date Sheet + existing results
+  // Smart subject recommendations pulled from Date Sheet + recorded results + ALL standard subjects
   const suggestedScheduleItems = schedules.filter((s) => {
     if (selectedExamId && s.examination_id !== selectedExamId) return false;
     if (selectedClassId && s.class_id && s.class_id !== selectedClassId) return false;
@@ -908,12 +1070,7 @@ export default function ResultsPage() {
       ...results
         .filter((r) => !selectedExamId || r.examination_id === selectedExamId)
         .map((r) => r.subject.trim()),
-      "Mathematics",
-      "English",
-      "Science",
-      "Urdu",
-      "Islamiyat",
-      "Computer Science",
+      ...ALL_STANDARD_SUBJECTS,
     ])
   ).filter(Boolean);
 
@@ -1006,7 +1163,7 @@ export default function ResultsPage() {
         }
         @media (min-width: 1024px) {
           .zres-manual-grid {
-            grid-template-columns: repeat(5, minmax(0, 1fr));
+            grid-template-columns: repeat(7, minmax(0, 1fr));
           }
         }
         .zres-btn-group {
@@ -1086,7 +1243,7 @@ export default function ResultsPage() {
               </div>
               <h1 style={titleStyle}>Student Examination Results</h1>
               <p style={subtitleStyle}>
-                Download class result sheets to update marks offline on your laptop, upload via Choose File, or add and edit marks directly here.
+                Record MCQs, Theory, Obtained, and Total marks for any subject manually, or download class sheets to update offline on your laptop and upload via Choose File.
               </p>
             </div>
             <div className="zres-btn-group">
@@ -1153,7 +1310,7 @@ export default function ResultsPage() {
                 <span>Offline Excel Result Sync (Download & Choose File)</span>
               </h2>
               <p style={mutedText}>
-                1) Select Exam & Class, 2) Click <strong>Download Excel</strong>, 3) Fill marks offline on your laptop, 4) Click <strong>Choose File & Upload</strong> to publish automatically.
+                1) Select Exam & Class, 2) Click <strong>Download Excel</strong>, 3) Fill MCQs, Theory & Obtained marks offline on your laptop, 4) Click <strong>Choose File & Upload</strong>.
               </p>
             </div>
 
@@ -1222,24 +1379,25 @@ export default function ResultsPage() {
             </label>
 
             <label style={labelStyle}>
-              3. Subject Name for Excel Template
+              3. Subject for Excel Template (or leave blank for All Scheduled)
               <input
-                list="zamora-subject-suggestions"
+                list="zamora-all-subjects"
                 value={defaultSubjectForTemplate}
                 onChange={(e) => setDefaultSubjectForTemplate(e.target.value)}
-                placeholder="e.g. Mathematics"
+                placeholder="Type any subject or leave blank for all..."
                 style={inputStyle}
               />
             </label>
           </div>
 
-          {/* SMART SUBJECT SUGGESTIONS BAR */}
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {/* ALL SUBJECTS QUICK-SELECT BAR */}
+          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
             <span style={{ fontSize: 12, fontWeight: 700, color: "#7a6850" }}>
-              Suggested Subjects:
+              All Subjects:
             </span>
-            {recommendedSubjects.slice(0, 8).map((subjName) => {
+            {recommendedSubjects.map((subjName) => {
               const active =
+                subject.trim().toLowerCase() === subjName.toLowerCase() ||
                 defaultSubjectForTemplate.trim().toLowerCase() === subjName.toLowerCase();
               return (
                 <button
@@ -1260,21 +1418,21 @@ export default function ResultsPage() {
               );
             })}
           </div>
-          <datalist id="zamora-subject-suggestions">
+          <datalist id="zamora-all-subjects">
             {recommendedSubjects.map((s) => (
               <option key={s} value={s} />
             ))}
           </datalist>
         </section>
 
-        {/* SECTION 2: DIRECT MANUAL RESULT ENTRY & INLINE EDITING */}
+        {/* SECTION 2: DIRECT MANUAL RESULT ENTRY & EDITING (MCQs + THEORY + OBTAINED + TOTAL) */}
         <section style={cardStyle} className="no-print">
           <div style={{ marginBottom: 14 }}>
             <h2 style={sectionHeading}>
               {editingResultId ? "Edit Student Result" : "Add / Update Student Result Manually"}
             </h2>
             <p style={mutedText}>
-              Enter marks directly on this page or click <strong>Edit</strong> on any row below to modify marks anytime.
+              Type <strong>any subject manually</strong> (or pick from All Subjects above), then enter <strong>MCQs Marks</strong>, <strong>Theory Marks</strong>, <strong>Obtained Marks</strong>, and <strong>Total Marks</strong>.
             </p>
           </div>
 
@@ -1314,26 +1472,39 @@ export default function ResultsPage() {
             </label>
 
             <label style={labelStyle}>
-              Subject
+              Subject (Manual Entry)
               <input
                 required
-                list="zamora-subject-suggestions"
+                list="zamora-all-subjects"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                placeholder="e.g. English"
+                placeholder="Type any subject..."
                 style={inputStyle}
               />
             </label>
 
             <label style={labelStyle}>
-              Total Marks
+              MCQs Marks
               <input
-                required
                 type="number"
-                min="1"
+                min="0"
                 step="any"
-                value={totalMarks}
-                onChange={(e) => setTotalMarks(e.target.value)}
+                value={mcqsMarks}
+                onChange={(e) => handleMcqsChange(e.target.value)}
+                placeholder="e.g. 20"
+                style={inputStyle}
+              />
+            </label>
+
+            <label style={labelStyle}>
+              Theory Marks
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={theoryMarks}
+                onChange={(e) => handleTheoryChange(e.target.value)}
+                placeholder="e.g. 68"
                 style={inputStyle}
               />
             </label>
@@ -1347,7 +1518,21 @@ export default function ResultsPage() {
                 step="any"
                 value={obtainedMarks}
                 onChange={(e) => setObtainedMarks(e.target.value)}
-                placeholder="e.g. 88"
+                placeholder="Auto or manual"
+                style={inputStyle}
+              />
+            </label>
+
+            <label style={labelStyle}>
+              Total Marks
+              <input
+                required
+                type="number"
+                min="1"
+                step="any"
+                value={totalMarks}
+                onChange={(e) => setTotalMarks(e.target.value)}
+                placeholder="e.g. 100"
                 style={inputStyle}
               />
             </label>
@@ -1440,7 +1625,10 @@ export default function ResultsPage() {
                       <th style={thStyle}>Class</th>
                       <th style={thStyle}>Examination</th>
                       <th style={thStyle}>Subject</th>
-                      <th style={thStyle}>Marks</th>
+                      <th style={thStyle}>MCQs</th>
+                      <th style={thStyle}>Theory</th>
+                      <th style={thStyle}>Obtained</th>
+                      <th style={thStyle}>Total</th>
                       <th style={thStyle}>Percentage & Grade</th>
                       <th style={thStyle} className="no-print">
                         Actions
@@ -1452,6 +1640,8 @@ export default function ResultsPage() {
                       const pct =
                         (Number(row.obtained_marks) / (Number(row.total_marks) || 1)) * 100;
                       const tone = percentageTone(pct);
+                      const mcqsVal = row.mcqs_marks ?? 0;
+                      const theoryVal = row.theory_marks ?? row.obtained_marks;
                       return (
                         <tr key={row.id}>
                           <td style={tdStyle}>
@@ -1465,9 +1655,12 @@ export default function ResultsPage() {
                           <td style={tdStyle}>
                             <span style={subjectPill}>{row.subject}</span>
                           </td>
+                          <td style={tdStyle}>{mcqsVal}</td>
+                          <td style={tdStyle}>{theoryVal}</td>
                           <td style={tdStyle}>
-                            <strong>{row.obtained_marks}</strong> / {row.total_marks}
+                            <strong>{row.obtained_marks}</strong>
                           </td>
+                          <td style={tdStyle}>{row.total_marks}</td>
                           <td style={tdStyle}>
                             <span
                               style={{
@@ -1516,6 +1709,8 @@ export default function ResultsPage() {
                   const pct =
                     (Number(row.obtained_marks) / (Number(row.total_marks) || 1)) * 100;
                   const tone = percentageTone(pct);
+                  const mcqsVal = row.mcqs_marks ?? 0;
+                  const theoryVal = row.theory_marks ?? row.obtained_marks;
                   return (
                     <div key={row.id} style={mobileResultCard}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
@@ -1541,15 +1736,31 @@ export default function ResultsPage() {
                         </span>
                       </div>
 
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10, paddingTop: 10, borderTop: "1px solid #efe7d8", gap: 8, flexWrap: "wrap" }}>
-                        <div style={{ fontSize: 13 }}>
-                          <span style={subjectPill}>{row.subject}</span>{" "}
-                          <strong style={{ marginLeft: 6 }}>
-                            {row.obtained_marks}/{row.total_marks}
-                          </strong>
-                          <div style={{ fontSize: 11.5, color: "#7a6850", marginTop: 4 }}>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginTop: 10, padding: "8px 10px", background: "#faf6ed", borderRadius: 10, border: "1px solid #eadec6", fontSize: 12 }}>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>MCQs</span>
+                          <strong>{mcqsVal}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>Theory</span>
+                          <strong>{theoryVal}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>Obtained</span>
+                          <strong>{row.obtained_marks}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>Total</span>
+                          <strong>{row.total_marks}</strong>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10, paddingTop: 8, borderTop: "1px solid #efe7d8", gap: 8, flexWrap: "wrap" }}>
+                        <div style={{ fontSize: 12.5 }}>
+                          <span style={subjectPill}>{row.subject}</span>
+                          <span style={{ color: "#7a6850", marginLeft: 8 }}>
                             {examName(row.examination_id)}
-                          </div>
+                          </span>
                         </div>
 
                         <div style={{ display: "flex", gap: 6 }}>
@@ -1598,7 +1809,7 @@ const pageShell: React.CSSProperties = {
 
 const containerStyle: React.CSSProperties = {
   width: "100%",
-  maxWidth: 1220,
+  maxWidth: 1240,
   minWidth: 0,
   margin: "0 auto",
   display: "grid",
@@ -1701,7 +1912,7 @@ const mutedText: React.CSSProperties = {
 const labelStyle: React.CSSProperties = {
   display: "block",
   minWidth: 0,
-  fontSize: 12.5,
+  fontSize: 12,
   fontWeight: 600,
   color: "#4a3b28",
 };
@@ -1711,14 +1922,14 @@ const inputStyle: React.CSSProperties = {
   width: "100%",
   maxWidth: "100%",
   boxSizing: "border-box",
-  padding: "10px 12px",
+  padding: "9px 11px",
   marginTop: 5,
   border: "1px solid #dccfb8",
   borderRadius: 10,
   background: "#ffffff",
   color: "#2b2115",
-  fontSize: 14,
-  minHeight: 42,
+  fontSize: 13.5,
+  minHeight: 40,
 };
 
 const goldPrimaryBtn: React.CSSProperties = {
@@ -1805,23 +2016,23 @@ const backBtn: React.CSSProperties = {
 };
 
 const suggestionPill: React.CSSProperties = {
-  padding: "5px 11px",
+  padding: "4px 10px",
   borderRadius: 999,
   border: "1px solid #e2cfa4",
   background: "#faf6ed",
   color: "#6b4f26",
-  fontSize: 12,
+  fontSize: 11.5,
   fontWeight: 600,
   cursor: "pointer",
 };
 
 const suggestionPillActive: React.CSSProperties = {
-  padding: "5px 11px",
+  padding: "4px 10px",
   borderRadius: 999,
   border: "1px solid #9f782d",
   background: "#c59b43",
   color: "#ffffff",
-  fontSize: 12,
+  fontSize: 11.5,
   fontWeight: 700,
   cursor: "pointer",
 };
@@ -1862,11 +2073,11 @@ const noticeBanner: React.CSSProperties = {
 const tableStyle: React.CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
-  minWidth: 640,
+  minWidth: 780,
 };
 
 const thStyle: React.CSSProperties = {
-  padding: "10px 10px",
+  padding: "10px 9px",
   textAlign: "left",
   fontSize: 12,
   fontWeight: 700,
@@ -1876,7 +2087,7 @@ const thStyle: React.CSSProperties = {
 };
 
 const tdStyle: React.CSSProperties = {
-  padding: "10px 10px",
+  padding: "10px 9px",
   fontSize: 13,
   color: "#2b2115",
   borderBottom: "1px solid #f0e8d8",
