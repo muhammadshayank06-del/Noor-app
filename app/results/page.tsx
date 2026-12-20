@@ -6,17 +6,20 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Calendar,
+  Check,
   CheckCircle2,
   Download,
   Edit3,
   FileDown,
   FileSpreadsheet,
+  Layers,
   Plus,
   Printer,
   Search,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
@@ -59,6 +62,13 @@ type ExamResult = {
   obtained_marks: number;
 };
 
+type SubjectMarksDraft = {
+  mcqs: string;
+  theory: string;
+  obtained: string;
+  total: string;
+};
+
 const ALL_STANDARD_SUBJECTS = [
   "Mathematics",
   "English",
@@ -94,18 +104,29 @@ export default function ResultsPage() {
   // Active Filter & Excel Sync Context
   const [selectedExamId, setSelectedExamId] = useState("");
   const [selectedClassId, setSelectedClassId] = useState("");
-  const [defaultSubjectForTemplate, setDefaultSubjectForTemplate] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Manual Entry / Edit Form State (with MCQs + Theory + Obtained + Total)
-  const [editingResultId, setEditingResultId] = useState<string | null>(null);
+  // Multi-Subject Selection & Custom Subject State
+  const [selectedSubjects, setSelectedSubjects] = useState<string[]>([
+    "Mathematics",
+    "English",
+    "Urdu",
+  ]);
+  const [customSubjectInput, setCustomSubjectInput] = useState("");
+  const [customSubjectsList, setCustomSubjectsList] = useState<string[]>([]);
+
+  // Multi-Subject Entry State (for adding/updating all selected subjects at once)
   const [formExamId, setFormExamId] = useState("");
   const [formStudentId, setFormStudentId] = useState("");
-  const [subject, setSubject] = useState("");
-  const [mcqsMarks, setMcqsMarks] = useState("");
-  const [theoryMarks, setTheoryMarks] = useState("");
-  const [totalMarks, setTotalMarks] = useState("100");
-  const [obtainedMarks, setObtainedMarks] = useState("");
+  const [subjectDrafts, setSubjectDrafts] = useState<Record<string, SubjectMarksDraft>>({});
+
+  // Single-Row Inline Edit State
+  const [editingResultId, setEditingResultId] = useState<string | null>(null);
+  const [editSubject, setEditSubject] = useState("");
+  const [editMcqs, setEditMcqs] = useState("");
+  const [editTheory, setEditTheory] = useState("");
+  const [editObtained, setEditObtained] = useState("");
+  const [editTotal, setEditTotal] = useState("100");
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,7 +191,6 @@ export default function ResultsPage() {
         .order("full_name"),
     ]);
 
-    // Try loading with mcqs_marks & theory_marks; fallback cleanly if SQL migration hasn't run yet
     let splitSupported = true;
     let loadedResults: ExamResult[] = [];
     let resultsErrorMessage: string | null = null;
@@ -234,10 +254,14 @@ export default function ResultsPage() {
         const firstExamId = loadedExams[0].id;
         setSelectedExamId(firstExamId);
         setFormExamId(firstExamId);
-        const firstSubj = loadedSchedules.find((s) => s.examination_id === firstExamId);
-        if (firstSubj) {
-          setDefaultSubjectForTemplate(firstSubj.subject_name);
-          setTotalMarks(String(firstSubj.total_marks || 100));
+
+        const scheduledForExam = loadedSchedules
+          .filter((s) => s.examination_id === firstExamId)
+          .map((s) => s.subject_name.trim())
+          .filter(Boolean);
+
+        if (scheduledForExam.length > 0) {
+          setSelectedSubjects(Array.from(new Set(scheduledForExam)));
         }
       }
     }
@@ -262,166 +286,395 @@ export default function ResultsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
-  // Auto-sum Obtained Marks whenever MCQs or Theory changes
-  function handleMcqsChange(val: string) {
-    setMcqsMarks(val);
-    const m = val.trim() === "" ? 0 : Number(val);
-    const t = theoryMarks.trim() === "" ? 0 : Number(theoryMarks);
-    if (Number.isFinite(m) && Number.isFinite(t) && (val.trim() !== "" || theoryMarks.trim() !== "")) {
-      setObtainedMarks(String(m + t));
+  const selectedExam = examinations.find((e) => e.id === selectedExamId) || null;
+  const selectedClassObj = classes.find((c) => c.id === selectedClassId) || null;
+
+  const suggestedScheduleItems = schedules.filter((s) => {
+    if (selectedExamId && s.examination_id !== selectedExamId) return false;
+    if (selectedClassId && s.class_id && s.class_id !== selectedClassId) return false;
+    return true;
+  });
+
+  const allAvailableSubjects = Array.from(
+    new Set([
+      ...suggestedScheduleItems.map((s) => s.subject_name.trim()),
+      ...results
+        .filter((r) => !selectedExamId || r.examination_id === selectedExamId)
+        .map((r) => r.subject.trim()),
+      ...customSubjectsList,
+      ...selectedSubjects,
+      ...ALL_STANDARD_SUBJECTS,
+    ])
+  ).filter(Boolean);
+
+  // Sync subjectDrafts whenever selectedSubjects, formStudentId, or formExamId changes
+  useEffect(() => {
+    setSubjectDrafts((prev) => {
+      const next: Record<string, SubjectMarksDraft> = {};
+      for (const subj of selectedSubjects) {
+        const existingRecord = formStudentId
+          ? results.find(
+              (r) =>
+                r.examination_id === formExamId &&
+                r.student_id === formStudentId &&
+                r.subject.trim().toLowerCase() === subj.toLowerCase()
+            )
+          : undefined;
+
+        const sched = suggestedScheduleItems.find(
+          (s) => s.subject_name.trim().toLowerCase() === subj.toLowerCase()
+        );
+        const defaultTot = sched ? String(sched.total_marks || 100) : "100";
+
+        if (existingRecord) {
+          next[subj] = {
+            mcqs:
+              existingRecord.mcqs_marks != null
+                ? String(existingRecord.mcqs_marks)
+                : "0",
+            theory:
+              existingRecord.theory_marks != null
+                ? String(existingRecord.theory_marks)
+                : String(existingRecord.obtained_marks),
+            obtained: String(existingRecord.obtained_marks),
+            total: String(existingRecord.total_marks),
+          };
+        } else if (prev[subj]) {
+          next[subj] = prev[subj];
+        } else {
+          next[subj] = {
+            mcqs: "",
+            theory: "",
+            obtained: "",
+            total: defaultTot,
+          };
+        }
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSubjects, formStudentId, formExamId, results]);
+
+  function toggleSubjectSelection(subjName: string) {
+    setSelectedSubjects((prev) => {
+      const exists = prev.some((s) => s.toLowerCase() === subjName.toLowerCase());
+      if (exists) {
+        return prev.filter((s) => s.toLowerCase() !== subjName.toLowerCase());
+      }
+      return [...prev, subjName];
+    });
+  }
+
+  function handleAddCustomSubject() {
+    const clean = customSubjectInput.trim();
+    if (!clean) return;
+    if (!customSubjectsList.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      setCustomSubjectsList((prev) => [clean, ...prev]);
+    }
+    if (!selectedSubjects.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      setSelectedSubjects((prev) => [...prev, clean]);
+    }
+    setCustomSubjectInput("");
+  }
+
+  function handleSelectAllScheduled() {
+    const schedNames = Array.from(
+      new Set(suggestedScheduleItems.map((s) => s.subject_name.trim()).filter(Boolean))
+    );
+    if (schedNames.length > 0) {
+      setSelectedSubjects(schedNames);
+      setNotice({
+        type: "ok",
+        text: `Selected all ${schedNames.length} scheduled subject(s) from the Date Sheet.`,
+      });
+    } else {
+      setNotice({
+        type: "err",
+        text: "No scheduled subjects found for this filter. You can select subjects manually below.",
+      });
     }
   }
 
-  function handleTheoryChange(val: string) {
-    setTheoryMarks(val);
-    const m = mcqsMarks.trim() === "" ? 0 : Number(mcqsMarks);
-    const t = val.trim() === "" ? 0 : Number(val);
-    if (Number.isFinite(m) && Number.isFinite(t) && (mcqsMarks.trim() !== "" || val.trim() !== "")) {
-      setObtainedMarks(String(m + t));
-    }
+  function updateDraftField(
+    subj: string,
+    field: keyof SubjectMarksDraft,
+    value: string
+  ) {
+    setSubjectDrafts((prev) => {
+      const current = prev[subj] || {
+        mcqs: "",
+        theory: "",
+        obtained: "",
+        total: "100",
+      };
+      const updated: SubjectMarksDraft = { ...current, [field]: value };
+
+      if (field === "mcqs" || field === "theory") {
+        const m = updated.mcqs.trim() === "" ? 0 : Number(updated.mcqs);
+        const t = updated.theory.trim() === "" ? 0 : Number(updated.theory);
+        if (
+          Number.isFinite(m) &&
+          Number.isFinite(t) &&
+          (updated.mcqs.trim() !== "" || updated.theory.trim() !== "")
+        ) {
+          updated.obtained = String(m + t);
+        } else if (updated.mcqs.trim() === "" && updated.theory.trim() === "") {
+          updated.obtained = "";
+        }
+      }
+
+      return { ...prev, [subj]: updated };
+    });
   }
 
-  function resetForm() {
-    setEditingResultId(null);
-    setFormExamId(selectedExamId || (examinations[0]?.id ?? ""));
-    setFormStudentId("");
-    setSubject("");
-    setMcqsMarks("");
-    setTheoryMarks("");
-    setTotalMarks("100");
-    setObtainedMarks("");
-  }
-
-  function handleEditResult(row: ExamResult) {
+  // Single-row inline edit handlers
+  function startSingleEdit(row: ExamResult) {
     setEditingResultId(row.id);
     setFormExamId(row.examination_id);
     setFormStudentId(row.student_id);
-    setSubject(row.subject);
-    setMcqsMarks(row.mcqs_marks != null ? String(row.mcqs_marks) : "0");
-    setTheoryMarks(row.theory_marks != null ? String(row.theory_marks) : String(row.obtained_marks));
-    setTotalMarks(String(row.total_marks));
-    setObtainedMarks(String(row.obtained_marks));
+    setEditSubject(row.subject);
+    setEditMcqs(row.mcqs_marks != null ? String(row.mcqs_marks) : "0");
+    setEditTheory(
+      row.theory_marks != null ? String(row.theory_marks) : String(row.obtained_marks)
+    );
+    setEditObtained(String(row.obtained_marks));
+    setEditTotal(String(row.total_marks));
     setNotice({
       type: "ok",
       text: `Editing ${row.subject} marks for ${studentName(row.student_id)}`,
     });
-    window.scrollTo({ top: 220, behavior: "smooth" });
+    window.scrollTo({ top: 240, behavior: "smooth" });
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function cancelSingleEdit() {
+    setEditingResultId(null);
+    setEditSubject("");
+    setEditMcqs("");
+    setEditTheory("");
+    setEditObtained("");
+    setEditTotal("100");
+  }
+
+  function handleEditMcqsChange(val: string) {
+    setEditMcqs(val);
+    const m = val.trim() === "" ? 0 : Number(val);
+    const t = editTheory.trim() === "" ? 0 : Number(editTheory);
+    if (Number.isFinite(m) && Number.isFinite(t) && (val.trim() !== "" || editTheory.trim() !== "")) {
+      setEditObtained(String(m + t));
+    }
+  }
+
+  function handleEditTheoryChange(val: string) {
+    setEditTheory(val);
+    const m = editMcqs.trim() === "" ? 0 : Number(editMcqs);
+    const t = val.trim() === "" ? 0 : Number(val);
+    if (Number.isFinite(m) && Number.isFinite(t) && (editMcqs.trim() !== "" || val.trim() !== "")) {
+      setEditObtained(String(m + t));
+    }
+  }
+
+  async function handleSaveAllSubjects(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
-    const total = Number(totalMarks);
-    const mcqs = mcqsMarks.trim() === "" ? 0 : Number(mcqsMarks);
-    const theory = theoryMarks.trim() === "" ? 0 : Number(theoryMarks);
-    const obtained =
-      obtainedMarks.trim() !== ""
-        ? Number(obtainedMarks)
-        : mcqs + theory;
-
     if (!supabase) {
       setNotice({ type: "err", text: "Supabase is not configured." });
-      return;
-    }
-
-    if (!formExamId || !formStudentId || !subject.trim()) {
-      setNotice({ type: "err", text: "Please select an Examination, Student, and enter a Subject." });
-      return;
-    }
-
-    if (
-      !Number.isFinite(total) ||
-      !Number.isFinite(mcqs) ||
-      !Number.isFinite(theory) ||
-      !Number.isFinite(obtained) ||
-      total <= 0 ||
-      mcqs < 0 ||
-      theory < 0 ||
-      obtained < 0 ||
-      obtained > total
-    ) {
-      setNotice({
-        type: "err",
-        text: "Enter valid marks. MCQs + Theory (Obtained Marks) must be between 0 and Total Marks.",
-      });
       return;
     }
 
     const isAdmin = await verifyAdmin();
     if (!isAdmin) return;
 
-    setSaving(true);
-    setNotice(null);
-
-    const basePayload = {
-      examination_id: formExamId,
-      student_id: formStudentId,
-      subject: subject.trim(),
-      total_marks: total,
-      obtained_marks: obtained,
-    };
-
-    const fullPayload = hasSplitColumns
-      ? { ...basePayload, mcqs_marks: mcqs, theory_marks: theory }
-      : basePayload;
-
+    // Single-Row Inline Edit Save
     if (editingResultId) {
+      const total = Number(editTotal);
+      const mcqs = editMcqs.trim() === "" ? 0 : Number(editMcqs);
+      const theory = editTheory.trim() === "" ? 0 : Number(editTheory);
+      const obtained = editObtained.trim() !== "" ? Number(editObtained) : mcqs + theory;
+
+      if (!formExamId || !formStudentId || !editSubject.trim()) {
+        setNotice({ type: "err", text: "Examination, Student, and Subject are required." });
+        return;
+      }
+      if (
+        !Number.isFinite(total) ||
+        !Number.isFinite(mcqs) ||
+        !Number.isFinite(theory) ||
+        !Number.isFinite(obtained) ||
+        total <= 0 ||
+        mcqs < 0 ||
+        theory < 0 ||
+        obtained < 0 ||
+        obtained > total
+      ) {
+        setNotice({
+          type: "err",
+          text: "Invalid marks. Obtained marks must be between 0 and Total Marks.",
+        });
+        return;
+      }
+
+      setSaving(true);
+      setNotice(null);
+
+      const updateData = hasSplitColumns
+        ? {
+            examination_id: formExamId,
+            student_id: formStudentId,
+            subject: editSubject.trim(),
+            mcqs_marks: mcqs,
+            theory_marks: theory,
+            total_marks: total,
+            obtained_marks: obtained,
+          }
+        : {
+            examination_id: formExamId,
+            student_id: formStudentId,
+            subject: editSubject.trim(),
+            total_marks: total,
+            obtained_marks: obtained,
+          };
+
       const { error } = await supabase
         .from("exam_results")
-        .update(fullPayload)
+        .update(updateData)
         .eq("id", editingResultId);
 
       if (error) {
         setNotice({ type: "err", text: error.message });
       } else {
         setNotice({ type: "ok", text: "Student result updated successfully." });
-        resetForm();
+        cancelSingleEdit();
         await loadData();
       }
-    } else {
-      const existing = results.find(
-        (r) =>
-          r.examination_id === basePayload.examination_id &&
-          r.student_id === basePayload.student_id &&
-          r.subject.trim().toLowerCase() === basePayload.subject.toLowerCase()
-      );
-
-      const res = existing
-        ? await supabase
-            .from("exam_results")
-            .update(
-              hasSplitColumns
-                ? {
-                    mcqs_marks: mcqs,
-                    theory_marks: theory,
-                    total_marks: total,
-                    obtained_marks: obtained,
-                  }
-                : {
-                    total_marks: total,
-                    obtained_marks: obtained,
-                  }
-            )
-            .eq("id", existing.id)
-        : await supabase.from("exam_results").insert(fullPayload);
-
-      if (res.error) {
-        setNotice({ type: "err", text: res.error.message });
-      } else {
-        setNotice({
-          type: "ok",
-          text: existing
-            ? `Updated existing ${basePayload.subject} result for ${studentName(basePayload.student_id)}.`
-            : "Exam result saved successfully.",
-        });
-        setMcqsMarks("");
-        setTheoryMarks("");
-        setObtainedMarks("");
-        await loadData();
-      }
+      setSaving(false);
+      return;
     }
 
-    setSaving(false);
+    // Multi-Subject Bulk Save for Selected Student
+    if (!formExamId || !formStudentId) {
+      setNotice({
+        type: "err",
+        text: "Please select both an Examination and a Student first.",
+      });
+      return;
+    }
+
+    if (selectedSubjects.length === 0) {
+      setNotice({
+        type: "err",
+        text: "Please select at least one subject from the Multi-Subject Selector above.",
+      });
+      return;
+    }
+
+    const entriesToSave: Array<{
+      subject: string;
+      mcqs: number;
+      theory: number;
+      obtained: number;
+      total: number;
+    }> = [];
+
+    for (const subj of selectedSubjects) {
+      const d = subjectDrafts[subj];
+      if (!d) continue;
+      if (d.mcqs.trim() === "" && d.theory.trim() === "" && d.obtained.trim() === "") {
+        continue; // Skip blank subjects so you can save partial or full sets
+      }
+
+      const total = Number(d.total) || 100;
+      const mcqs = d.mcqs.trim() === "" ? 0 : Number(d.mcqs);
+      const theory = d.theory.trim() === "" ? 0 : Number(d.theory);
+      const obtained = d.obtained.trim() !== "" ? Number(d.obtained) : mcqs + theory;
+
+      if (
+        !Number.isFinite(total) ||
+        !Number.isFinite(mcqs) ||
+        !Number.isFinite(theory) ||
+        !Number.isFinite(obtained) ||
+        total <= 0 ||
+        mcqs < 0 ||
+        theory < 0 ||
+        obtained < 0 ||
+        obtained > total
+      ) {
+        setNotice({
+          type: "err",
+          text: `Invalid marks for "${subj}". Obtained (${obtained}) must be between 0 and Total (${total}).`,
+        });
+        return;
+      }
+
+      entriesToSave.push({
+        subject: subj.trim(),
+        mcqs,
+        theory,
+        obtained,
+        total,
+      });
+    }
+
+    if (entriesToSave.length === 0) {
+      setNotice({
+        type: "err",
+        text: "Please enter marks for at least one selected subject before saving.",
+      });
+      return;
+    }
+
+    setSaving(true);
+    setNotice(null);
+
+    try {
+      for (const item of entriesToSave) {
+        const existing = results.find(
+          (r) =>
+            r.examination_id === formExamId &&
+            r.student_id === formStudentId &&
+            r.subject.trim().toLowerCase() === item.subject.toLowerCase()
+        );
+
+        const payloadFields = hasSplitColumns
+          ? {
+              mcqs_marks: item.mcqs,
+              theory_marks: item.theory,
+              total_marks: item.total,
+              obtained_marks: item.obtained,
+            }
+          : {
+              total_marks: item.total,
+              obtained_marks: item.obtained,
+            };
+
+        if (existing) {
+          const { error } = await supabase
+            .from("exam_results")
+            .update(payloadFields)
+            .eq("id", existing.id);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from("exam_results").insert({
+            examination_id: formExamId,
+            student_id: formStudentId,
+            subject: item.subject,
+            ...payloadFields,
+          });
+          if (error) throw error;
+        }
+      }
+
+      setNotice({
+        type: "ok",
+        text: `Saved ${entriesToSave.length} subject result(s) at once for ${studentName(formStudentId)}!`,
+      });
+      await loadData();
+    } catch (err: unknown) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to save subject results.",
+      });
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleDeleteResult(row: ExamResult) {
@@ -442,13 +695,13 @@ export default function ResultsPage() {
       setNotice({ type: "err", text: error.message });
     } else {
       setNotice({ type: "ok", text: "Exam result deleted." });
-      if (editingResultId === row.id) resetForm();
+      if (editingResultId === row.id) cancelSingleEdit();
       await loadData();
     }
     setDeletingId(null);
   }
 
-  // --- OFFLINE EXCEL / CSV TEMPLATE DOWNLOAD (WITH MCQs + THEORY + TOTAL + OBTAINED) ---
+  // --- OFFLINE EXCEL / CSV TEMPLATE DOWNLOAD (ALL SELECTED SUBJECTS AT ONCE) ---
   function handleDownloadExcelSheet() {
     if (!selectedExam) {
       setNotice({
@@ -466,6 +719,13 @@ export default function ResultsPage() {
       ? students.filter((s) => s.class_id === selectedClassId)
       : students;
 
+    const subjectsList =
+      selectedSubjects.length > 0
+        ? selectedSubjects
+        : suggestedScheduleItems.length > 0
+        ? Array.from(new Set(suggestedScheduleItems.map((s) => s.subject_name.trim())))
+        : ["Mathematics", "English", "Urdu"];
+
     const headers = [
       "Admission_No",
       "Student_Name",
@@ -476,78 +736,50 @@ export default function ResultsPage() {
       "Obtained_Marks",
     ];
 
-    const existingForScope = results.filter((r) => {
-      if (r.examination_id !== selectedExam.id) return false;
-      if (!selectedClassId) return true;
-      const st = students.find((s) => s.id === r.student_id);
-      return st?.class_id === selectedClassId;
-    });
-
     const rows: string[][] = [];
 
-    if (existingForScope.length > 0) {
-      for (const r of existingForScope) {
-        const st = students.find((s) => s.id === r.student_id);
-        rows.push([
-          `"${(st?.admission_no || "").replace(/"/g, '""')}"`,
-          `"${(st?.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
-          `"${r.subject.replace(/"/g, '""')}"`,
-          String(r.mcqs_marks ?? 0),
-          String(r.theory_marks ?? r.obtained_marks),
-          String(r.total_marks),
-          String(r.obtained_marks),
-        ]);
-      }
-
-      if (defaultSubjectForTemplate.trim()) {
-        const subjClean = defaultSubjectForTemplate.trim();
-        const matchedSched = suggestedScheduleItems.find(
-          (s) => s.subject_name.toLowerCase() === subjClean.toLowerCase()
-        );
-        const defaultTotal = matchedSched ? String(matchedSched.total_marks || 100) : "100";
-
-        for (const st of targetStudents) {
-          const alreadyListed = existingForScope.some(
+    if (targetStudents.length > 0) {
+      for (const st of targetStudents) {
+        for (const subjName of subjectsList) {
+          const existing = results.find(
             (r) =>
+              r.examination_id === selectedExam.id &&
               r.student_id === st.id &&
-              r.subject.trim().toLowerCase() === subjClean.toLowerCase()
+              r.subject.trim().toLowerCase() === subjName.toLowerCase()
           );
-          if (!alreadyListed) {
+
+          const sched = suggestedScheduleItems.find(
+            (s) => s.subject_name.trim().toLowerCase() === subjName.toLowerCase()
+          );
+          const defaultTot = sched ? String(sched.total_marks || 100) : "100";
+
+          if (existing) {
             rows.push([
               `"${(st.admission_no || "").replace(/"/g, '""')}"`,
               `"${(st.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
-              `"${subjClean.replace(/"/g, '""')}"`,
+              `"${subjName.replace(/"/g, '""')}"`,
+              String(existing.mcqs_marks ?? 0),
+              String(existing.theory_marks ?? existing.obtained_marks),
+              String(existing.total_marks),
+              String(existing.obtained_marks),
+            ]);
+          } else {
+            rows.push([
+              `"${(st.admission_no || "").replace(/"/g, '""')}"`,
+              `"${(st.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
+              `"${subjName.replace(/"/g, '""')}"`,
               "",
               "",
-              defaultTotal,
+              defaultTot,
               "",
             ]);
           }
         }
       }
-    } else if (targetStudents.length > 0) {
-      const subjTyped = defaultSubjectForTemplate.trim();
-      const subjectsToExport = subjTyped
-        ? [{ subject_name: subjTyped, total_marks: 100 }]
-        : suggestedScheduleItems.length > 0
-        ? suggestedScheduleItems
-        : [{ subject_name: "Mathematics", total_marks: 100 }];
-
-      for (const st of targetStudents) {
-        for (const item of subjectsToExport) {
-          rows.push([
-            `"${(st.admission_no || "").replace(/"/g, '""')}"`,
-            `"${(st.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
-            `"${item.subject_name.replace(/"/g, '""')}"`,
-            "",
-            "",
-            String(item.total_marks || 100),
-            "",
-          ]);
-        }
-      }
     } else {
-      rows.push(['"ADM-001"', '"Student Name"', '"Mathematics"', "20", "65", "100", "85"]);
+      for (const subjName of subjectsList) {
+        rows.push(['"ADM-001"', '"Student Name"', `"${subjName}"`, "20", "65", "100", "85"]);
+      }
     }
 
     const csvContent =
@@ -557,7 +789,7 @@ export default function ResultsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${selectedExam.name.replace(/\s+/g, "_")}_${classLabel}_Results.csv`;
+    link.download = `${selectedExam.name.replace(/\s+/g, "_")}_${classLabel}_${subjectsList.length}_Subjects_Results.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -565,7 +797,7 @@ export default function ResultsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel Result Sheet (${classLabel}) with MCQs, Theory, Total & Obtained columns. Fill offline on your laptop, save, and click "Choose File & Upload"!`,
+      text: `Downloaded Excel Result Sheet for ${subjectsList.length} subject(s) (${classLabel}). Fill marks offline on your laptop, save, and click "Choose File & Upload"!`,
     });
   }
 
@@ -765,7 +997,7 @@ export default function ResultsPage() {
 
       setNotice({
         type: "ok",
-        text: `Successfully uploaded & updated ${processedCount} student result(s) from "${file.name}"!${
+        text: `Successfully uploaded & updated ${processedCount} student result(s) across all subjects from "${file.name}"!${
           extraInfo ? ` (${extraInfo})` : ""
         }`,
       });
@@ -1066,26 +1298,6 @@ export default function ResultsPage() {
     return "F";
   }
 
-  const selectedExam = examinations.find((e) => e.id === selectedExamId) || null;
-  const selectedClassObj = classes.find((c) => c.id === selectedClassId) || null;
-
-  // Smart subject recommendations pulled from Date Sheet + recorded results + ALL standard subjects
-  const suggestedScheduleItems = schedules.filter((s) => {
-    if (selectedExamId && s.examination_id !== selectedExamId) return false;
-    if (selectedClassId && s.class_id && s.class_id !== selectedClassId) return false;
-    return true;
-  });
-
-  const recommendedSubjects = Array.from(
-    new Set([
-      ...suggestedScheduleItems.map((s) => s.subject_name.trim()),
-      ...results
-        .filter((r) => !selectedExamId || r.examination_id === selectedExamId)
-        .map((r) => r.subject.trim()),
-      ...ALL_STANDARD_SUBJECTS,
-    ])
-  ).filter(Boolean);
-
   const formAvailableStudents = selectedClassId
     ? students.filter((s) => s.class_id === selectedClassId)
     : students;
@@ -1155,27 +1367,38 @@ export default function ResultsPage() {
           border: 1px solid #eadec6;
           border-radius: 12px;
           padding: 14px;
-          margin-bottom: 12px;
+          margin-bottom: 14px;
         }
         @media (min-width: 768px) {
           .zres-filter-bar {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             padding: 16px;
           }
         }
-        .zres-manual-grid {
+        .zres-student-bar {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+          margin-bottom: 14px;
+        }
+        @media (min-width: 768px) {
+          .zres-student-bar {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        .zres-edit-grid {
           display: grid;
           grid-template-columns: minmax(0, 1fr);
           gap: 12px;
         }
         @media (min-width: 640px) {
-          .zres-manual-grid {
+          .zres-edit-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
         }
         @media (min-width: 1024px) {
-          .zres-manual-grid {
-            grid-template-columns: repeat(7, minmax(0, 1fr));
+          .zres-edit-grid {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
           }
         }
         .zres-btn-group {
@@ -1255,7 +1478,7 @@ export default function ResultsPage() {
               </div>
               <h1 style={titleStyle}>Student Examination Results</h1>
               <p style={subtitleStyle}>
-                Record MCQs, Theory, Obtained, and Total marks for any subject manually, or download class sheets to update offline on your laptop and upload via Choose File.
+                Select multiple subjects at once to build a complete all-subjects result sheet—enter MCQs, Theory, Obtained, and Total marks in one batch or sync via Excel.
               </p>
             </div>
             <div className="zres-btn-group">
@@ -1271,12 +1494,12 @@ export default function ResultsPage() {
           {/* KPI Strip */}
           <div className="zres-kpi-grid">
             <div style={kpiBox}>
-              <span style={kpiLabel}>Filtered Results</span>
-              <strong style={kpiValue}>{loading ? "—" : filteredResults.length}</strong>
+              <span style={kpiLabel}>Selected Subjects</span>
+              <strong style={kpiValue}>{selectedSubjects.length}</strong>
             </div>
             <div style={kpiBox}>
-              <span style={kpiLabel}>Total Recorded</span>
-              <strong style={kpiValue}>{loading ? "—" : results.length}</strong>
+              <span style={kpiLabel}>Filtered Results</span>
+              <strong style={kpiValue}>{loading ? "—" : filteredResults.length}</strong>
             </div>
             <div style={kpiBox}>
               <span style={kpiLabel}>Average Score</span>
@@ -1313,16 +1536,16 @@ export default function ResultsPage() {
           </div>
         )}
 
-        {/* SECTION 1: OFFLINE EXCEL SYNC & CLASS/EXAM FILTER */}
+        {/* SECTION 1: MULTI-SUBJECT SELECTOR & OFFLINE EXCEL SYNC */}
         <section style={cardStyle} className="no-print">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 16 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
               <h2 style={sectionHeading}>
-                <FileSpreadsheet size={20} color="#b68d40" style={{ flexShrink: 0 }} />
-                <span>Offline Excel Result Sync (Download & Choose File)</span>
+                <Layers size={20} color="#b68d40" style={{ flexShrink: 0 }} />
+                <span>Step 1: Multi-Subject Selector & Offline Excel Sync</span>
               </h2>
               <p style={mutedText}>
-                1) Select Exam & Class, 2) Click <strong>Download Excel</strong>, 3) Fill MCQs, Theory & Obtained marks offline on your laptop, 4) Click <strong>Choose File & Upload</strong>.
+                Click multiple subjects below (or add custom subjects). Both the <strong>Offline Excel Template</strong> and the <strong>All-Subjects Marks Sheet</strong> below will include all selected subjects at once!
               </p>
             </div>
 
@@ -1332,7 +1555,7 @@ export default function ResultsPage() {
                 onClick={handleDownloadExcelSheet}
                 style={excelBtn}
               >
-                <Download size={16} /> Download Excel
+                <Download size={16} /> Download Excel ({selectedSubjects.length} Subj)
               </button>
 
               <button
@@ -1356,7 +1579,7 @@ export default function ResultsPage() {
 
           <div className="zres-filter-bar">
             <label style={labelStyle}>
-              1. Active Examination
+              Active Examination
               <select
                 value={selectedExamId}
                 onChange={(e) => {
@@ -1375,7 +1598,7 @@ export default function ResultsPage() {
             </label>
 
             <label style={labelStyle}>
-              2. Filter by Class / Section
+              Filter by Class / Section
               <select
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(e.target.value)}
@@ -1389,177 +1612,297 @@ export default function ResultsPage() {
                 ))}
               </select>
             </label>
-
-            <label style={labelStyle}>
-              3. Subject for Excel Template (or leave blank for All Scheduled)
-              <input
-                list="zamora-all-subjects"
-                value={defaultSubjectForTemplate}
-                onChange={(e) => setDefaultSubjectForTemplate(e.target.value)}
-                placeholder="Type any subject or leave blank for all..."
-                style={inputStyle}
-              />
-            </label>
           </div>
 
-          {/* ALL SUBJECTS QUICK-SELECT BAR */}
-          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "#7a6850" }}>
-              All Subjects:
-            </span>
-            {recommendedSubjects.map((subjName) => {
-              const active =
-                subject.trim().toLowerCase() === subjName.toLowerCase() ||
-                defaultSubjectForTemplate.trim().toLowerCase() === subjName.toLowerCase();
-              return (
+          {/* MULTI-SUBJECT SELECTION BOX */}
+          <div style={multiSelectBox}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: "#2b2115" }}>
+                Select Multiple Subjects ({selectedSubjects.length} selected):
+              </span>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 <button
-                  key={subjName}
                   type="button"
-                  onClick={() => {
-                    setDefaultSubjectForTemplate(subjName);
-                    setSubject(subjName);
-                    const sched = suggestedScheduleItems.find(
-                      (s) => s.subject_name.toLowerCase() === subjName.toLowerCase()
-                    );
-                    if (sched) setTotalMarks(String(sched.total_marks || 100));
-                  }}
-                  style={active ? suggestionPillActive : suggestionPill}
+                  onClick={handleSelectAllScheduled}
+                  style={miniGoldBtn}
                 >
-                  {subjName}
+                  Select All Scheduled
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubjects(allAvailableSubjects)}
+                  style={miniOutlineBtn}
+                >
+                  Select All ({allAvailableSubjects.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubjects([])}
+                  style={miniOutlineBtn}
+                >
+                  Clear Selection
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+              {allAvailableSubjects.map((subjName) => {
+                const isSelected = selectedSubjects.some(
+                  (s) => s.toLowerCase() === subjName.toLowerCase()
+                );
+                return (
+                  <button
+                    key={subjName}
+                    type="button"
+                    onClick={() => toggleSubjectSelection(subjName)}
+                    style={isSelected ? suggestionPillActive : suggestionPill}
+                  >
+                    {isSelected && <Check size={12} style={{ marginRight: 4, verticalAlign: "-1px" }} />}
+                    {subjName}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* ADD CUSTOM SUBJECT MANUALLY */}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12, paddingTop: 10, borderTop: "1px dashed #e2cfa4" }}>
+              <input
+                type="text"
+                value={customSubjectInput}
+                onChange={(e) => setCustomSubjectInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddCustomSubject();
+                  }
+                }}
+                placeholder="Type any new/custom subject name to add..."
+                style={{ ...inputStyle, marginTop: 0, flex: "1 1 220px" }}
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomSubject}
+                style={goldOutlineBtn}
+              >
+                <Plus size={15} /> Add Subject to Selection
+              </button>
+            </div>
           </div>
-          <datalist id="zamora-all-subjects">
-            {recommendedSubjects.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
         </section>
 
-        {/* SECTION 2: DIRECT MANUAL RESULT ENTRY & EDITING (MCQs + THEORY + OBTAINED + TOTAL) */}
+        {/* SECTION 2: ALL-SUBJECTS MANUAL RESULT ENTRY (OR SINGLE-ROW EDIT) */}
         <section style={cardStyle} className="no-print">
           <div style={{ marginBottom: 14 }}>
             <h2 style={sectionHeading}>
-              {editingResultId ? "Edit Student Result" : "Add / Update Student Result Manually"}
+              {editingResultId
+                ? "Edit Single Subject Result"
+                : `Step 2: Enter Marks for All Selected Subjects (${selectedSubjects.length})`}
             </h2>
             <p style={mutedText}>
-              Type <strong>any subject manually</strong> (or pick from All Subjects above), then enter <strong>MCQs Marks</strong>, <strong>Theory Marks</strong>, <strong>Obtained Marks</strong>, and <strong>Total Marks</strong>.
+              {editingResultId
+                ? "Modify MCQs, Theory, Obtained, or Total marks for this record."
+                : "Select a Student and fill MCQs, Theory, Obtained, and Total marks across all selected subjects below, then save everything at once."}
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="zres-manual-grid">
-            <label style={labelStyle}>
-              Examination
-              <select
-                required
-                value={formExamId}
-                onChange={(e) => setFormExamId(e.target.value)}
-                style={inputStyle}
-              >
-                <option value="">Select Exam</option>
-                {examinations.map((exam) => (
-                  <option key={exam.id} value={exam.id}>
-                    {exam.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <form onSubmit={handleSaveAllSubjects}>
+            <div className="zres-student-bar">
+              <label style={labelStyle}>
+                Examination
+                <select
+                  required
+                  value={formExamId}
+                  onChange={(e) => setFormExamId(e.target.value)}
+                  style={inputStyle}
+                >
+                  <option value="">Select Exam</option>
+                  {examinations.map((exam) => (
+                    <option key={exam.id} value={exam.id}>
+                      {exam.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <label style={labelStyle}>
-              Student ({formAvailableStudents.length})
-              <select
-                required
-                value={formStudentId}
-                onChange={(e) => setFormStudentId(e.target.value)}
-                style={inputStyle}
-              >
-                <option value="">Select Student</option>
-                {formAvailableStudents.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.full_name || "Unnamed"} ({st.admission_no})
-                  </option>
-                ))}
-              </select>
-            </label>
+              <label style={labelStyle}>
+                Student ({formAvailableStudents.length})
+                <select
+                  required
+                  value={formStudentId}
+                  onChange={(e) => setFormStudentId(e.target.value)}
+                  style={inputStyle}
+                >
+                  <option value="">Select Student</option>
+                  {formAvailableStudents.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.full_name || "Unnamed"} ({st.admission_no})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
 
-            <label style={labelStyle}>
-              Subject (Manual Entry)
-              <input
-                required
-                list="zamora-all-subjects"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Type any subject..."
-                style={inputStyle}
-              />
-            </label>
+            {editingResultId ? (
+              <div className="zres-edit-grid">
+                <label style={labelStyle}>
+                  Subject
+                  <input
+                    required
+                    value={editSubject}
+                    onChange={(e) => setEditSubject(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+                <label style={labelStyle}>
+                  MCQs Marks
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editMcqs}
+                    onChange={(e) => handleEditMcqsChange(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+                <label style={labelStyle}>
+                  Theory Marks
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editTheory}
+                    onChange={(e) => handleEditTheoryChange(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+                <label style={labelStyle}>
+                  Obtained Marks
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editObtained}
+                    onChange={(e) => setEditObtained(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+                <label style={labelStyle}>
+                  Total Marks
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    step="any"
+                    value={editTotal}
+                    onChange={(e) => setEditTotal(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+              </div>
+            ) : selectedSubjects.length === 0 ? (
+              <div style={{ padding: "18px", background: "#faf6ed", borderRadius: 12, border: "1px dashed #dccfb8", color: "#6d5c46", fontSize: 13.5 }}>
+                Select one or more subjects in <strong>Step 1</strong> above to display their marks entry rows here.
+              </div>
+            ) : (
+              <div style={{ width: "100%", overflowX: "auto", border: "1px solid #eadec6", borderRadius: 12 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 640 }}>
+                  <thead>
+                    <tr style={{ background: "#f7f2e7" }}>
+                      <th style={thStyle}>Subject</th>
+                      <th style={thStyle}>MCQs Marks</th>
+                      <th style={thStyle}>Theory Marks</th>
+                      <th style={thStyle}>Obtained Marks</th>
+                      <th style={thStyle}>Total Marks</th>
+                      <th style={thStyle}>Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedSubjects.map((subj) => {
+                      const d = subjectDrafts[subj] || {
+                        mcqs: "",
+                        theory: "",
+                        obtained: "",
+                        total: "100",
+                      };
+                      return (
+                        <tr key={subj}>
+                          <td style={tdStyle}>
+                            <span style={subjectPill}>{subj}</span>
+                          </td>
+                          <td style={tdStyle}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={d.mcqs}
+                              onChange={(e) => updateDraftField(subj, "mcqs", e.target.value)}
+                              placeholder="MCQs"
+                              style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
+                            />
+                          </td>
+                          <td style={tdStyle}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={d.theory}
+                              onChange={(e) => updateDraftField(subj, "theory", e.target.value)}
+                              placeholder="Theory"
+                              style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
+                            />
+                          </td>
+                          <td style={tdStyle}>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={d.obtained}
+                              onChange={(e) => updateDraftField(subj, "obtained", e.target.value)}
+                              placeholder="Auto / Manual"
+                              style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px", fontWeight: 700 }}
+                            />
+                          </td>
+                          <td style={tdStyle}>
+                            <input
+                              type="number"
+                              min="1"
+                              step="any"
+                              value={d.total}
+                              onChange={(e) => updateDraftField(subj, "total", e.target.value)}
+                              placeholder="100"
+                              style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
+                            />
+                          </td>
+                          <td style={tdStyle}>
+                            <button
+                              type="button"
+                              onClick={() => toggleSubjectSelection(subj)}
+                              style={iconDeleteBtn}
+                              title={`Remove ${subj} from selection`}
+                            >
+                              <X size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-            <label style={labelStyle}>
-              MCQs Marks
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={mcqsMarks}
-                onChange={(e) => handleMcqsChange(e.target.value)}
-                placeholder="e.g. 20"
-                style={inputStyle}
-              />
-            </label>
-
-            <label style={labelStyle}>
-              Theory Marks
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={theoryMarks}
-                onChange={(e) => handleTheoryChange(e.target.value)}
-                placeholder="e.g. 68"
-                style={inputStyle}
-              />
-            </label>
-
-            <label style={labelStyle}>
-              Obtained Marks
-              <input
-                required
-                type="number"
-                min="0"
-                step="any"
-                value={obtainedMarks}
-                onChange={(e) => setObtainedMarks(e.target.value)}
-                placeholder="Auto or manual"
-                style={inputStyle}
-              />
-            </label>
-
-            <label style={labelStyle}>
-              Total Marks
-              <input
-                required
-                type="number"
-                min="1"
-                step="any"
-                value={totalMarks}
-                onChange={(e) => setTotalMarks(e.target.value)}
-                placeholder="e.g. 100"
-                style={inputStyle}
-              />
-            </label>
-
-            <div style={{ gridColumn: "1 / -1", display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
               <button type="submit" disabled={saving} style={goldPrimaryBtn}>
                 <Plus size={16} />
                 {saving
                   ? "Saving..."
                   : editingResultId
                   ? "Update Student Result"
-                  : "Save Student Result"}
+                  : `Save All ${selectedSubjects.length} Subject Results`}
               </button>
               {editingResultId && (
-                <button type="button" onClick={resetForm} style={backBtn}>
+                <button type="button" onClick={cancelSingleEdit} style={backBtn}>
                   Cancel Edit
                 </button>
               )}
@@ -1623,7 +1966,7 @@ export default function ResultsPage() {
               <FileSpreadsheet size={28} color="#b68d40" style={{ marginBottom: 8 }} />
               <p style={{ margin: 0, fontWeight: 600 }}>No results match the current filter.</p>
               <p style={{ margin: "4px 0 0", fontSize: 13 }}>
-                Add marks manually above or upload a completed Excel sheet via <strong>Choose File & Upload</strong>.
+                Enter marks across all selected subjects above or upload a completed Excel sheet via <strong>Choose File & Upload</strong>.
               </p>
             </div>
           ) : (
@@ -1691,7 +2034,7 @@ export default function ResultsPage() {
                             <div style={{ display: "flex", gap: 6 }}>
                               <button
                                 type="button"
-                                onClick={() => handleEditResult(row)}
+                                onClick={() => startSingleEdit(row)}
                                 style={iconActionBtn}
                                 title="Edit result"
                               >
@@ -1778,7 +2121,7 @@ export default function ResultsPage() {
                         <div style={{ display: "flex", gap: 6 }}>
                           <button
                             type="button"
-                            onClick={() => handleEditResult(row)}
+                            onClick={() => startSingleEdit(row)}
                             style={iconActionBtn}
                             title="Edit result"
                           >
@@ -1901,6 +2244,13 @@ const cardStyle: React.CSSProperties = {
   borderRadius: 18,
   padding: "20px 16px",
   boxShadow: "0 8px 24px rgba(84, 63, 30, 0.05)",
+};
+
+const multiSelectBox: React.CSSProperties = {
+  background: "#faf6ed",
+  border: "1px solid #eadec6",
+  borderRadius: 12,
+  padding: "14px",
 };
 
 const sectionHeading: React.CSSProperties = {
@@ -2027,24 +2377,46 @@ const backBtn: React.CSSProperties = {
   minHeight: 42,
 };
 
-const suggestionPill: React.CSSProperties = {
+const miniGoldBtn: React.CSSProperties = {
   padding: "4px 10px",
-  borderRadius: 999,
-  border: "1px solid #e2cfa4",
-  background: "#faf6ed",
-  color: "#6b4f26",
+  borderRadius: 8,
+  border: "1px solid #9f782d",
+  background: "#f7f0df",
+  color: "#7d5b1b",
+  fontSize: 11.5,
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
+const miniOutlineBtn: React.CSSProperties = {
+  padding: "4px 10px",
+  borderRadius: 8,
+  border: "1px solid #dccfb8",
+  background: "#ffffff",
+  color: "#5c4d3c",
   fontSize: 11.5,
   fontWeight: 600,
   cursor: "pointer",
 };
 
+const suggestionPill: React.CSSProperties = {
+  padding: "5px 11px",
+  borderRadius: 999,
+  border: "1px solid #e2cfa4",
+  background: "#ffffff",
+  color: "#6b4f26",
+  fontSize: 12,
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
 const suggestionPillActive: React.CSSProperties = {
-  padding: "4px 10px",
+  padding: "5px 11px",
   borderRadius: 999,
   border: "1px solid #9f782d",
-  background: "#c59b43",
+  background: "linear-gradient(135deg, #c59b43 0%, #9f782d 100%)",
   color: "#ffffff",
-  fontSize: 11.5,
+  fontSize: 12,
   fontWeight: 700,
   cursor: "pointer",
 };
