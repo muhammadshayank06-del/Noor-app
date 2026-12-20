@@ -24,6 +24,9 @@ type PersonRecord = {
   class_id?: string | null;
 };
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function authorize() {
   const serverSupabase = await createServerSupabase();
 
@@ -195,8 +198,16 @@ export async function POST(request: NextRequest) {
     recordId =
       typeof body.record_id === "string" ? body.record_id : "";
 
-    const institutionIdInput =
-      typeof body.institution_id === "string" ? body.institution_id : "";
+    const rawInstitutionRef =
+      typeof body.institution_id === "string" && body.institution_id.trim()
+        ? body.institution_id.trim()
+        : typeof body.institutionId === "string" && body.institutionId.trim()
+        ? body.institutionId.trim()
+        : typeof body.institution_code === "string" && body.institution_code.trim()
+        ? body.institution_code.trim()
+        : typeof body.code === "string" && body.code.trim()
+        ? body.code.trim()
+        : "";
 
     const fullNameInput =
       typeof body.full_name === "string" ? body.full_name.trim() : "";
@@ -251,22 +262,49 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      if (!institutionIdInput) {
+      if (!rawInstitutionRef) {
         return NextResponse.json(
-          { error: "Institution ID is required to create an Institution Admin." },
+          { error: "Institution ID or code is required to create an Institution Admin." },
           { status: 400 }
         );
       }
 
-      const { data: inst, error: instErr } = await adminClient
-        .from("institutions")
-        .select("id, name")
-        .eq("id", institutionIdInput)
-        .maybeSingle();
+      let inst: { id: string; name: string } | null = null;
+      let instErr: { message: string } | null = null;
 
-      if (instErr || !inst) {
+      if (UUID_REGEX.test(rawInstitutionRef)) {
+        const res = await adminClient
+          .from("institutions")
+          .select("id, name")
+          .eq("id", rawInstitutionRef)
+          .maybeSingle();
+        inst = res.data;
+        instErr = res.error;
+      } else {
+        const res = await adminClient
+          .from("institutions")
+          .select("id, name")
+          .or(
+            `code.ilike.${rawInstitutionRef},institution_code.ilike.${rawInstitutionRef}`
+          )
+          .limit(1)
+          .maybeSingle();
+        inst = res.data;
+        instErr = res.error;
+      }
+
+      if (instErr) {
         return NextResponse.json(
-          { error: "Target institution was not found." },
+          { error: `Institution lookup failed: ${instErr.message}` },
+          { status: 500 }
+        );
+      }
+
+      if (!inst) {
+        return NextResponse.json(
+          {
+            error: `Target institution (${rawInstitutionRef}) was not found in the database.`,
+          },
           { status: 404 }
         );
       }
@@ -359,6 +397,7 @@ export async function POST(request: NextRequest) {
         message: "Institution Admin account created successfully.",
         username,
         user_id: createdUserId,
+        institution_id: inst.id,
       });
     }
 
