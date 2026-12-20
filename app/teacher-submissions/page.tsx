@@ -1,9 +1,10 @@
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { supabase } from "../../lib/supabase";
 import {
+  ArrowLeft,
   ClipboardCheck,
   Loader2,
   Search,
@@ -13,8 +14,9 @@ import {
   MessageSquare,
   Users,
   CheckCircle2,
-  Clock,
   AlertCircle,
+  Sparkles,
+  Calendar,
 } from "lucide-react";
 
 type SchoolClass = {
@@ -71,13 +73,591 @@ const statusLabels: Record<SubmissionStatus, string> = {
   returned: "Returned",
 };
 
-const statusColors: Record<SubmissionStatus, string> = {
-  not_submitted: "bg-red-50 text-red-700",
-  submitted: "bg-blue-50 text-blue-700",
-  late: "bg-amber-50 text-amber-700",
-  reviewed: "bg-green-50 text-green-700",
-  returned: "bg-purple-50 text-purple-700",
+const getInitials = (name: string | null) => {
+  const clean = (name || "").trim();
+  if (!clean) return "S";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+  return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
 };
+
+const ZAMORA_TEACHER_SUBMISSIONS_CSS = `
+  .zts-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zts-shell *,
+  .zts-shell *::before,
+  .zts-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zts-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zts-container {
+    width: 100%;
+    max-width: 1150px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zts-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zts-nav-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .zts-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zts-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zts-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  /* HERO HEADER */
+  .zts-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zts-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 36px;
+    }
+  }
+
+  .zts-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zts-hero-title {
+    margin: 11px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 31px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zts-hero-subtitle {
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .zts-refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 0 18px;
+    border: 1px solid #dfd2b8;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #6c5127;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(105, 86, 48, 0.06);
+    transition: all 0.18s ease;
+    flex-shrink: 0;
+  }
+
+  .zts-refresh-btn:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  /* ALERTS */
+  .zts-alert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border-radius: 13px;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .zts-alert.error {
+    border: 1px solid #f4cfd6;
+    background: #fff2f4;
+    color: #a83850;
+  }
+
+  .zts-alert.success {
+    border: 1px solid #c5e6d5;
+    background: #eefaf4;
+    color: #236b4c;
+  }
+
+  /* SELECTOR CARD */
+  .zts-card {
+    padding: 20px 18px;
+    margin-bottom: 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zts-card {
+      padding: 24px;
+    }
+  }
+
+  .zts-label {
+    display: block;
+    margin-bottom: 7px;
+    color: #555266;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zts-input {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 14px;
+    border: 1px solid #e2d7c3;
+    border-radius: 12px;
+    background: #fffefb;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zts-input:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  .zts-textarea {
+    resize: vertical;
+    line-height: 1.6;
+  }
+
+  .zts-hw-summary {
+    margin-top: 14px;
+    padding: 15px 16px;
+    border: 1px solid #e6d7b8;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #fdf8ee, #f8efe0);
+  }
+
+  .zts-hw-summary-title {
+    margin: 0 0 5px;
+    color: #3a374c;
+    font-size: 15.5px;
+    font-weight: 800;
+  }
+
+  .zts-hw-summary-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    color: #8b672e;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .zts-hw-summary-desc {
+    margin: 10px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid #eadcc1;
+    color: #5c596d;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+  }
+
+  /* 4-CARD KPI STRIP */
+  .zts-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 680px) {
+    .zts-kpi-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+  }
+
+  .zts-kpi {
+    padding: 16px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: #ffffff;
+    box-shadow: 0 5px 16px rgba(96, 78, 44, 0.035);
+  }
+
+  .zts-kpi-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 10px;
+  }
+
+  .zts-kpi-val {
+    margin: 0;
+    color: #363447;
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  .zts-kpi-label {
+    margin: 4px 0 0;
+    color: #848799;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  /* FILTERS BAR */
+  .zts-filters {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 680px) {
+    .zts-filters {
+      grid-template-columns: 1fr 230px;
+    }
+  }
+
+  .zts-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border: 1px solid #e2d7c3;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #8f6d37;
+  }
+
+  .zts-search-wrap input {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 0;
+    border: 0;
+    background: transparent;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+  }
+
+  /* STUDENT SUBMISSION CARDS */
+  .zts-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+
+  .zts-sub-card {
+    overflow: hidden;
+    border: 1px solid #e7decb;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 20px rgba(96, 78, 44, 0.04);
+  }
+
+  .zts-sub-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 15px 18px;
+    border-bottom: 1px solid #efe7d6;
+    background: linear-gradient(145deg, #fdfbf6, #f8f1e4);
+  }
+
+  .zts-student-meta {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+
+  .zts-avatar {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #dfc693;
+    background: linear-gradient(145deg, #f8e9cb, #e6cc93);
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
+  }
+
+  .zts-student-name {
+    margin: 0;
+    color: #363447;
+    font-size: 15px;
+    font-weight: 800;
+  }
+
+  .zts-student-adm {
+    margin: 2px 0 0;
+    color: #848799;
+    font-size: 11.5px;
+  }
+
+  /* STATUS BADGES */
+  .zts-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+  }
+
+  .zts-badge.not_submitted {
+    background: #fff1f3;
+    border: 1px solid #f4cfd6;
+    color: #a83850;
+  }
+
+  .zts-badge.submitted {
+    background: #eef5fd;
+    border: 1px solid #cdddf5;
+    color: #275b9c;
+  }
+
+  .zts-badge.late {
+    background: #fdf6e6;
+    border: 1px solid #eedbb0;
+    color: #946822;
+  }
+
+  .zts-badge.reviewed {
+    background: #eefaf4;
+    border: 1px solid #c5e6d5;
+    color: #236b4c;
+  }
+
+  .zts-badge.returned {
+    background: #f5effb;
+    border: 1px solid #dfd0f2;
+    color: #6b3fa0;
+  }
+
+  .zts-sub-body {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    padding: 18px;
+  }
+
+  .zts-two-col {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  @media (min-width: 640px) {
+    .zts-two-col {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .zts-save-row {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 4px;
+  }
+
+  .zts-save-btn {
+    width: 100%;
+    min-height: 43px;
+    padding: 0 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(167, 134, 75, 0.24);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  @media (min-width: 640px) {
+    .zts-save-btn {
+      width: auto;
+    }
+  }
+
+  .zts-save-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(167, 134, 75, 0.34);
+  }
+
+  .zts-save-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  /* EMPTY & LOADING */
+  .zts-empty {
+    padding: 40px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 16px;
+    background: #fcfaf4;
+    text-align: center;
+    color: #9b7435;
+  }
+
+  .zts-empty h2 {
+    margin: 12px 0 6px;
+    color: #3a374c;
+    font-size: 17px;
+  }
+
+  .zts-empty p {
+    max-width: 440px;
+    margin: 0 auto;
+    color: #848799;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .zts-loading {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #faf8f3;
+    color: #4b485c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .zts-spin {
+    animation: ztsSpin 1s linear infinite;
+  }
+
+  @keyframes ztsSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .zts-footer {
+    margin-top: 34px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    color: #848799;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+`;
 
 export default function TeacherSubmissionsPage() {
   const [loading, setLoading] = useState(true);
@@ -499,331 +1079,394 @@ export default function TeacherSubmissionsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="animate-spin text-emerald-700" size={32} />
-      </div>
+      <main className="zts-loading">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_SUBMISSIONS_CSS }}
+        />
+        <Loader2 className="zts-spin" size={34} color="#b99250" />
+        <p style={{ fontSize: 14, fontWeight: 600 }}>
+          Loading student submissions...
+        </p>
+      </main>
     );
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-emerald-700">
-            <ClipboardCheck size={23} />
-            <span className="text-sm font-semibold">TEACHER SERVICES</span>
+    <main className="zts-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_SUBMISSIONS_CSS }}
+      />
+
+      <div className="zts-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zts-nav">
+          <div className="zts-nav-left">
+            <Link href="/teacher-dashboard" className="zts-back-link">
+              <ArrowLeft size={15} />
+              <span>Teacher Portal</span>
+            </Link>
+            <Link href="/teacher-homework" className="zts-back-link">
+              <BookOpen size={14} />
+              <span>Homework</span>
+            </Link>
           </div>
-          <h1 className="text-2xl font-bold text-slate-800 sm:text-3xl">
-            Student Submissions
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Review homework, check missing work, and provide feedback.
-          </p>
-        </div>
 
-        <button
-          onClick={() => window.location.reload()}
-          className="flex items-center justify-center gap-2 rounded-xl border border-emerald-100 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 shadow-sm hover:bg-emerald-50"
-        >
-          <RefreshCw size={16} />
-          Refresh
-        </button>
-      </div>
+          <div className="zts-nav-brand">
+            <ClipboardCheck size={17} />
+            <span>ZAMORA</span>
+          </div>
+        </nav>
 
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+        {/* HERO HEADER */}
+        <section className="zts-hero">
+          <div>
+            <span className="zts-pill">
+              <Sparkles size={12} />
+              TEACHER SERVICES
+            </span>
+            <h1 className="zts-hero-title">Student Submissions</h1>
+            <p className="zts-hero-subtitle">
+              Review submitted homework, check missing assignments, award marks,
+              and provide constructive feedback.
+            </p>
+          </div>
 
-      {message && (
-        <div className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-          {message}
-        </div>
-      )}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="zts-refresh-btn"
+          >
+            <RefreshCw size={15} />
+            <span>Refresh</span>
+          </button>
+        </section>
 
-      {homework.length === 0 ? (
-        <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center shadow-sm">
-          <BookOpen className="mx-auto mb-3 text-emerald-600" size={38} />
-          <h2 className="text-lg font-bold text-slate-800">
-            No Homework Available
-          </h2>
-          <p className="mt-2 text-sm text-slate-500">
-            Homework for your assigned classes will appear here.
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-            <label className="mb-2 block text-sm font-semibold text-slate-700">
-              Select Homework
-            </label>
-            <select
-              value={selectedHomeworkId}
-              onChange={(e) => setSelectedHomeworkId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-            >
-              {homework.map((item) => {
-                const classItem = classes.find(
-                  (c) => c.id === item.class_id
-                );
+        {/* ALERTS */}
+        {error && (
+          <div className="zts-alert error" role="alert">
+            <AlertCircle size={18} />
+            <span>{error}</span>
+          </div>
+        )}
 
-                return (
-                  <option key={item.id} value={item.id}>
-                    {item.title} — {classItem?.name || "Class"}
-                    {classItem?.section ? ` (${classItem.section})` : ""}
-                  </option>
-                );
-              })}
-            </select>
+        {message && (
+          <div className="zts-alert success" role="status">
+            <CheckCircle2 size={18} />
+            <span>{message}</span>
+          </div>
+        )}
 
-            {selectedHomework && (
-              <div className="mt-3 rounded-xl bg-emerald-50 p-3">
-                <p className="font-semibold text-emerald-900">
-                  {selectedHomework.title}
-                </p>
-                <p className="mt-1 text-xs text-emerald-800">
-                  {selectedHomework.subject || "No subject"}
-                  {" · "}
-                  {selectedClass?.name || "Class"}
-                  {selectedClass?.section
-                    ? ` (${selectedClass.section})`
-                    : ""}
-                </p>
-                {selectedHomework.due_date && (
-                  <p className="mt-1 text-xs text-emerald-700">
-                    Due date: {selectedHomework.due_date}
+        {homework.length === 0 ? (
+          <section className="zts-empty">
+            <BookOpen style={{ margin: "0 auto" }} size={38} />
+            <h2>No Homework Available</h2>
+            <p>
+              Homework assigned to your classes will appear here so you can
+              review student submissions.
+            </p>
+          </section>
+        ) : (
+          <>
+            {/* HOMEWORK SELECTOR CARD */}
+            <section className="zts-card">
+              <label className="zts-label">Select Homework Assignment</label>
+              <select
+                value={selectedHomeworkId}
+                onChange={(e) => setSelectedHomeworkId(e.target.value)}
+                className="zts-input"
+              >
+                {homework.map((item) => {
+                  const classItem = classes.find(
+                    (c) => c.id === item.class_id
+                  );
+
+                  return (
+                    <option key={item.id} value={item.id}>
+                      {item.title} — {classItem?.name || "Class"}
+                      {classItem?.section ? ` (${classItem.section})` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+
+              {selectedHomework && (
+                <div className="zts-hw-summary">
+                  <p className="zts-hw-summary-title">
+                    {selectedHomework.title}
                   </p>
-                )}
-                {selectedHomework.description && (
-                  <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">
-                    {selectedHomework.description}
-                  </p>
-                )}
+                  <div className="zts-hw-summary-meta">
+                    <span>{selectedHomework.subject || "No subject"}</span>
+                    <span>•</span>
+                    <span>
+                      {selectedClass?.name || "Class"}
+                      {selectedClass?.section
+                        ? ` (${selectedClass.section})`
+                        : ""}
+                    </span>
+                    {selectedHomework.due_date && (
+                      <>
+                        <span>•</span>
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                          }}
+                        >
+                          <Calendar size={13} />
+                          Due: {selectedHomework.due_date}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {selectedHomework.description && (
+                    <p className="zts-hw-summary-desc">
+                      {selectedHomework.description}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* 4-CARD SUMMARY STRIP */}
+            <section className="zts-kpi-grid">
+              <div className="zts-kpi">
+                <div
+                  className="zts-kpi-icon"
+                  style={{ background: "#fcf4e3", color: "#9b7435" }}
+                >
+                  <Users size={19} />
+                </div>
+                <p className="zts-kpi-val">{counts.total}</p>
+                <p className="zts-kpi-label">Total Students</p>
               </div>
-            )}
-          </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-              <Users className="mb-2 text-emerald-600" size={21} />
-              <p className="text-2xl font-bold text-slate-800">
-                {counts.total}
-              </p>
-              <p className="text-xs text-slate-500">Total Students</p>
-            </div>
+              <div className="zts-kpi">
+                <div
+                  className="zts-kpi-icon"
+                  style={{ background: "#eef5fd", color: "#275b9c" }}
+                >
+                  <CheckCircle2 size={19} />
+                </div>
+                <p className="zts-kpi-val">{counts.submitted}</p>
+                <p className="zts-kpi-label">Submitted</p>
+              </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-              <CheckCircle2 className="mb-2 text-blue-600" size={21} />
-              <p className="text-2xl font-bold text-slate-800">
-                {counts.submitted}
-              </p>
-              <p className="text-xs text-slate-500">Submitted</p>
-            </div>
+              <div className="zts-kpi">
+                <div
+                  className="zts-kpi-icon"
+                  style={{ background: "#fff1f3", color: "#a83850" }}
+                >
+                  <AlertCircle size={19} />
+                </div>
+                <p className="zts-kpi-val">{counts.missing}</p>
+                <p className="zts-kpi-label">Not Submitted</p>
+              </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-              <AlertCircle className="mb-2 text-red-600" size={21} />
-              <p className="text-2xl font-bold text-slate-800">
-                {counts.missing}
-              </p>
-              <p className="text-xs text-slate-500">Not Submitted</p>
-            </div>
+              <div className="zts-kpi">
+                <div
+                  className="zts-kpi-icon"
+                  style={{ background: "#f5effb", color: "#6b3fa0" }}
+                >
+                  <ClipboardCheck size={19} />
+                </div>
+                <p className="zts-kpi-val">{counts.reviewed}</p>
+                <p className="zts-kpi-label">Reviewed</p>
+              </div>
+            </section>
 
-            <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
-              <ClipboardCheck className="mb-2 text-purple-600" size={21} />
-              <p className="text-2xl font-bold text-slate-800">
-                {counts.reviewed}
-              </p>
-              <p className="text-xs text-slate-500">Reviewed</p>
-            </div>
-          </div>
+            {/* SEARCH & STATUS FILTER */}
+            <section className="zts-filters">
+              <div className="zts-search-wrap">
+                <Search size={17} />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search student name or admission number..."
+                />
+              </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <Search
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                size={18}
-              />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search student name or admission number..."
-                className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-4 text-sm outline-none focus:border-emerald-500"
-              />
-            </div>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="zts-input"
+              >
+                <option value="all">All Statuses</option>
+                <option value="not_submitted">Not Submitted</option>
+                <option value="submitted">Submitted</option>
+                <option value="late">Late</option>
+                <option value="reviewed">Reviewed</option>
+                <option value="returned">Returned</option>
+              </select>
+            </section>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-emerald-500"
-            >
-              <option value="all">All Statuses</option>
-              <option value="not_submitted">Not Submitted</option>
-              <option value="submitted">Submitted</option>
-              <option value="late">Late</option>
-              <option value="reviewed">Reviewed</option>
-              <option value="returned">Returned</option>
-            </select>
-          </div>
+            {/* STUDENT SUBMISSIONS LIST */}
+            {students.length === 0 ? (
+              <div className="zts-empty">
+                <p>No students are assigned to this homework class.</p>
+              </div>
+            ) : filteredStudents.length === 0 ? (
+              <div className="zts-empty">
+                <p>No students match your search or status filter.</p>
+              </div>
+            ) : (
+              <section className="zts-list">
+                {filteredStudents.map((student) => {
+                  const draft = drafts[student.id] || {
+                    status: "not_submitted" as SubmissionStatus,
+                    submission_text: "",
+                    feedback: "",
+                    marks: "",
+                  };
 
-          {students.length === 0 ? (
-            <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">
-              No students are assigned to this homework class.
-            </div>
-          ) : filteredStudents.length === 0 ? (
-            <div className="rounded-2xl border border-slate-100 bg-white p-8 text-center text-sm text-slate-500">
-              No students match your search or status filter.
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {filteredStudents.map((student) => {
-                const draft = drafts[student.id] || {
-                  status: "not_submitted" as SubmissionStatus,
-                  submission_text: "",
-                  feedback: "",
-                  marks: "",
-                };
-
-                return (
-                  <div
-                    key={student.id}
-                    className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm"
-                  >
-                    <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <h3 className="font-bold text-slate-800">
-                          {student.full_name || "Unnamed Student"}
-                        </h3>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Admission No: {student.admission_no}
-                        </p>
-                      </div>
-
-                      <span
-                        className={`w-fit rounded-full px-3 py-1.5 text-xs font-semibold ${
-                          statusColors[draft.status]
-                        }`}
-                      >
-                        {statusLabels[draft.status]}
-                      </span>
-                    </div>
-
-                    <div className="space-y-4 p-4">
-                      <div>
-                        <label className="mb-2 block text-xs font-semibold text-slate-600">
-                          Student Submission
-                        </label>
-                        <textarea
-                          value={draft.submission_text}
-                          onChange={(e) =>
-                            updateDraft(
-                              student.id,
-                              "submission_text",
-                              e.target.value
-                            )
-                          }
-                          rows={3}
-                          placeholder="Read or enter the student's submitted work..."
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:border-emerald-500"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-2 block text-xs font-semibold text-slate-600">
-                            Submission Status
-                          </label>
-                          <select
-                            value={draft.status}
-                            onChange={(e) =>
-                              updateDraft(
-                                student.id,
-                                "status",
-                                e.target.value
-                              )
-                            }
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-500"
-                          >
-                            {Object.entries(statusLabels).map(
-                              ([value, label]) => (
-                                <option key={value} value={value}>
-                                  {label}
-                                </option>
-                              )
-                            )}
-                          </select>
+                  return (
+                    <article key={student.id} className="zts-sub-card">
+                      <div className="zts-sub-head">
+                        <div className="zts-student-meta">
+                          <div className="zts-avatar">
+                            {getInitials(student.full_name)}
+                          </div>
+                          <div>
+                            <h3 className="zts-student-name">
+                              {student.full_name || "Unnamed Student"}
+                            </h3>
+                            <p className="zts-student-adm">
+                              Admission No: {student.admission_no}
+                            </p>
+                          </div>
                         </div>
 
+                        <span className={`zts-badge ${draft.status}`}>
+                          {statusLabels[draft.status]}
+                        </span>
+                      </div>
+
+                      <div className="zts-sub-body">
                         <div>
-                          <label className="mb-2 block text-xs font-semibold text-slate-600">
-                            Marks
+                          <label className="zts-label">
+                            Student Submission
                           </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            value={draft.marks}
+                          <textarea
+                            value={draft.submission_text}
                             onChange={(e) =>
                               updateDraft(
                                 student.id,
-                                "marks",
+                                "submission_text",
                                 e.target.value
                               )
                             }
-                            placeholder="Enter marks"
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-500"
+                            rows={3}
+                            placeholder="Read or enter the student's submitted work..."
+                            className="zts-input zts-textarea"
                           />
                         </div>
-                      </div>
 
-                      <div>
-                        <label className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-600">
-                          <MessageSquare size={15} />
-                          Teacher Feedback
-                        </label>
-                        <textarea
-                          value={draft.feedback}
-                          onChange={(e) =>
-                            updateDraft(
-                              student.id,
-                              "feedback",
-                              e.target.value
-                            )
-                          }
-                          rows={2}
-                          placeholder="Write feedback for this student..."
-                          className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:border-emerald-500"
-                        />
-                      </div>
+                        <div className="zts-two-col">
+                          <div>
+                            <label className="zts-label">
+                              Submission Status
+                            </label>
+                            <select
+                              value={draft.status}
+                              onChange={(e) =>
+                                updateDraft(
+                                  student.id,
+                                  "status",
+                                  e.target.value
+                                )
+                              }
+                              className="zts-input"
+                            >
+                              {Object.entries(statusLabels).map(
+                                ([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                )
+                              )}
+                            </select>
+                          </div>
 
-                      <div className="flex justify-end">
-                        <button
-                          onClick={() => saveSubmission(student)}
-                          disabled={savingId === student.id}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-                        >
-                          {savingId === student.id ? (
-                            <Loader2 className="animate-spin" size={17} />
-                          ) : (
-                            <Save size={17} />
-                          )}
-                          {savingId === student.id
-                            ? "Saving..."
-                            : "Save Submission"}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
+                          <div>
+                            <label className="zts-label">Marks</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={draft.marks}
+                              onChange={(e) =>
+                                updateDraft(
+                                  student.id,
+                                  "marks",
+                                  e.target.value
+                                )
+                              }
+                              placeholder="Enter marks"
+                              className="zts-input"
+                            />
+                          </div>
+                        </div>
 
-      <div className="pb-4 text-center text-xs text-slate-400">
-        ZAMORA · Teacher Services
+                        <div>
+                          <label
+                            className="zts-label"
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                            }}
+                          >
+                            <MessageSquare size={14} />
+                            <span>Teacher Feedback</span>
+                          </label>
+                          <textarea
+                            value={draft.feedback}
+                            onChange={(e) =>
+                              updateDraft(
+                                student.id,
+                                "feedback",
+                                e.target.value
+                              )
+                            }
+                            rows={2}
+                            placeholder="Write feedback for this student..."
+                            className="zts-input zts-textarea"
+                          />
+                        </div>
+
+                        <div className="zts-save-row">
+                          <button
+                            type="button"
+                            onClick={() => saveSubmission(student)}
+                            disabled={savingId === student.id}
+                            className="zts-save-btn"
+                          >
+                            {savingId === student.id ? (
+                              <>
+                                <Loader2 className="zts-spin" size={16} />
+                                <span>Saving...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Save size={16} />
+                                <span>Save Submission</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </section>
+            )}
+          </>
+        )}
+
+        <footer className="zts-footer">
+          © 2026 ZAMORA · Teacher Services
+        </footer>
       </div>
-    </div>
+    </main>
   );
 }
