@@ -576,6 +576,8 @@ export default function TeacherAttendancePage() {
   const router = useRouter();
 
   const [authorized, setAuthorized] = useState(false);
+  const [institutionId, setInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [teacherId, setTeacherId] = useState("");
   const [teacherName, setTeacherName] = useState("");
 
@@ -593,7 +595,7 @@ export default function TeacherAttendancePage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
 
-  // Verify teacher and load assigned classes.
+  // Verify teacher and load assigned classes scoped to their institution.
   useEffect(() => {
     let active = true;
 
@@ -618,7 +620,7 @@ export default function TeacherAttendancePage() {
 
       const { data: profile, error: profileError } = await client
         .from("profiles")
-        .select("role")
+        .select("role, institution_id")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -627,16 +629,34 @@ export default function TeacherAttendancePage() {
         return;
       }
 
-      const { data: teacher, error: teacherError } = await client
+      let teacherQuery = client
         .from("teachers")
-        .select("id, full_name")
-        .eq("profile_id", user.id)
-        .maybeSingle();
+        .select("id, full_name, institution_id")
+        .eq("profile_id", user.id);
+
+      if (profile.institution_id) {
+        teacherQuery = teacherQuery.eq("institution_id", profile.institution_id);
+      }
+
+      const { data: teacher, error: teacherError } =
+        await teacherQuery.maybeSingle();
 
       if (teacherError || !teacher) {
         if (active) {
           setNotice(
-            "Your teacher profile could not be found. Please contact your ZAMORA administrator."
+            "Your teacher profile could not be found. Please contact your administrator."
+          );
+        }
+        return;
+      }
+
+      const activeInstitutionId =
+        teacher.institution_id || profile.institution_id || "";
+
+      if (!activeInstitutionId) {
+        if (active) {
+          setNotice(
+            "Your teacher profile is not linked to an institution. Please contact your administrator."
           );
         }
         return;
@@ -644,12 +664,24 @@ export default function TeacherAttendancePage() {
 
       if (!active) return;
 
+      setInstitutionId(activeInstitutionId);
       setTeacherId(teacher.id);
       setTeacherName(teacher.full_name || "Teacher");
+
+      const { data: inst } = await client
+        .from("institutions")
+        .select("name")
+        .eq("id", activeInstitutionId)
+        .maybeSingle();
+
+      if (inst?.name && active) {
+        setInstitutionName(inst.name);
+      }
 
       const { data: timetable, error: timetableError } = await client
         .from("timetable")
         .select("class_id")
+        .eq("institution_id", activeInstitutionId)
         .eq("teacher_id", teacher.id);
 
       if (!active) return;
@@ -675,6 +707,7 @@ export default function TeacherAttendancePage() {
       const { data: classData, error: classError } = await client
         .from("classes")
         .select("id, name, section")
+        .eq("institution_id", activeInstitutionId)
         .in("id", classIds)
         .order("name");
 
@@ -697,14 +730,14 @@ export default function TeacherAttendancePage() {
     };
   }, [router]);
 
-  // Load students and existing attendance.
+  // Load students and existing attendance scoped to institutionId.
   useEffect(() => {
     let active = true;
 
     async function loadAttendance() {
       const client = supabase;
 
-      if (!client || !authorized || !classId || !date) {
+      if (!client || !authorized || !institutionId || !classId || !date) {
         setStudents([]);
         setStatuses({});
         setRecords({});
@@ -717,6 +750,7 @@ export default function TeacherAttendancePage() {
       const { data: studentData, error: studentError } = await client
         .from("students")
         .select("id, full_name, admission_no")
+        .eq("institution_id", institutionId)
         .eq("class_id", classId)
         .order("full_name");
 
@@ -743,6 +777,7 @@ export default function TeacherAttendancePage() {
           await client
             .from("attendance")
             .select("id, student_id, status")
+            .eq("institution_id", institutionId)
             .eq("attendance_date", date)
             .in(
               "student_id",
@@ -776,7 +811,7 @@ export default function TeacherAttendancePage() {
     return () => {
       active = false;
     };
-  }, [authorized, classId, date]);
+  }, [authorized, institutionId, classId, date]);
 
   function changeStatus(studentId: string, status: AttendanceStatus) {
     setStatuses((previous) => ({
@@ -793,11 +828,11 @@ export default function TeacherAttendancePage() {
     setStatuses(next);
   }
 
-  // Save attendance with a fresh teacher authorization check.
+  // Save attendance with a fresh teacher & institution authorization check.
   async function saveAttendance() {
     const client = supabase;
 
-    if (!client || !teacherId || !classId) {
+    if (!client || !institutionId || !teacherId || !classId) {
       setNotice("Please select a class first.");
       return;
     }
@@ -824,7 +859,7 @@ export default function TeacherAttendancePage() {
 
       const { data: profile, error: profileError } = await client
         .from("profiles")
-        .select("role")
+        .select("role, institution_id")
         .eq("id", user.id)
         .maybeSingle();
 
@@ -837,8 +872,9 @@ export default function TeacherAttendancePage() {
       const { data: currentTeacher, error: currentTeacherError } =
         await client
           .from("teachers")
-          .select("id")
+          .select("id, institution_id")
           .eq("profile_id", user.id)
+          .eq("institution_id", institutionId)
           .maybeSingle();
 
       if (
@@ -854,6 +890,7 @@ export default function TeacherAttendancePage() {
       const { data: assignment, error: assignmentError } = await client
         .from("timetable")
         .select("id")
+        .eq("institution_id", institutionId)
         .eq("teacher_id", currentTeacher.id)
         .eq("class_id", classId)
         .limit(1);
@@ -867,6 +904,7 @@ export default function TeacherAttendancePage() {
       const results = await Promise.all(
         students.map((student) => {
           const attendanceData = {
+            institution_id: institutionId,
             student_id: student.id,
             attendance_date: date,
             status: statuses[student.id] || "present",
@@ -879,6 +917,7 @@ export default function TeacherAttendancePage() {
                 .from("attendance")
                 .update(attendanceData)
                 .eq("id", recordId)
+                .eq("institution_id", institutionId)
             : client.from("attendance").insert(attendanceData);
         })
       );
@@ -894,6 +933,7 @@ export default function TeacherAttendancePage() {
       const { data, error } = await client
         .from("attendance")
         .select("id, student_id")
+        .eq("institution_id", institutionId)
         .eq("attendance_date", date)
         .in(
           "student_id",
@@ -975,7 +1015,7 @@ export default function TeacherAttendancePage() {
             <ArrowLeft size={15} />
             <span>Back to Teacher Portal</span>
           </Link>
-          <span className="zta-nav-brand">ZAMORA</span>
+          <span className="zta-nav-brand">{institutionName}</span>
         </nav>
 
         {/* HERO HEADER */}
@@ -983,7 +1023,7 @@ export default function TeacherAttendancePage() {
           <div>
             <span className="zta-pill">
               <Sparkles size={12} />
-              ZAMORA TEACHER PORTAL
+              {institutionName} TEACHER PORTAL
             </span>
             <h1 className="zta-title">Student Attendance</h1>
             <p className="zta-subtitle">
