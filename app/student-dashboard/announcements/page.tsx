@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   GraduationCap,
   Bell,
@@ -13,6 +14,8 @@ import {
   X,
   BookOpen,
   AlertCircle,
+  Sparkles,
+  RefreshCw,
 } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
 
@@ -25,6 +28,618 @@ type Announcement = {
   created_at: string;
 };
 
+const ZAMORA_STUDENT_ANNOUNCEMENTS_CSS = `
+  /* Suppress any global admin sidebar or "Back to Sidebar" bar on Student Portal */
+  body:has(.zsa-shell) aside,
+  body:has(.zsa-shell) [data-sidebar],
+  body:has(.zsa-shell) .sidebar-back-bar,
+  body:has(.zsa-shell) [aria-label*="sidebar" i],
+  body:has(.zsa-shell) [aria-label*="Back to Sidebar" i] {
+    display: none !important;
+  }
+
+  .zsa-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zsa-shell *,
+  .zsa-shell *::before,
+  .zsa-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zsa-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zsa-container {
+    width: 100%;
+    max-width: 1150px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zsa-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zsa-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zsa-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zsa-nav-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .zsa-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  .zsa-logout-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 13px;
+    border: 1px solid #e8dfd0;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #6b687c;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+
+  .zsa-logout-btn:hover:not(:disabled) {
+    border-color: #e6bfc7;
+    background: #fff5f7;
+    color: #a83850;
+  }
+
+  .zsa-logout-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+  }
+
+  @media (max-width: 520px) {
+    .zsa-logout-btn span {
+      display: none;
+    }
+  }
+
+  /* HERO HEADER */
+  .zsa-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 24px 20px;
+    margin-bottom: 22px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zsa-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 36px;
+    }
+  }
+
+  .zsa-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zsa-hero-title {
+    margin: 11px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 31px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zsa-hero-subtitle {
+    max-width: 560px;
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .zsa-hero-crest {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .zsa-hero-crest {
+      width: 68px;
+      height: 68px;
+      flex-shrink: 0;
+      border-radius: 18px;
+      border: 1px solid #dec99d;
+      background: rgba(255, 255, 255, 0.85);
+      color: #9b7435;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 20px rgba(132, 108, 63, 0.08);
+    }
+  }
+
+  /* CONTENT PANEL */
+  .zsa-section {
+    padding: 20px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zsa-section {
+      padding: 26px;
+    }
+  }
+
+  .zsa-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  .zsa-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .zsa-badge-icon {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zsa-section-head h2 {
+    margin: 0;
+    color: #3a374c;
+    font-size: 18.5px;
+    font-weight: 800;
+  }
+
+  .zsa-section-head p {
+    margin: 3px 0 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  .zsa-count-chip {
+    padding: 6px 12px;
+    border: 1px solid #e4cfa3;
+    border-radius: 999px;
+    background: #f8edd5;
+    color: #8b672e;
+    font-size: 11.5px;
+    font-weight: 800;
+  }
+
+  /* ANNOUNCEMENT LIST & CARDS */
+  .zsa-list {
+    display: grid;
+    gap: 14px;
+  }
+
+  .zsa-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 15px;
+    padding: 19px 18px;
+    border: 1px solid #ebe2d0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefb, #faf6ed);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zsa-card:hover {
+    border-color: #d7be8f;
+    box-shadow: 0 8px 22px rgba(132, 108, 63, 0.06);
+  }
+
+  @media (min-width: 640px) {
+    .zsa-card {
+      padding: 21px;
+      gap: 17px;
+    }
+  }
+
+  .zsa-card-icon {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 13px;
+    border: 1px solid #f2d5dc;
+    background: #fff2f5;
+    color: #b44b66;
+    display: grid;
+    place-items: center;
+  }
+
+  @media (max-width: 520px) {
+    .zsa-card-icon {
+      width: 38px;
+      height: 38px;
+    }
+  }
+
+  .zsa-card-body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zsa-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .zsa-pub-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 11px;
+    border: 1px solid #c5e6d5;
+    border-radius: 999px;
+    background: #eefaf4;
+    color: #236b4c;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+  }
+
+  .zsa-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #848799;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zsa-card-title {
+    margin: 12px 0 8px;
+    color: #363447;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .zsa-preview {
+    margin: 0;
+    color: #6b687c;
+    font-size: 13.5px;
+    line-height: 1.68;
+    overflow-wrap: anywhere;
+  }
+
+  .zsa-read-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 15px;
+    padding: 9px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 10px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+
+  .zsa-read-btn:hover {
+    border-color: #c5a05d;
+    background: #fff8e8;
+  }
+
+  /* MODAL */
+  .zsa-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    background: rgba(38, 34, 48, 0.48);
+    backdrop-filter: blur(4px);
+  }
+
+  .zsa-modal {
+    width: 100%;
+    max-width: 600px;
+    max-height: 85vh;
+    overflow-y: auto;
+    padding: 24px 22px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background: #fffefb;
+    box-shadow: 0 24px 60px rgba(48, 42, 30, 0.22);
+  }
+
+  @media (min-width: 640px) {
+    .zsa-modal {
+      padding: 28px;
+    }
+  }
+
+  .zsa-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+
+  .zsa-modal-close-icon {
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e8dfd0;
+    border-radius: 10px;
+    background: #faf6ed;
+    color: #525064;
+    cursor: pointer;
+  }
+
+  .zsa-modal-close-icon:hover {
+    border-color: #c5a05d;
+    color: #363447;
+  }
+
+  .zsa-modal h2 {
+    margin: 14px 0 9px;
+    color: #363447;
+    font-size: clamp(20px, 3.5vw, 24px);
+    font-weight: 800;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .zsa-modal-date {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 18px;
+    color: #848799;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .zsa-modal-body {
+    padding: 18px;
+    border: 1px solid #ebe2d0;
+    border-radius: 14px;
+    background: #faf7f0;
+    color: #464357;
+    font-size: 14px;
+    line-height: 1.85;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* EMPTY & ERROR STATES */
+  .zsa-empty {
+    padding: 46px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 15px;
+    background: #fcfaf4;
+    text-align: center;
+  }
+
+  .zsa-empty-icon {
+    width: 60px;
+    height: 60px;
+    margin: 0 auto 14px;
+    border-radius: 16px;
+    border: 1px solid #f2d5dc;
+    background: #fff2f5;
+    color: #b44b66;
+    display: grid;
+    place-items: center;
+  }
+
+  .zsa-empty h3 {
+    margin: 0 0 6px;
+    color: #3a374c;
+    font-size: 16.5px;
+  }
+
+  .zsa-empty p {
+    max-width: 410px;
+    margin: 0 auto;
+    color: #848799;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .zsa-state-screen {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 20px;
+    background: #faf8f3;
+    color: #4b485c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .zsa-error-card {
+    width: 100%;
+    max-width: 420px;
+    padding: 30px 24px;
+    border: 1px solid #e8dfd0;
+    border-radius: 20px;
+    background: #ffffff;
+    text-align: center;
+    box-shadow: 0 10px 28px rgba(96, 78, 44, 0.06);
+  }
+
+  .zsa-error-card h2 {
+    margin: 12px 0 6px;
+    color: #3a374c;
+    font-size: 19px;
+  }
+
+  .zsa-error-card p {
+    margin: 0 0 16px;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .zsa-btn-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 18px;
+    padding: 0 16px;
+    border: 1px solid #b9985d;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .zsa-btn-pearl {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    padding: 0 16px;
+    border: 1px solid #dfd2b8;
+    border-radius: 11px;
+    background: #faf6ed;
+    color: #6c5127;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zsa-footer {
+    margin-top: 32px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    text-align: center;
+  }
+
+  .zsa-footer p {
+    margin: 0 0 5px;
+    color: #6b687c;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .zsa-footer span {
+    color: #848799;
+    font-size: 11px;
+  }
+
+  .zsa-spin {
+    animation: zsaSpin 1s linear infinite;
+  }
+
+  @keyframes zsaSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+`;
+
 export default function StudentAnnouncementsPage() {
   const router = useRouter();
 
@@ -33,6 +648,32 @@ export default function StudentAnnouncementsPage() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Announcement | null>(null);
+
+  useEffect(() => {
+    const removeBackToSidebar = () => {
+      document.querySelectorAll("a, button, div").forEach((el) => {
+        const text = (el.textContent || "").trim().toLowerCase();
+        if (text === "back to sidebar" || text === "← back to sidebar") {
+          const bar = el.closest("header, nav, div");
+          if (
+            bar &&
+            !bar.closest(".zsa-shell") &&
+            (bar.textContent?.trim().length ?? 0) < 60
+          ) {
+            (bar as HTMLElement).style.display = "none";
+          } else {
+            (el as HTMLElement).style.display = "none";
+          }
+        }
+      });
+    };
+
+    removeBackToSidebar();
+    const observer = new MutationObserver(removeBackToSidebar);
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -131,778 +772,233 @@ export default function StudentAnnouncementsPage() {
 
   if (loading) {
     return (
-      <main className="loading-screen">
-        <Loader2 size={38} className="spinner" />
-        <p>Loading announcements...</p>
-
-        <style jsx>{`
-          .loading-screen {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            gap: 14px;
-            background: #f4f8f6;
-            color: #31574c;
-            font-family: Arial, sans-serif;
-          }
-
-          .spinner {
-            animation: spin 1s linear infinite;
-          }
-
-          @keyframes spin {
-            to {
-              transform: rotate(360deg);
-            }
-          }
-        `}</style>
+      <main className="zsa-state-screen">
+        <style
+          dangerouslySetInnerHTML={{
+            __html: ZAMORA_STUDENT_ANNOUNCEMENTS_CSS,
+          }}
+        />
+        <Loader2 size={34} color="#b99250" className="zsa-spin" />
+        <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
+          Loading announcements...
+        </p>
       </main>
     );
   }
 
   if (error) {
     return (
-      <main className="error-screen">
-        <div className="error-card">
-          <AlertCircle size={42} color="#bd5570" />
+      <main className="zsa-state-screen">
+        <style
+          dangerouslySetInnerHTML={{
+            __html: ZAMORA_STUDENT_ANNOUNCEMENTS_CSS,
+          }}
+        />
+        <div className="zsa-error-card">
+          <AlertCircle
+            size={38}
+            color="#a83850"
+            style={{ margin: "0 auto" }}
+          />
           <h2>Unable to load announcements</h2>
           <p>{error}</p>
-          <button onClick={() => window.location.reload()}>
-            Try Again
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="zsa-btn-gold"
+            style={{ marginTop: 0 }}
+          >
+            <RefreshCw size={15} />
+            <span>Try Again</span>
           </button>
-          <button className="back-button" onClick={() => router.push("/student-dashboard")}>
-            Back to Dashboard
+          <button
+            type="button"
+            className="zsa-btn-pearl"
+            onClick={() => router.push("/student-dashboard")}
+          >
+            <ArrowLeft size={15} />
+            <span>Back to Student Portal</span>
           </button>
         </div>
-
-        <style jsx>{`
-          .error-screen {
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            background: #f4f8f6;
-            font-family: Arial, sans-serif;
-          }
-
-          .error-card {
-            width: 100%;
-            max-width: 420px;
-            padding: 35px 25px;
-            border-radius: 20px;
-            background: white;
-            text-align: center;
-            box-shadow: 0 10px 35px rgba(20, 60, 45, 0.08);
-          }
-
-          h2 {
-            color: #173f33;
-            margin: 18px 0 10px;
-          }
-
-          p {
-            color: #718078;
-            font-size: 14px;
-            line-height: 1.6;
-          }
-
-          button {
-            width: 100%;
-            padding: 13px;
-            margin-top: 12px;
-            border: 0;
-            border-radius: 10px;
-            background: #174c3d;
-            color: white;
-            font-weight: 700;
-            cursor: pointer;
-          }
-
-          .back-button {
-            background: #eaf0ed;
-            color: #31574c;
-          }
-        `}</style>
       </main>
     );
   }
 
   return (
-    <main className="page">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-icon">
-            <GraduationCap size={26} />
-          </div>
-          <div>
-            <h1>ZAMORA</h1>
-            <span>LEARN • GROW • SUCCEED</span>
-          </div>
-        </div>
+    <main className="zsa-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_ANNOUNCEMENTS_CSS }}
+      />
 
-        <button
-          className="logout"
-          onClick={handleLogout}
-          disabled={loggingOut}
-        >
-          {loggingOut ? (
-            <Loader2 size={17} className="spinner" />
-          ) : (
-            <LogOut size={17} />
-          )}
-          <span>{loggingOut ? "Signing out..." : "Logout"}</span>
-        </button>
-      </header>
+      <div className="zsa-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zsa-nav">
+          <Link href="/student-dashboard" className="zsa-back-link">
+            <ArrowLeft size={15} />
+            <span>Back to Student Portal</span>
+          </Link>
 
-      <section className="hero">
-        <div>
-          <span className="hero-label">STUDENT PORTAL</span>
-          <h2>Announcements</h2>
-          <p>
-            Stay informed about important news, updates and notices from
-            your school.
-          </p>
-        </div>
-
-        <div className="hero-icon">
-          <Megaphone size={65} strokeWidth={1.4} />
-        </div>
-      </section>
-
-      <div className="back-row">
-        <button onClick={() => router.push("/student-dashboard")}>
-          <ArrowLeft size={17} />
-          Back to Dashboard
-        </button>
-      </div>
-
-      <section className="content">
-        <div className="section-heading">
-          <div className="heading-icon">
-            <Bell size={21} />
-          </div>
-          <div>
-            <h3>School Updates</h3>
-            <p>
-              {announcements.length} published{" "}
-              {announcements.length === 1 ? "announcement" : "announcements"}
-            </p>
-          </div>
-        </div>
-
-        {announcements.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-icon">
-              <BookOpen size={34} />
+          <div className="zsa-nav-right">
+            <div className="zsa-nav-brand">
+              <GraduationCap size={17} />
+              <span>ZAMORA</span>
             </div>
-            <h3>No announcements yet</h3>
-            <p>
-              There are currently no published announcements for students.
-              Please check again later.
-            </p>
-          </div>
-        ) : (
-          <div className="announcement-list">
-            {announcements.map((item) => (
-              <article className="announcement-card" key={item.id}>
-                <div className="announcement-icon">
-                  <Megaphone size={23} />
-                </div>
-
-                <div className="announcement-content">
-                  <div className="announcement-top">
-                    <span className="published-badge">Published</span>
-                    <span className="date">
-                      <CalendarDays size={14} />
-                      {formatDate(item.created_at)}
-                    </span>
-                  </div>
-
-                  <h3>{item.title}</h3>
-
-                  <p className="preview">
-                    {item.body.length > 180
-                      ? `${item.body.slice(0, 180)}...`
-                      : item.body}
-                  </p>
-
-                  <button
-                    className="read-button"
-                    onClick={() => setSelected(item)}
-                  >
-                    Read Announcement
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {selected && (
-        <div
-          className="modal-overlay"
-          onClick={() => setSelected(null)}
-        >
-          <div
-            className="modal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <div className="modal-heading-icon">
-                <Megaphone size={22} />
-              </div>
-              <button
-                className="close-button"
-                onClick={() => setSelected(null)}
-                aria-label="Close announcement"
-              >
-                <X size={21} />
-              </button>
-            </div>
-
-            <span className="published-badge">Published Announcement</span>
-
-            <h2>{selected.title}</h2>
-
-            <div className="modal-date">
-              <CalendarDays size={15} />
-              {formatDate(selected.created_at)}
-            </div>
-
-            <div className="announcement-body">{selected.body}</div>
 
             <button
-              className="modal-close"
-              onClick={() => setSelected(null)}
+              type="button"
+              className="zsa-logout-btn"
+              onClick={handleLogout}
+              disabled={loggingOut}
             >
-              Close
+              {loggingOut ? (
+                <Loader2 size={14} className="zsa-spin" />
+              ) : (
+                <LogOut size={14} />
+              )}
+              <span>{loggingOut ? "Signing out..." : "Logout"}</span>
             </button>
           </div>
-        </div>
-      )}
-
-      <footer>
-        <p>© 2026 ZAMORA · School & College Management</p>
-        <span>Contact your ZAMORA administrator for assistance.</span>
-      </footer>
-
-      <style jsx>{`
-        * {
-          box-sizing: border-box;
-        }
-
-        .page {
-          min-height: 100vh;
-          padding: 24px;
-          background: #f4f8f6;
-          color: #193d32;
-          font-family: Arial, Helvetica, sans-serif;
-        }
-
-        .topbar {
-          max-width: 1200px;
-          margin: 0 auto 28px;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          gap: 15px;
-        }
-
-        .brand {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-
-        .brand-icon {
-          width: 48px;
-          height: 48px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 14px;
-          background: #174c3d;
-          color: white;
-        }
-
-        .brand h1 {
-          margin: 0;
-          font-size: 22px;
-          font-weight: 800;
-          letter-spacing: 2px;
-          color: #174c3d;
-        }
-
-        .brand span {
-          display: block;
-          margin-top: 4px;
-          color: #9a8250;
-          font-size: 9px;
-          font-weight: 700;
-          letter-spacing: 1.5px;
-        }
-
-        .logout {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 11px 16px;
-          border: 1px solid #dce7e1;
-          border-radius: 10px;
-          background: white;
-          color: #31574c;
-          font-weight: 700;
-          cursor: pointer;
-        }
-
-        .logout:disabled {
-          opacity: 0.7;
-          cursor: wait;
-        }
-
-        .hero {
-          max-width: 1200px;
-          min-height: 190px;
-          margin: 0 auto 22px;
-          padding: 32px 38px;
-          border-radius: 22px;
-          background: linear-gradient(115deg, #174c3d, #28765d);
-          color: white;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 20px;
-        }
-
-        .hero-label {
-          display: inline-block;
-          padding: 7px 12px;
-          border-radius: 20px;
-          background: rgba(255, 255, 255, 0.14);
-          font-size: 10px;
-          font-weight: 800;
-          letter-spacing: 1.5px;
-        }
-
-        .hero h2 {
-          margin: 17px 0 9px;
-          font-size: clamp(26px, 4vw, 34px);
-        }
-
-        .hero p {
-          max-width: 550px;
-          margin: 0;
-          color: #e0eee8;
-          font-size: 14px;
-          line-height: 1.7;
-        }
-
-        .hero-icon {
-          width: 110px;
-          height: 110px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 50%;
-          background: rgba(255, 255, 255, 0.1);
-          color: rgba(255, 255, 255, 0.9);
-        }
-
-        .back-row,
-        .content {
-          max-width: 1200px;
-          margin-right: auto;
-          margin-left: auto;
-        }
-
-        .back-row {
-          margin-bottom: 20px;
-        }
-
-        .back-row button {
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          padding: 10px 14px;
-          border: 1px solid #dce7e1;
-          border-radius: 10px;
-          background: white;
-          color: #31574c;
-          font-size: 13px;
-          font-weight: 700;
-          cursor: pointer;
-        }
-
-        .content {
-          padding: 25px;
-          border: 1px solid #e6eee9;
-          border-radius: 18px;
-          background: white;
-          box-shadow: 0 5px 20px rgba(24, 65, 48, 0.035);
-        }
-
-        .section-heading {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          margin-bottom: 23px;
-        }
-
-        .heading-icon {
-          width: 43px;
-          height: 43px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 12px;
-          background: #fff0f3;
-          color: #bd5570;
-        }
-
-        .section-heading h3 {
-          margin: 0;
-          font-size: 17px;
-        }
-
-        .section-heading p {
-          margin: 5px 0 0;
-          color: #87958e;
-          font-size: 12px;
-        }
-
-        .announcement-list {
-          display: grid;
-          gap: 15px;
-        }
-
-        .announcement-card {
-          display: flex;
-          align-items: flex-start;
-          gap: 17px;
-          padding: 20px;
-          border: 1px solid #e8eee9;
-          border-radius: 15px;
-          background: #fcfdfc;
-        }
-
-        .announcement-icon {
-          width: 45px;
-          height: 45px;
-          flex-shrink: 0;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 13px;
-          background: #fff0f3;
-          color: #bd5570;
-        }
-
-        .announcement-content {
-          flex: 1;
-          min-width: 0;
-        }
-
-        .announcement-top {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          flex-wrap: wrap;
-          gap: 10px;
-        }
-
-        .published-badge {
-          display: inline-block;
-          padding: 6px 10px;
-          border-radius: 20px;
-          background: #e9f8ef;
-          color: #16794b;
-          font-size: 10px;
-          font-weight: 800;
-        }
-
-        .date {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          color: #89958e;
-          font-size: 11px;
-        }
-
-        .announcement-content h3 {
-          margin: 13px 0 8px;
-          color: #244c3e;
-          font-size: 17px;
-          overflow-wrap: anywhere;
-        }
-
-        .preview {
-          margin: 0;
-          color: #718078;
-          font-size: 13px;
-          line-height: 1.7;
-          overflow-wrap: anywhere;
-        }
-
-        .read-button {
-          margin-top: 15px;
-          padding: 9px 13px;
-          border: 0;
-          border-radius: 9px;
-          background: #eaf5ef;
-          color: #28765d;
-          font-size: 11px;
-          font-weight: 800;
-          cursor: pointer;
-        }
-
-        .empty-state {
-          padding: 55px 20px;
-          text-align: center;
-          border-radius: 15px;
-          background: #f8faf9;
-        }
-
-        .empty-icon {
-          width: 65px;
-          height: 65px;
-          margin: 0 auto 16px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 20px;
-          background: #fff0f3;
-          color: #bd5570;
-        }
-
-        .empty-state h3 {
-          margin: 0 0 9px;
-          color: #244c3e;
-        }
-
-        .empty-state p {
-          max-width: 400px;
-          margin: 0 auto;
-          color: #87958e;
-          font-size: 13px;
-          line-height: 1.7;
-        }
-
-        .modal-overlay {
-          position: fixed;
-          inset: 0;
-          z-index: 1000;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 20px;
-          background: rgba(14, 35, 27, 0.58);
-        }
-
-        .modal {
-          width: 100%;
-          max-width: 600px;
-          max-height: 85vh;
-          overflow-y: auto;
-          padding: 27px;
-          border-radius: 20px;
-          background: white;
-          box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
-        }
-
-        .modal-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-bottom: 18px;
-        }
-
-        .modal-heading-icon {
-          width: 45px;
-          height: 45px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: 13px;
-          background: #fff0f3;
-          color: #bd5570;
-        }
-
-        .close-button {
-          width: 36px;
-          height: 36px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border: 0;
-          border-radius: 10px;
-          background: #f1f5f2;
-          color: #31574c;
-          cursor: pointer;
-        }
-
-        .modal h2 {
-          margin: 16px 0 10px;
-          color: #193d32;
-          font-size: 24px;
-          overflow-wrap: anywhere;
-        }
-
-        .modal-date {
-          display: flex;
-          align-items: center;
-          gap: 7px;
-          margin-bottom: 22px;
-          color: #89958e;
-          font-size: 12px;
-        }
-
-        .announcement-body {
-          padding: 18px;
-          border-radius: 12px;
-          background: #f7faf8;
-          color: #52685e;
-          font-size: 14px;
-          line-height: 1.9;
-          white-space: pre-wrap;
-          overflow-wrap: anywhere;
-        }
-
-        .modal-close {
-          width: 100%;
-          margin-top: 20px;
-          padding: 13px;
-          border: 0;
-          border-radius: 10px;
-          background: #174c3d;
-          color: white;
-          font-weight: 700;
-          cursor: pointer;
-        }
-
-        footer {
-          max-width: 1200px;
-          margin: 35px auto 0;
-          padding: 20px 0 5px;
-          border-top: 1px solid #e2ebe5;
-          text-align: center;
-        }
-
-        footer p {
-          margin: 0 0 7px;
-          color: #547267;
-          font-size: 12px;
-          font-weight: 700;
-        }
-
-        footer span {
-          color: #99a49e;
-          font-size: 11px;
-        }
-
-        .spinner {
-          animation: spin 1s linear infinite;
-        }
-
-        @keyframes spin {
-          to {
-            transform: rotate(360deg);
-          }
-        }
-
-        @media (max-width: 600px) {
-          .page {
-            padding: 15px;
-          }
-
-          .topbar {
-            margin-bottom: 20px;
-          }
-
-          .brand-icon {
-            width: 42px;
-            height: 42px;
-          }
-
-          .brand h1 {
-            font-size: 19px;
-          }
-
-          .brand span {
-            font-size: 8px;
-          }
-
-          .logout {
-            padding: 10px;
-          }
-
-          .logout span {
-            display: none;
-          }
-
-          .hero {
-            min-height: 165px;
-            padding: 24px 20px;
-            border-radius: 17px;
-          }
-
-          .hero h2 {
-            font-size: 25px;
-          }
-
-          .hero p {
-            font-size: 12px;
-          }
-
-          .hero-icon {
-            width: 62px;
-            height: 62px;
-          }
-
-          .hero-icon :global(svg) {
-            width: 38px;
-            height: 38px;
-          }
-
-          .content {
-            padding: 17px;
-          }
-
-          .announcement-card {
-            padding: 15px;
-            gap: 12px;
-          }
-
-          .announcement-icon {
-            width: 38px;
-            height: 38px;
-          }
-
-          .announcement-content h3 {
-            font-size: 15px;
-          }
-
-          .preview {
-            font-size: 12px;
-          }
-
-          .date {
-            font-size: 10px;
-          }
-
-          .modal {
-            padding: 20px;
-          }
-
-          .modal h2 {
-            font-size: 21px;
-          }
-        }
-      `}</style>
+        </nav>
+
+        {/* HERO HEADER */}
+        <section className="zsa-hero">
+          <div>
+            <span className="zsa-pill">
+              <Sparkles size={12} />
+              STUDENT PORTAL
+            </span>
+            <h1 className="zsa-hero-title">Announcements</h1>
+            <p className="zsa-hero-subtitle">
+              Stay informed about important news, circulars, and academic
+              notices from your institution.
+            </p>
+          </div>
+
+          <div className="zsa-hero-crest">
+            <Megaphone size={32} />
+          </div>
+        </section>
+
+        {/* ANNOUNCEMENTS SECTION */}
+        <section className="zsa-section">
+          <div className="zsa-section-head">
+            <div className="zsa-title-group">
+              <div className="zsa-badge-icon">
+                <Bell size={20} />
+              </div>
+              <div>
+                <h2>School Updates</h2>
+                <p>Official notices published for students</p>
+              </div>
+            </div>
+
+            <span className="zsa-count-chip">
+              {announcements.length}{" "}
+              {announcements.length === 1 ? "Notice" : "Notices"}
+            </span>
+          </div>
+
+          {announcements.length === 0 ? (
+            <div className="zsa-empty">
+              <div className="zsa-empty-icon">
+                <BookOpen size={28} />
+              </div>
+              <h3>No announcements yet</h3>
+              <p>
+                There are currently no published announcements for students.
+                Please check again later.
+              </p>
+            </div>
+          ) : (
+            <div className="zsa-list">
+              {announcements.map((item) => (
+                <article className="zsa-card" key={item.id}>
+                  <div className="zsa-card-icon">
+                    <Megaphone size={21} />
+                  </div>
+
+                  <div className="zsa-card-body">
+                    <div className="zsa-card-top">
+                      <span className="zsa-pub-badge">Published</span>
+                      <span className="zsa-date">
+                        <CalendarDays size={13} />
+                        <span>{formatDate(item.created_at)}</span>
+                      </span>
+                    </div>
+
+                    <h3 className="zsa-card-title">{item.title}</h3>
+
+                    <p className="zsa-preview">
+                      {item.body.length > 180
+                        ? `${item.body.slice(0, 180)}...`
+                        : item.body}
+                    </p>
+
+                    <button
+                      type="button"
+                      className="zsa-read-btn"
+                      onClick={() => setSelected(item)}
+                    >
+                      Read Full Announcement
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* FULL ANNOUNCEMENT MODAL */}
+        {selected && (
+          <div
+            className="zsa-modal-overlay"
+            onClick={() => setSelected(null)}
+          >
+            <div
+              className="zsa-modal"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="zsa-modal-head">
+                <div className="zsa-card-icon">
+                  <Megaphone size={21} />
+                </div>
+                <button
+                  type="button"
+                  className="zsa-modal-close-icon"
+                  onClick={() => setSelected(null)}
+                  aria-label="Close announcement"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <span className="zsa-pub-badge">Published Announcement</span>
+
+              <h2>{selected.title}</h2>
+
+              <div className="zsa-modal-date">
+                <CalendarDays size={14} />
+                <span>{formatDate(selected.created_at)}</span>
+              </div>
+
+              <div className="zsa-modal-body">{selected.body}</div>
+
+              <button
+                type="button"
+                className="zsa-btn-gold"
+                onClick={() => setSelected(null)}
+              >
+                Close Notice
+              </button>
+            </div>
+          </div>
+        )}
+
+        <footer className="zsa-footer">
+          <p>© 2026 ZAMORA · School &amp; College Management</p>
+          <span>Contact your ZAMORA administrator for assistance.</span>
+        </footer>
+      </div>
     </main>
   );
 }
