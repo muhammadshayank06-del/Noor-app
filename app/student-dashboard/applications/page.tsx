@@ -1,36 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { supabase } from "../../../lib/supabase";
 import {
   ArrowLeft,
-  GraduationCap,
-  FileText,
+  FileCheck2,
   Send,
-  Loader2,
-  Sparkles,
-  CheckCircle2,
   Clock,
+  CheckCircle2,
   XCircle,
-  CalendarDays,
-  AlertCircle,
-  RefreshCw,
-  MessageSquare,
+  GraduationCap,
+  Sparkles,
+  MessageSquareQuote,
 } from "lucide-react";
-import { supabase } from "../../../lib/supabase";
 
-type StudentProfile = {
+type ApplicationRecord = {
   id: string;
-  full_name: string;
-  class_id: string | null;
-};
-
-type StudentApplication = {
-  id: string;
-  student_id: string;
-  student_name: string;
-  class_name: string | null;
   application_type: string;
   subject: string;
   message: string;
@@ -39,1035 +25,558 @@ type StudentApplication = {
   created_at: string;
 };
 
-const APPLICATION_TYPES = [
-  "Leave Application",
-  "Fee Concession / Installment",
-  "Bonafide / Character Certificate",
-  "Subject or Section Change",
-  "Transfer / Leaving Certificate",
-  "Other Request to Admin",
-];
+type StudentProfile = {
+  id: string;
+  full_name: string;
+  class_name: string | null;
+  roll_number: string | null;
+};
 
-const ZAMORA_STUDENT_APPLICATIONS_CSS = `
-  /* Suppress any global admin sidebar or "Back to Sidebar" bar on Student Portal */
-  body:has(.zsap-shell) aside,
-  body:has(.zsap-shell) [data-sidebar],
-  body:has(.zsap-shell) .sidebar-back-bar,
-  body:has(.zsap-shell) [aria-label*="sidebar" i],
-  body:has(.zsap-shell) [aria-label*="Back to Sidebar" i] {
-    display: none !important;
-  }
-
-  .zsap-shell {
+const ZAMORA_STUDENT_APPS_CSS = `
+  .zamora-apps-page {
     min-height: 100vh;
     width: 100%;
-    overflow-x: hidden;
-    background:
-      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
-      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
-      #faf8f3;
+    background: #f8f5ee;
     color: #30344b;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    padding: 16px 14px 56px;
+    padding: 20px 16px 48px;
   }
 
-  .zsap-shell *,
-  .zsap-shell *::before,
-  .zsap-shell *::after {
+  .zamora-apps-page *,
+  .zamora-apps-page *::before,
+  .zamora-apps-page *::after {
     box-sizing: border-box;
   }
 
-  @media (min-width: 640px) {
-    .zsap-shell {
-      padding: 26px 24px 64px;
-    }
-  }
-
-  .zsap-container {
-    width: 100%;
-    max-width: 1150px;
+  .zamora-apps-container {
+    max-width: 1120px;
     margin: 0 auto;
   }
 
-  /* TOP NAV BAR */
-  .zsap-nav {
+  .zamora-topbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 11px 16px;
-    margin-bottom: 18px;
-    border: 1px solid #e7decb;
-    border-radius: 15px;
-    background: rgba(255, 254, 250, 0.92);
-    backdrop-filter: blur(8px);
-    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+    margin-bottom: 20px;
   }
 
-  .zsap-back-link {
+  .zamora-back-btn {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 14px;
-    border: 1px solid #dfd2b8;
-    border-radius: 999px;
-    background: linear-gradient(145deg, #fffdf8, #f7efe0);
-    color: #6c5127;
-    font-size: 12.5px;
+    padding: 9px 15px;
+    border: 1px solid #dfc99f;
+    border-radius: 12px;
+    background: #fffdf8;
+    color: #454258;
+    font-size: 13px;
     font-weight: 700;
-    text-decoration: none !important;
-    transition: all 0.18s ease;
-  }
-
-  .zsap-back-link:hover {
-    border-color: #c5a05d;
-    background: #fff9ec;
-  }
-
-  .zsap-nav-right {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .zsap-refresh-btn {
-    width: 36px;
-    height: 36px;
-    display: grid;
-    place-items: center;
-    border: 1px solid #dfd2b8;
-    border-radius: 10px;
-    background: #ffffff;
-    color: #6c5127;
     cursor: pointer;
     transition: all 0.16s ease;
   }
 
-  .zsap-refresh-btn:hover:not(:disabled) {
+  .zamora-back-btn:hover {
+    background: #faf3e4;
     border-color: #c5a05d;
-    background: #fff9ec;
   }
 
-  .zsap-refresh-btn:disabled {
-    opacity: 0.6;
-    cursor: wait;
-  }
-
-  .zsap-nav-brand {
+  .zamora-student-pill {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    color: #8f6d37;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 1.8px;
-    text-transform: uppercase;
+    gap: 8px;
+    padding: 7px 14px;
+    border: 1px solid #e6dccb;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #5c576b;
+    font-size: 12.5px;
+    font-weight: 700;
   }
 
-  /* HERO HEADER */
-  .zsap-hero {
+  .zamora-hero {
     position: relative;
     overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 24px 20px;
-    margin-bottom: 20px;
-    border: 1px solid #e2cfa9;
+    padding: 26px 24px;
+    margin-bottom: 22px;
+    border: 1px solid #dfc99f;
     border-radius: 20px;
     background:
-      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
-      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
-      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
-    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+      radial-gradient(ellipse at 92% 15%, #f0deb8 0%, transparent 48%),
+      radial-gradient(ellipse at 10% 95%, #ebe8f4 0%, transparent 48%),
+      linear-gradient(125deg, #fffdf8 0%, #f6efe1 60%, #f4ede8 100%);
+    box-shadow: 0 10px 28px rgba(128, 107, 66, 0.08), inset 0 1px 0 #ffffff;
   }
 
-  @media (min-width: 768px) {
-    .zsap-hero {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      padding: 30px 36px;
+  @media (min-width: 640px) {
+    .zamora-hero {
+      padding: 30px 34px;
     }
   }
 
-  .zsap-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 11px;
-    border: 1px solid #dec99d;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.9);
-    color: #8f6d37;
-    font-size: 10px;
+  .zamora-eyebrow {
+    margin: 0 0 6px;
+    color: #92713f;
+    font-size: 10.5px;
     font-weight: 800;
     letter-spacing: 1.5px;
     text-transform: uppercase;
   }
 
-  .zsap-hero-title {
-    margin: 11px 0 6px;
-    color: #3a374c;
-    font-size: clamp(23px, 4vw, 31px);
+  .zamora-hero h1 {
+    margin: 0 0 6px;
+    color: #3d3a4f;
+    font-size: 24px;
     font-weight: 800;
     letter-spacing: -0.4px;
   }
 
-  .zsap-hero-subtitle {
-    max-width: 560px;
+  @media (min-width: 640px) {
+    .zamora-hero h1 {
+      font-size: 28px;
+    }
+  }
+
+  .zamora-hero p {
     margin: 0;
-    color: #757285;
+    color: #7d798a;
     font-size: 13.5px;
-    line-height: 1.6;
+    max-width: 620px;
   }
 
-  .zsap-hero-crest {
-    display: none;
-  }
-
-  @media (min-width: 768px) {
-    .zsap-hero-crest {
-      width: 68px;
-      height: 68px;
-      flex-shrink: 0;
-      border-radius: 18px;
-      border: 1px solid #dec99d;
-      background: rgba(255, 255, 255, 0.85);
-      color: #9b7435;
-      display: grid;
-      place-items: center;
-      box-shadow: 0 8px 20px rgba(132, 108, 63, 0.08);
-    }
-  }
-
-  /* 3-CARD KPI SUMMARY */
-  .zsap-stats-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 22px;
-  }
-
-  @media (min-width: 640px) {
-    .zsap-stats-grid {
-      gap: 15px;
-    }
-  }
-
-  .zsap-stat-card {
-    position: relative;
-    overflow: hidden;
-    padding: 15px 14px;
-    border: 1px solid #e8dfd0;
-    border-radius: 16px;
-    background: linear-gradient(145deg, #ffffff, #fcf9f2);
-    box-shadow: 0 6px 18px rgba(96, 78, 44, 0.04);
-  }
-
-  @media (min-width: 640px) {
-    .zsap-stat-card {
-      padding: 18px 20px;
-    }
-  }
-
-  .zsap-stat-card::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 14px;
-    right: 14px;
-    height: 3px;
-    border-radius: 0 0 4px 4px;
-  }
-
-  .zsap-stat-card.gold::before {
-    background: linear-gradient(90deg, #ebd094, #c2954b);
-  }
-
-  .zsap-stat-card.amber::before {
-    background: linear-gradient(90deg, #f0c987, #c9862c);
-  }
-
-  .zsap-stat-card.sage::before {
-    background: linear-gradient(90deg, #7ec2a5, #3b8d6e);
-  }
-
-  .zsap-stat-label {
-    display: block;
-    color: #848799;
-    font-size: 11px;
-    font-weight: 700;
-  }
-
-  .zsap-stat-val {
-    display: block;
-    margin-top: 5px;
-    color: #363447;
-    font-size: clamp(20px, 3vw, 25px);
-    font-weight: 800;
-  }
-
-  /* MAIN 2-COLUMN WORKSPACE */
-  .zsap-workspace {
+  .zamora-grid {
     display: grid;
     grid-template-columns: 1fr;
     gap: 20px;
   }
 
-  @media (min-width: 920px) {
-    .zsap-workspace {
-      grid-template-columns: 420px minmax(0, 1fr);
+  @media (min-width: 960px) {
+    .zamora-grid {
+      grid-template-columns: 1.05fr 1.25fr;
       align-items: start;
-      gap: 22px;
     }
   }
 
-  .zsap-panel {
-    padding: 20px 18px;
+  .zamora-panel {
+    padding: 22px;
     border: 1px solid #e8dfd0;
     border-radius: 18px;
-    background: #ffffff;
-    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 8px 24px rgba(89, 72, 39, 0.06);
   }
 
-  @media (min-width: 640px) {
-    .zsap-panel {
-      padding: 24px;
-    }
-  }
-
-  .zsap-panel-head {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+  .zamora-panel-head {
     margin-bottom: 18px;
   }
 
-  .zsap-badge-icon {
-    width: 42px;
-    height: 42px;
-    flex-shrink: 0;
-    border-radius: 12px;
-    border: 1px solid #e6d7b8;
-    background: #fcf6e8;
-    color: #9b7435;
-    display: grid;
-    place-items: center;
-  }
-
-  .zsap-panel-head h2 {
+  .zamora-panel-head h2 {
     margin: 0;
-    color: #3a374c;
+    color: #454258;
     font-size: 18px;
     font-weight: 800;
   }
 
-  .zsap-panel-head p {
-    margin: 3px 0 0;
-    color: #848799;
+  .zamora-panel-head p {
+    margin: 4px 0 0;
+    color: #85899b;
     font-size: 12.5px;
   }
 
-  /* FORM */
-  .zsap-form {
-    display: grid;
-    gap: 14px;
+  .zamora-field {
+    margin-bottom: 15px;
   }
 
-  .zsap-field label {
+  .zamora-field label {
     display: block;
     margin-bottom: 6px;
-    color: #525064;
-    font-size: 12px;
+    color: #454258;
+    font-size: 12.5px;
     font-weight: 700;
   }
 
-  .zsap-select,
-  .zsap-input,
-  .zsap-textarea {
+  .zamora-select,
+  .zamora-input,
+  .zamora-textarea {
     width: 100%;
     padding: 11px 13px;
-    border: 1px solid #dfd2b8;
-    border-radius: 11px;
-    background: #fffdf9;
-    color: #363447;
-    font-family: inherit;
+    border: 1px solid #dfd3be;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #30344b;
     font-size: 13.5px;
+    font-family: inherit;
     outline: none;
     transition: border-color 0.16s ease, box-shadow 0.16s ease;
   }
 
-  .zsap-textarea {
-    min-height: 135px;
+  .zamora-select:focus,
+  .zamora-input:focus,
+  .zamora-textarea:focus {
+    border-color: #b99250;
+    box-shadow: 0 0 0 3px rgba(185, 146, 80, 0.14);
+  }
+
+  .zamora-textarea {
+    min-height: 120px;
     resize: vertical;
-    line-height: 1.65;
   }
 
-  .zsap-select:focus,
-  .zsap-input:focus,
-  .zsap-textarea:focus {
-    border-color: #c5a05d;
-    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.15);
-  }
-
-  .zsap-applicant-chip {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px 13px;
-    border: 1px solid #ebe2d0;
-    border-radius: 11px;
-    background: #faf6ed;
-    font-size: 12px;
-    color: #6b687c;
-  }
-
-  .zsap-applicant-chip strong {
-    color: #363447;
-  }
-
-  .zsap-banner-success {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 12px 14px;
-    border: 1px solid #bfe3d1;
-    border-radius: 12px;
-    background: #eefaf4;
-    color: #216648;
-    font-size: 12.5px;
-    font-weight: 700;
-  }
-
-  .zsap-banner-error {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 12px 14px;
-    border: 1px solid #f0c2cc;
-    border-radius: 12px;
-    background: #fff3f5;
-    color: #a83850;
-    font-size: 12.5px;
-    font-weight: 700;
-  }
-
-  .zsap-btn-gold {
+  .zamora-submit-btn {
+    width: 100%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    width: 100%;
-    min-height: 45px;
+    min-height: 44px;
     padding: 0 18px;
     border: 1px solid #b9985d;
-    border-radius: 11px;
+    border-radius: 12px;
     background: linear-gradient(135deg, #d9bd83, #b99250);
     color: #fffdf7;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 800;
     cursor: pointer;
-    box-shadow: 0 6px 16px rgba(185, 146, 80, 0.22);
+    box-shadow: 0 5px 14px rgba(167, 134, 75, 0.24);
     transition: transform 0.16s ease, box-shadow 0.16s ease;
   }
 
-  .zsap-btn-gold:hover:not(:disabled) {
+  .zamora-submit-btn:hover:not(:disabled) {
     transform: translateY(-1px);
-    box-shadow: 0 9px 20px rgba(185, 146, 80, 0.28);
+    box-shadow: 0 7px 18px rgba(167, 134, 75, 0.34);
   }
 
-  .zsap-btn-gold:disabled {
+  .zamora-submit-btn:disabled {
     opacity: 0.65;
-    cursor: wait;
+    cursor: not-allowed;
   }
 
-  .zsap-btn-pearl {
+  .zamora-alert {
+    padding: 11px 14px;
+    margin-bottom: 15px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .zamora-alert.success {
+    border: 1px solid #b7decb;
+    background: #eaf7f0;
+    color: #256b52;
+  }
+
+  .zamora-alert.error {
+    border: 1px solid #ecc2ce;
+    background: #fdf0f4;
+    color: #a63a56;
+  }
+
+  .zamora-app-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .zamora-app-card {
+    padding: 16px;
+    border: 1px solid #e8dfd0;
+    border-radius: 15px;
+    background: #ffffff;
+  }
+
+  .zamora-app-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .zamora-type-badge {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 44px;
-    margin-top: 10px;
-    padding: 0 16px;
-    border: 1px solid #dfd2b8;
-    border-radius: 11px;
-    background: #faf6ed;
-    color: #6c5127;
-    font-size: 13.5px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  /* APPLICATION HISTORY CARDS */
-  .zsap-app-list {
-    display: grid;
-    gap: 13px;
-  }
-
-  .zsap-app-card {
-    padding: 18px;
-    border: 1px solid #ebe2d0;
-    border-radius: 15px;
-    background: linear-gradient(145deg, #fffefb, #faf6ed);
-  }
-
-  .zsap-app-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-
-  .zsap-type-chip {
-    padding: 4px 10px;
-    border: 1px solid #e6d7b8;
+    gap: 5px;
+    padding: 3px 10px;
+    border: 1px solid #dfc99f;
     border-radius: 999px;
-    background: #fcf4e3;
-    color: #8f6d37;
+    background: #faf3e4;
+    color: #7c5e2c;
     font-size: 11px;
     font-weight: 800;
   }
 
-  .zsap-status-badge {
+  .zamora-status {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     padding: 4px 10px;
     border-radius: 999px;
-    font-size: 11px;
+    font-size: 11.5px;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+
+  .zamora-status.Pending {
+    background: #f8ecd1;
+    color: #8f6d34;
+  }
+
+  .zamora-status.Approved {
+    background: #dff0e7;
+    color: #276e56;
+  }
+
+  .zamora-status.Rejected {
+    background: #f8e4ea;
+    color: #be4b68;
+  }
+
+  .zamora-app-title {
+    margin: 6px 0 4px;
+    color: #3d3a4f;
+    font-size: 15px;
     font-weight: 800;
   }
 
-  .zsap-status-badge.pending {
-    border: 1px solid #efd5a1;
-    background: #fff8eb;
-    color: #9e6a1c;
-  }
-
-  .zsap-status-badge.approved {
-    border: 1px solid #c5e6d5;
-    background: #eefaf4;
-    color: #236b4c;
-  }
-
-  .zsap-status-badge.rejected {
-    border: 1px solid #f0c2cc;
-    background: #fff3f5;
-    color: #a83850;
-  }
-
-  .zsap-app-card h3 {
-    margin: 0 0 7px;
-    color: #363447;
-    font-size: 16px;
-    font-weight: 800;
-    overflow-wrap: anywhere;
-  }
-
-  .zsap-app-msg {
-    margin: 0;
-    color: #6b687c;
+  .zamora-app-body {
+    margin: 0 0 10px;
+    color: #5c576b;
     font-size: 13px;
-    line-height: 1.68;
+    line-height: 1.5;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
 
-  .zsap-remarks-box {
+  .zamora-app-date {
+    color: #9b97a6;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zamora-remarks-box {
     margin-top: 12px;
     padding: 11px 13px;
-    border-left: 3px solid #c5a05d;
-    border-radius: 0 10px 10px 0;
-    background: #f8f2e4;
-    color: #5b4827;
-    font-size: 12.5px;
-    line-height: 1.55;
+    border-left: 3px solid #b99250;
+    border-radius: 0 11px 11px 0;
+    background: #faf5ea;
   }
 
-  .zsap-remarks-box strong {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    margin-bottom: 3px;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-  }
-
-  .zsap-app-foot {
+  .zamora-remarks-box b {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-top: 13px;
-    padding-top: 10px;
-    border-top: 1px solid #ebe2d0;
-    color: #848799;
+    color: #6b4f26;
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 800;
+    margin-bottom: 3px;
   }
 
-  /* EMPTY & LOADING */
-  .zsap-empty {
-    padding: 40px 18px;
-    border: 1px dashed #decfa9;
-    border-radius: 15px;
-    background: #fcfaf4;
+  .zamora-remarks-box p {
+    margin: 0;
+    color: #454258;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  .zamora-empty {
+    padding: 32px 16px;
     text-align: center;
-    color: #9b7435;
-  }
-
-  .zsap-empty h3 {
-    margin: 12px 0 6px;
-    color: #3a374c;
-    font-size: 16px;
-  }
-
-  .zsap-empty p {
-    max-width: 380px;
-    margin: 0 auto;
-    color: #848799;
-    font-size: 13px;
-    line-height: 1.6;
-  }
-
-  .zsap-state-screen {
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    padding: 20px;
-    background: #faf8f3;
-    color: #4b485c;
-    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  }
-
-  .zsap-error-card {
-    width: 100%;
-    max-width: 420px;
-    padding: 30px 24px;
-    border: 1px solid #e8dfd0;
-    border-radius: 20px;
-    background: #ffffff;
-    text-align: center;
-    box-shadow: 0 10px 28px rgba(96, 78, 44, 0.06);
-  }
-
-  .zsap-error-card h2 {
-    margin: 12px 0 6px;
-    color: #3a374c;
-    font-size: 19px;
-  }
-
-  .zsap-error-card p {
-    margin: 0 0 16px;
-    color: #757285;
+    color: #85899b;
     font-size: 13.5px;
-    line-height: 1.6;
-  }
-
-  .zsap-footer {
-    margin-top: 32px;
-    padding-top: 18px;
-    border-top: 1px solid #e6decb;
-    color: #848799;
-    text-align: center;
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-
-  .zsap-spin {
-    animation: zsapSpin 1s linear infinite;
-  }
-
-  @keyframes zsapSpin {
-    to {
-      transform: rotate(360deg);
-    }
   }
 `;
+
+const APPLICATION_TYPES = [
+  "Sick Leave Application",
+  "Urgent Piece of Work Leave",
+  "Fee Concession / Installment Request",
+  "Bonafide / Character Certificate",
+  "Subject or Section Change Request",
+  "General Administrative Request",
+];
 
 export default function StudentApplicationsPage() {
   const router = useRouter();
 
   const [student, setStudent] = useState<StudentProfile | null>(null);
-  const [className, setClassName] = useState("Not assigned");
-  const [applications, setApplications] = useState<StudentApplication[]>([]);
+  const [applications, setApplications] = useState<ApplicationRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
   const [applicationType, setApplicationType] = useState(APPLICATION_TYPES[0]);
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
-
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [pageError, setPageError] = useState("");
-  const [formError, setFormError] = useState("");
-  const [formSuccess, setFormSuccess] = useState("");
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
-    const removeBackToSidebar = () => {
-      document.querySelectorAll("a, button, div").forEach((el) => {
-        const text = (el.textContent || "").trim().toLowerCase();
-        if (text === "back to sidebar" || text === "← back to sidebar") {
-          const bar = el.closest("header, nav, div");
-          if (
-            bar &&
-            !bar.closest(".zsap-shell") &&
-            (bar.textContent?.trim().length ?? 0) < 60
-          ) {
-            (bar as HTMLElement).style.display = "none";
-          } else {
-            (el as HTMLElement).style.display = "none";
-          }
-        }
-      });
-    };
+    let active = true;
 
-    removeBackToSidebar();
-    const observer = new MutationObserver(removeBackToSidebar);
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    return () => observer.disconnect();
-  }, []);
-
-  const loadApplicationsData = useCallback(
-    async (isRefresh = false) => {
-      try {
-        if (isRefresh) {
-          setRefreshing(true);
-        } else {
-          setLoading(true);
-        }
-        setPageError("");
-
-        if (!supabase) {
-          throw new Error("Database connection is not configured.");
-        }
-
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
-        if (authError || !user) {
-          router.replace("/login");
-          return;
-        }
-
-        const { data: profile, error: profileError } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", user.id)
-          .maybeSingle();
-
-        if (profileError) throw profileError;
-
-        if (profile?.role === "admin" || profile?.role === "platform_owner") {
-          router.replace("/");
-          return;
-        }
-
-        if (profile?.role === "teacher") {
-          router.replace("/teacher-dashboard");
-          return;
-        }
-
-        if (profile?.role !== "student") {
-          await supabase.auth.signOut();
-          router.replace("/login");
-          return;
-        }
-
-        const { data: studentData, error: studentError } = await supabase
-          .from("students")
-          .select("id, full_name, class_id")
-          .eq("profile_id", user.id)
-          .maybeSingle();
-
-        if (studentError) throw studentError;
-
-        if (!studentData) {
-          throw new Error("Your student profile could not be found.");
-        }
-
-        setStudent(studentData as StudentProfile);
-
-        if (studentData.class_id) {
-          const { data: classData } = await supabase
-            .from("classes")
-            .select("name, section")
-            .eq("id", studentData.class_id)
-            .maybeSingle();
-
-          if (classData) {
-            setClassName(
-              classData.section
-                ? `${classData.name} (${classData.section})`
-                : classData.name
-            );
-          }
-        }
-
-        const { data: appsData, error: appsError } = await supabase
-          .from("student_applications")
-          .select("*")
-          .eq("student_id", studentData.id)
-          .order("created_at", { ascending: false });
-
-        if (appsError) throw appsError;
-
-        setApplications((appsData || []) as StudentApplication[]);
-      } catch (err) {
-        setPageError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load your applications."
-        );
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
+    async function init() {
+      if (!supabase) {
+        router.replace("/login");
+        return;
       }
-    },
-    [router]
-  );
 
-  useEffect(() => {
-    void loadApplicationsData();
-  }, [loadApplicationsData]);
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        router.replace("/login");
+        return;
+      }
+
+      const { data: studentRow, error: studentError } = await supabase
+        .from("students")
+        .select("id, full_name, class_name, roll_number")
+        .eq("profile_id", user.id)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (studentError || !studentRow) {
+        setFeedback({
+          type: "error",
+          text: "Could not locate your student profile. Please contact the school administrator.",
+        });
+        setLoading(false);
+        return;
+      }
+
+      setStudent(studentRow);
+
+      const { data: appsData, error: appsError } = await supabase
+        .from("student_applications")
+        .select(
+          "id, application_type, subject, message, status, admin_remarks, created_at"
+        )
+        .eq("student_id", studentRow.id)
+        .order("created_at", { ascending: false });
+
+      if (!active) return;
+
+      if (!appsError && appsData) {
+        setApplications(appsData as ApplicationRecord[]);
+      }
+
+      setLoading(false);
+    }
+
+    init();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setFormError("");
-    setFormSuccess("");
+    setFeedback(null);
 
-    if (!student || !supabase) {
-      setFormError("Student session not initialized. Please reload.");
+    if (!student || !supabase) return;
+
+    if (!subject.trim() || !message.trim()) {
+      setFeedback({
+        type: "error",
+        text: "Please enter both a subject and detailed message for your application.",
+      });
       return;
     }
 
-    const cleanSubject = subject.trim();
-    const cleanMessage = message.trim();
+    setSubmitting(true);
 
-    if (!cleanSubject) {
-      setFormError("Please enter a clear subject for your application.");
+    const { data, error } = await supabase
+      .from("student_applications")
+      .insert({
+        student_id: student.id,
+        student_name: student.full_name,
+        class_name: student.class_name || null,
+        application_type: applicationType,
+        subject: subject.trim(),
+        message: message.trim(),
+        status: "Pending",
+      })
+      .select(
+        "id, application_type, subject, message, status, admin_remarks, created_at"
+      )
+      .single();
+
+    setSubmitting(false);
+
+    if (error) {
+      setFeedback({
+        type: "error",
+        text: error.message || "Failed to submit application.",
+      });
       return;
     }
 
-    if (cleanMessage.length < 15) {
-      setFormError("Please write a detailed message (at least 15 characters).");
-      return;
+    if (data) {
+      setApplications((prev) => [data as ApplicationRecord, ...prev]);
     }
 
-    try {
-      setSubmitting(true);
-
-      const { data: inserted, error: insertError } = await supabase
-        .from("student_applications")
-        .insert({
-          student_id: student.id,
-          student_name: student.full_name,
-          class_name: className,
-          application_type: applicationType,
-          subject: cleanSubject,
-          message: cleanMessage,
-          status: "Pending",
-        })
-        .select()
-        .single();
-
-      if (insertError) throw insertError;
-
-      if (inserted) {
-        setApplications((prev) => [
-          inserted as StudentApplication,
-          ...prev,
-        ]);
-      }
-
-      setSubject("");
-      setMessage("");
-      setFormSuccess(
-        "Your application has been sent to the school administration."
-      );
-    } catch (err) {
-      setFormError(
-        err instanceof Error
-          ? err.message
-          : "Failed to submit application. Please try again."
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  const pendingCount = applications.filter((a) => a.status === "Pending").length;
-  const approvedCount = applications.filter(
-    (a) => a.status === "Approved"
-  ).length;
-
-  if (loading) {
-    return (
-      <main className="zsap-state-screen">
-        <style
-          dangerouslySetInnerHTML={{
-            __html: ZAMORA_STUDENT_APPLICATIONS_CSS,
-          }}
-        />
-        <Loader2 size={34} color="#b99250" className="zsap-spin" />
-        <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
-          Loading application desk...
-        </p>
-      </main>
-    );
-  }
-
-  if (pageError) {
-    return (
-      <main className="zsap-state-screen">
-        <style
-          dangerouslySetInnerHTML={{
-            __html: ZAMORA_STUDENT_APPLICATIONS_CSS,
-          }}
-        />
-        <div className="zsap-error-card">
-          <AlertCircle
-            size={38}
-            color="#a83850"
-            style={{ margin: "0 auto" }}
-          />
-          <h2>Unable to open applications</h2>
-          <p>{pageError}</p>
-          <button
-            type="button"
-            onClick={() => void loadApplicationsData()}
-            className="zsap-btn-gold"
-          >
-            <RefreshCw size={15} />
-            <span>Try Again</span>
-          </button>
-          <button
-            type="button"
-            className="zsap-btn-pearl"
-            onClick={() => router.push("/student-dashboard")}
-          >
-            <ArrowLeft size={15} />
-            <span>Back to Student Portal</span>
-          </button>
-        </div>
-      </main>
-    );
+    setSubject("");
+    setMessage("");
+    setFeedback({
+      type: "success",
+      text: "Your application has been submitted to the ZAMORA Administration desk.",
+    });
   }
 
   return (
-    <main className="zsap-shell">
-      <style
-        dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_APPLICATIONS_CSS }}
-      />
+    <main className="zamora-apps-page">
+      <style dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_APPS_CSS }} />
 
-      <div className="zsap-container">
-        {/* TOP NAVIGATION */}
-        <nav className="zsap-nav">
-          <Link href="/student-dashboard" className="zsap-back-link">
-            <ArrowLeft size={15} />
-            <span>Back to Student Portal</span>
-          </Link>
+      <div className="zamora-apps-container">
+        <div className="zamora-topbar">
+          <button
+            className="zamora-back-btn"
+            onClick={() => router.push("/student-dashboard")}
+          >
+            <ArrowLeft size={16} /> Back to Student Portal
+          </button>
 
-          <div className="zsap-nav-right">
-            <button
-              type="button"
-              className="zsap-refresh-btn"
-              onClick={() => void loadApplicationsData(true)}
-              disabled={refreshing}
-              title="Refresh applications"
-              aria-label="Refresh applications"
-            >
-              <RefreshCw
-                size={15}
-                className={refreshing ? "zsap-spin" : ""}
-              />
-            </button>
-
-            <div className="zsap-nav-brand">
-              <GraduationCap size={17} />
-              <span>ZAMORA</span>
+          {student && (
+            <div className="zamora-student-pill">
+              <GraduationCap size={16} />
+              <span>
+                {student.full_name}
+                {student.class_name ? ` · ${student.class_name}` : ""}
+              </span>
             </div>
-          </div>
-        </nav>
+          )}
+        </div>
 
-        {/* HERO HEADER */}
-        <section className="zsap-hero">
-          <div>
-            <span className="zsap-pill">
-              <Sparkles size={12} />
-              STUDENT PORTAL
-            </span>
-            <h1 className="zsap-hero-title">Applications to Admin</h1>
-            <p className="zsap-hero-subtitle">
-              Submit formal requests for leave, certificates, fee concessions,
-              or administrative support and track approval status.
-            </p>
-          </div>
-
-          <div className="zsap-hero-crest">
-            <FileText size={32} />
-          </div>
+        <section className="zamora-hero">
+          <p className="zamora-eyebrow">ZAMORA STUDENT DESK</p>
+          <h1>Applications to Administration</h1>
+          <p>
+            Submit leave requests, certificate applications, or administrative
+            inquiries directly to the Principal &amp; Admin office and track
+            real-time decisions.
+          </p>
         </section>
 
-        {/* 3-CARD KPI SUMMARY */}
-        <section className="zsap-stats-grid">
-          <div className="zsap-stat-card gold">
-            <span className="zsap-stat-label">Total Submitted</span>
-            <strong className="zsap-stat-val">{applications.length}</strong>
-          </div>
-
-          <div className="zsap-stat-card amber">
-            <span className="zsap-stat-label">Pending Review</span>
-            <strong className="zsap-stat-val">{pendingCount}</strong>
-          </div>
-
-          <div className="zsap-stat-card sage">
-            <span className="zsap-stat-label">Approved</span>
-            <strong className="zsap-stat-val">{approvedCount}</strong>
-          </div>
-        </section>
-
-        {/* 2-COLUMN WORKSPACE */}
-        <div className="zsap-workspace">
-          {/* LEFT: COMPOSE APPLICATION FORM */}
-          <section className="zsap-panel">
-            <div className="zsap-panel-head">
-              <div className="zsap-badge-icon">
-                <Send size={19} />
-              </div>
-              <div>
-                <h2>New Application</h2>
-                <p>Send a formal request directly to the Principal / Admin</p>
-              </div>
+        <div className="zamora-grid">
+          <section className="zamora-panel">
+            <div className="zamora-panel-head">
+              <h2>New Application</h2>
+              <p>Complete the form below to send a formal request</p>
             </div>
 
-            <form className="zsap-form" onSubmit={handleSubmit}>
-              <div className="zsap-applicant-chip">
-                <span>
-                  From: <strong>{student?.full_name}</strong>
-                </span>
-                <span>
-                  Class: <strong>{className}</strong>
-                </span>
+            {feedback && (
+              <div className={`zamora-alert ${feedback.type}`}>
+                {feedback.text}
               </div>
+            )}
 
-              <div className="zsap-field">
+            <form onSubmit={handleSubmit}>
+              <div className="zamora-field">
                 <label htmlFor="app-type">Application Category</label>
                 <select
                   id="app-type"
-                  className="zsap-select"
+                  className="zamora-select"
                   value={applicationType}
                   onChange={(e) => setApplicationType(e.target.value)}
                 >
@@ -1079,148 +588,104 @@ export default function StudentApplicationsPage() {
                 </select>
               </div>
 
-              <div className="zsap-field">
+              <div className="zamora-field">
                 <label htmlFor="app-subject">Subject</label>
                 <input
                   id="app-subject"
-                  type="text"
-                  className="zsap-input"
-                  placeholder="e.g., Sick Leave for 2 Days (21–22 Dec)"
+                  className="zamora-input"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  maxLength={140}
+                  placeholder="e.g., Application for 2 days sick leave"
+                  required
                 />
               </div>
 
-              <div className="zsap-field">
+              <div className="zamora-field">
                 <label htmlFor="app-message">Application Details</label>
                 <textarea
                   id="app-message"
-                  className="zsap-textarea"
-                  placeholder="Respected Sir/Madam, I respectfully request..."
+                  className="zamora-textarea"
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  maxLength={2000}
+                  placeholder="Respected Principal, I kindly request..."
+                  required
                 />
               </div>
 
-              {formError && (
-                <div className="zsap-banner-error">
-                  <AlertCircle size={16} style={{ flexShrink: 0 }} />
-                  <span>{formError}</span>
-                </div>
-              )}
-
-              {formSuccess && (
-                <div className="zsap-banner-success">
-                  <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
-                  <span>{formSuccess}</span>
-                </div>
-              )}
-
               <button
                 type="submit"
-                className="zsap-btn-gold"
-                disabled={submitting}
+                className="zamora-submit-btn"
+                disabled={submitting || loading || !student}
               >
-                {submitting ? (
-                  <Loader2 size={16} className="zsap-spin" />
-                ) : (
-                  <Send size={15} />
-                )}
-                <span>
-                  {submitting
-                    ? "Sending Application..."
-                    : "Submit Application to Admin"}
-                </span>
+                <Send size={16} />
+                {submitting ? "Submitting..." : "Submit Application"}
               </button>
             </form>
           </section>
 
-          {/* RIGHT: SUBMITTED APPLICATIONS HISTORY */}
-          <section className="zsap-panel">
-            <div className="zsap-panel-head">
-              <div className="zsap-badge-icon">
-                <FileText size={19} />
-              </div>
-              <div>
-                <h2>My Submitted Applications</h2>
-                <p>Track responses and approval status from administration</p>
-              </div>
+          <section className="zamora-panel">
+            <div className="zamora-panel-head">
+              <h2>Submission History</h2>
+              <p>Track approval status and remarks from Administration</p>
             </div>
 
-            {applications.length === 0 ? (
-              <div className="zsap-empty">
-                <FileText size={34} style={{ margin: "0 auto" }} />
-                <h3>No applications submitted yet</h3>
-                <p>
-                  Use the form to submit a leave application, certificate
-                  request, or inquiry to your school administrator.
-                </p>
+            {loading ? (
+              <p className="zamora-empty">Loading your applications...</p>
+            ) : applications.length === 0 ? (
+              <div className="zamora-empty">
+                <FileCheck2
+                  size={34}
+                  style={{ margin: "0 auto 10px", color: "#b99250" }}
+                />
+                <p>You have not submitted any applications yet.</p>
               </div>
             ) : (
-              <div className="zsap-app-list">
-                {applications.map((app) => {
-                  const statusLower = app.status.toLowerCase() as
-                    | "pending"
-                    | "approved"
-                    | "rejected";
+              <div className="zamora-app-list">
+                {applications.map((app) => (
+                  <article className="zamora-app-card" key={app.id}>
+                    <div className="zamora-app-top">
+                      <span className="zamora-type-badge">
+                        <Sparkles size={11} /> {app.application_type}
+                      </span>
 
-                  return (
-                    <article className="zsap-app-card" key={app.id}>
-                      <div className="zsap-app-top">
-                        <span className="zsap-type-chip">
-                          {app.application_type}
-                        </span>
+                      <span className={`zamora-status ${app.status}`}>
+                        {app.status === "Approved" ? (
+                          <CheckCircle2 size={13} />
+                        ) : app.status === "Rejected" ? (
+                          <XCircle size={13} />
+                        ) : (
+                          <Clock size={13} />
+                        )}
+                        {app.status}
+                      </span>
+                    </div>
 
-                        <span className={`zsap-status-badge ${statusLower}`}>
-                          {app.status === "Approved" && (
-                            <CheckCircle2 size={12} />
-                          )}
-                          {app.status === "Pending" && <Clock size={12} />}
-                          {app.status === "Rejected" && <XCircle size={12} />}
-                          <span>{app.status}</span>
-                        </span>
+                    <h3 className="zamora-app-title">{app.subject}</h3>
+                    <p className="zamora-app-body">{app.message}</p>
+
+                    <div className="zamora-app-date">
+                      Submitted on{" "}
+                      {new Date(app.created_at).toLocaleString("en-PK", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </div>
+
+                    {app.admin_remarks && (
+                      <div className="zamora-remarks-box">
+                        <b>
+                          <MessageSquareQuote size={13} /> Administration
+                          Remarks
+                        </b>
+                        <p>{app.admin_remarks}</p>
                       </div>
-
-                      <h3>{app.subject}</h3>
-                      <p className="zsap-app-msg">{app.message}</p>
-
-                      {app.admin_remarks && (
-                        <div className="zsap-remarks-box">
-                          <strong>
-                            <MessageSquare size={12} />
-                            Admin Remarks
-                          </strong>
-                          <span>{app.admin_remarks}</span>
-                        </div>
-                      )}
-
-                      <div className="zsap-app-foot">
-                        <CalendarDays size={13} />
-                        <span>
-                          Submitted on{" "}
-                          {new Date(app.created_at).toLocaleDateString(
-                            "en-PK",
-                            {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                            }
-                          )}
-                        </span>
-                      </div>
-                    </article>
-                  );
-                })}
+                    )}
+                  </article>
+                ))}
               </div>
             )}
           </section>
         </div>
-
-        <footer className="zsap-footer">
-          © 2026 ZAMORA · School &amp; College Management
-        </footer>
       </div>
     </main>
   );
