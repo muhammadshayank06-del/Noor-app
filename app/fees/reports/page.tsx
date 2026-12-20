@@ -1,10 +1,9 @@
-
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
-import ManagementLayout from "../../components/ManagementLayout";
 
 type Institution = {
   id: string;
@@ -79,11 +78,27 @@ const emptyBalance: Balance = {
   balance: 0,
 };
 
-const reportOptions: { type: ReportType; name: string }[] = [
-  { type: "daily", name: "Daily Collection" },
-  { type: "monthly", name: "Monthly Collection" },
-  { type: "outstanding", name: "Outstanding Balances" },
-  { type: "overdue", name: "Unpaid & Overdue Students" },
+const reportOptions: { type: ReportType; name: string; subtitle: string }[] = [
+  {
+    type: "daily",
+    name: "Daily Collection",
+    subtitle: "Payments collected on a specific date",
+  },
+  {
+    type: "monthly",
+    name: "Monthly Collection",
+    subtitle: "Full month fee recovery summary",
+  },
+  {
+    type: "outstanding",
+    name: "Outstanding Balances",
+    subtitle: "All active student accounts with remaining dues",
+  },
+  {
+    type: "overdue",
+    name: "Unpaid & Overdue Students",
+    subtitle: "Accounts past due date with pending balance",
+  },
 ];
 
 export default function FeeReportsPage() {
@@ -487,94 +502,140 @@ export default function FeeReportsPage() {
 
   if (!authorized) {
     return (
-      <div style={{ padding: 30 }}>
+      <div
+        style={{
+          minHeight: "100vh",
+          background: "#F6F2E9",
+          padding: 24,
+          color: "#5C471C",
+          fontWeight: 600,
+        }}
+      >
         {notice || "Verifying administrator access..."}
       </div>
     );
   }
 
   return (
-    <ManagementLayout
-      title="Fee Reports"
-      description="View institution fee collections, outstanding balances and overdue payments."
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "#F6F2E9",
+        padding: "16px",
+        boxSizing: "border-box",
+      }}
     >
       <style jsx>{`
         .report-panel {
-          background: #fff;
-          border: 1px solid #e8e3d7;
-          border-radius: 12px;
-          padding: 18px;
-          margin-bottom: 18px;
+          background: #fcfbf7;
+          border: 1px solid #e6dec8;
+          border-radius: 20px;
+          padding: 22px;
+          margin-bottom: 20px;
+          box-shadow: 0 4px 18px rgba(24, 34, 29, 0.04);
+        }
+
+        .report-label {
+          display: block;
+          margin-bottom: 7px;
+          color: #3f4a44;
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
         }
 
         .report-field {
           display: block;
           width: 100%;
-          padding: 11px;
-          margin-top: 6px;
-          border: 1px solid #dedbd2;
-          border-radius: 8px;
-          background: white;
-          font: inherit;
+          padding: 12px 14px;
+          border: 1px solid #ddd4be;
+          border-radius: 10px;
+          background: #ffffff;
+          color: #1c2520;
+          font-size: 14px;
+          font-family: inherit;
+          box-sizing: border-box;
         }
 
         .report-table {
           width: 100%;
           border-collapse: collapse;
-          font-size: 12px;
+          font-size: 13px;
           text-align: left;
+          background: #ffffff;
         }
 
         .report-table th,
         .report-table td {
-          padding: 11px 9px;
-          border-bottom: 1px solid #eeeae1;
+          padding: 13px 12px;
+          border-bottom: 1px solid #f1ece0;
           white-space: nowrap;
         }
 
         .report-table th {
-          background: #f6f3eb;
-          color: #263c38;
+          background: #f5f1e6;
+          border-bottom: 1px solid #e6dec8;
+          color: #4a4438;
+          font-size: 12px;
+          font-weight: 700;
+          letter-spacing: 0.03em;
         }
 
-        .report-button {
-          padding: 10px 15px;
-          border-radius: 8px;
-          border: 1px solid #c7a45e;
-          background: #123c35;
-          color: white;
+        .report-gold-btn {
+          padding: 11px 18px;
+          border-radius: 12px;
+          border: 1px solid #b68a35;
+          background: linear-gradient(135deg, #c89e47 0%, #a97d2b 100%);
+          color: #ffffff;
           cursor: pointer;
-          font-weight: 600;
+          font-weight: 700;
+          font-size: 13px;
+          letter-spacing: 0.02em;
+          box-shadow: 0 6px 16px rgba(169, 125, 43, 0.22);
         }
 
-        .report-button:disabled {
+        .report-gold-btn:disabled {
+          opacity: 0.55;
+          cursor: not-allowed;
+          box-shadow: none;
+        }
+
+        .report-secondary-btn {
+          padding: 10px 16px;
+          border-radius: 11px;
+          border: 1px solid #d9ceb4;
+          background: #faf7f0;
+          color: #5c471c;
+          cursor: pointer;
+          font-weight: 700;
+          font-size: 13px;
+        }
+
+        .report-secondary-btn:disabled {
           opacity: 0.5;
           cursor: not-allowed;
         }
 
-        .report-button.selected {
-          background: #c7a45e;
-          color: #172b27;
-        }
-
         .report-stat {
-          background: #fff;
-          border: 1px solid #e8e3d7;
-          border-radius: 12px;
-          padding: 17px;
+          background: #faf7f0;
+          border: 1px solid #eae2ce;
+          border-radius: 14px;
+          padding: 14px 16px;
           min-width: 0;
         }
 
         .report-stat-label {
-          color: #71807a;
+          color: #6b665b;
           font-size: 12px;
+          font-weight: 600;
         }
 
         .report-stat-value {
-          margin-top: 8px;
-          font-size: 20px;
-          font-weight: 700;
-          color: #123c35;
+          margin-top: 6px;
+          font-size: 21px;
+          font-weight: 800;
+          color: #18332b;
           overflow-wrap: anywhere;
         }
 
@@ -593,8 +654,10 @@ export default function FeeReportsPage() {
             left: 0;
             top: 0;
             width: 100%;
-            padding: 10px;
-            background: white;
+            padding: 16px;
+            background: white !important;
+            border: none !important;
+            box-shadow: none !important;
           }
 
           .no-print {
@@ -603,359 +666,711 @@ export default function FeeReportsPage() {
         }
       `}</style>
 
-      {notice && (
-        <div
-          style={{
-            background: "#fff4df",
-            padding: 12,
-            borderRadius: 8,
-            marginBottom: 15,
-            color: "#674a17",
-          }}
-        >
-          {notice}
-          <button
-            onClick={() => setNotice("")}
-            style={{
-              float: "right",
-              border: 0,
-              background: "transparent",
-              cursor: "pointer",
-            }}
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {userRole === "platform_owner" && (
-        <section className="report-panel no-print">
-          <h3 style={{ marginTop: 0 }}>Select institution</h3>
-
-          <select
-            className="report-field"
-            value={institutionId}
-            onChange={(event) =>
-              void changeInstitution(event.target.value)
-            }
-          >
-            <option value="">Select institution</option>
-
-            {institutions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </section>
-      )}
-
-      <div
-        className="no-print"
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
-          gap: 12,
-          marginBottom: 18,
-        }}
-      >
-        <div className="report-stat">
-          <div className="report-stat-label">Total fee records</div>
-          <div className="report-stat-value">{records.length}</div>
-        </div>
-
-        <div className="report-stat">
-          <div className="report-stat-label">Total collected</div>
-          <div className="report-stat-value">{money(totalCollected)}</div>
-        </div>
-
-        <div className="report-stat">
-          <div className="report-stat-label">Outstanding balance</div>
-          <div className="report-stat-value">{money(totalOutstanding)}</div>
-        </div>
-
-        <div className="report-stat">
-          <div className="report-stat-label">Overdue fee records</div>
-          <div className="report-stat-value">{overdueRecords.length}</div>
-        </div>
-      </div>
-
-      {/* Separate report rows */}
-
-      <section className="report-panel no-print">
-        <h2 style={{ marginTop: 0 }}>Fee Reports</h2>
-
-        <div style={{ overflowX: "auto" }}>
-          <table className="report-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Report Name</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {reportOptions.map((option, index) => (
-                <tr key={option.type}>
-                  <td>{index + 1}</td>
-
-                  <td>
-                    <strong>{option.name}</strong>
-
-                    {reportType === option.type && (
-                      <span
-                        style={{
-                          color: "#16734b",
-                          marginLeft: 8,
-                          fontWeight: 600,
-                        }}
-                      >
-                        Selected
-                      </span>
-                    )}
-                  </td>
-
-                  <td>
-                    <button
-                      className={`report-button ${
-                        reportType === option.type ? "selected" : ""
-                      }`}
-                      disabled={loading || !institutionId}
-                      onClick={() => setReportType(option.type)}
-                    >
-                      View Report
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {reportType === "daily" && (
-          <label style={{ display: "block", marginTop: 18 }}>
-            Collection Date
-
-            <input
-              className="report-field"
-              type="date"
-              value={selectedDate}
-              onChange={(event) => setSelectedDate(event.target.value)}
-            />
-          </label>
-        )}
-
-        {reportType === "monthly" && (
-          <label style={{ display: "block", marginTop: 18 }}>
-            Collection Month
-
-            <input
-              className="report-field"
-              type="month"
-              value={selectedMonth}
-              onChange={(event) => setSelectedMonth(event.target.value)}
-            />
-          </label>
-        )}
-
-        <div
+      <div style={{ maxWidth: "1040px", margin: "0 auto" }}>
+        {/* Clean Top Navigation Bar (without 13-button grid) */}
+        <header
+          className="no-print"
           style={{
             display: "flex",
-            flexWrap: "wrap",
-            gap: 10,
-            marginTop: 18,
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            marginBottom: "18px",
+            padding: "4px 2px",
           }}
         >
-          <button
-            className="report-button"
-            disabled={loading || !institutionId}
-            onClick={exportCSV}
-          >
-            Export CSV
-          </button>
-
-          <button
-            className="report-button"
-            disabled={loading || !institutionId}
-            onClick={() => window.print()}
-          >
-            Print Report
-          </button>
-
-          <button
-            className="report-button"
-            disabled={loading || !institutionId}
-            onClick={() => {
-              if (supabase && institutionId) {
-                void loadData(institutionId, supabase);
-              }
+          <Link
+            href="/dashboard"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "9px 16px",
+              borderRadius: "999px",
+              background: "#FAF7F0",
+              border: "1px solid #DFD5BC",
+              color: "#2C3530",
+              fontSize: "13px",
+              fontWeight: 600,
+              textDecoration: "none",
+              boxShadow: "0 2px 6px rgba(0,0,0,0.03)",
             }}
           >
-            Refresh
-          </button>
-        </div>
-      </section>
+            <span>←</span>
+            <span>Back to Sidebar</span>
+          </Link>
 
-      {/* Selected report display */}
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              color: "#5C471C",
+              fontSize: "12px",
+              fontWeight: 800,
+              letterSpacing: "0.14em",
+              textTransform: "uppercase",
+            }}
+          >
+            <span>⊞</span>
+            <span>ZAMORA</span>
+          </div>
+        </header>
 
-      <section className="report-panel print-report">
-        <div style={{ textAlign: "center", marginBottom: 20 }}>
-          <h2 style={{ margin: 0, color: "#123c35" }}>ZAMORA</h2>
+        {/* Hero Console Header & Financial Summary */}
+        <section className="report-panel no-print">
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "5px 12px",
+              borderRadius: "999px",
+              background: "#F5EFE0",
+              border: "1px solid #E3D6B6",
+              color: "#7C5A18",
+              fontSize: "11px",
+              fontWeight: 700,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              marginBottom: "12px",
+            }}
+          >
+            ZAMORA TREASURY &amp; FEE ANALYTICS
+          </div>
 
-          <p style={{ margin: "5px 0", fontSize: 11 }}>
-            LEARN • GROW • SUCCEED
+          <h1
+            style={{
+              margin: 0,
+              fontSize: "26px",
+              fontWeight: 800,
+              color: "#18332B",
+              lineHeight: 1.25,
+            }}
+          >
+            Fee Reports &amp; Collections
+          </h1>
+
+          <p
+            style={{
+              margin: "8px 0 18px",
+              color: "#5A554A",
+              fontSize: "14px",
+              lineHeight: 1.55,
+            }}
+          >
+            View institution fee collections, outstanding student balances, and overdue payment statements.
           </p>
 
-          <h3 style={{ margin: "12px 0 4px" }}>
-            {institutionName || "Institution"}
-          </h3>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            <div className="report-stat">
+              <div className="report-stat-label">Total Fee Records</div>
+              <div className="report-stat-value">{records.length}</div>
+            </div>
 
-          <h2 style={{ margin: "8px 0" }}>
-            {reportType === "daily" && "Daily Collection Report"}
-            {reportType === "monthly" && "Monthly Collection Report"}
-            {reportType === "outstanding" && "Outstanding Fee Report"}
-            {reportType === "overdue" && "Unpaid and Overdue Report"}
-          </h2>
-
-          <p style={{ fontSize: 12 }}>
-            {reportType === "daily" && `Date: ${selectedDate}`}
-            {reportType === "monthly" && `Month: ${selectedMonth}`}
-            {(reportType === "outstanding" ||
-              reportType === "overdue") &&
-              `Generated: ${today()}`}
-          </p>
-        </div>
-
-        {loading ? (
-          <p>Loading report...</p>
-        ) : (
-          <>
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 25,
-                marginBottom: 18,
-                padding: 12,
-                background: "#f6f3eb",
-                borderRadius: 8,
-              }}
-            >
-              <div>
-                <small>Collected</small>
-                <div>
-                  <strong>{money(displayedCollected)}</strong>
-                </div>
-              </div>
-
-              <div>
-                <small>Outstanding</small>
-                <div>
-                  <strong>{money(displayedOutstanding)}</strong>
-                </div>
-              </div>
-
-              <div>
-                <small>Payments / Records</small>
-                <div>
-                  <strong>
-                    {reportType === "daily" || reportType === "monthly"
-                      ? filteredPayments.length
-                      : displayedRecords.length}
-                  </strong>
-                </div>
+            <div className="report-stat">
+              <div className="report-stat-label">Total Collected</div>
+              <div className="report-stat-value" style={{ color: "#166534" }}>
+                {money(totalCollected)}
               </div>
             </div>
 
-            {(reportType === "daily" || reportType === "monthly") && (
-              <div style={{ overflowX: "auto" }}>
-                <table className="report-table">
-                  <thead>
-                    <tr>
-                      <th>Student</th>
-                      <th>Payment date</th>
-                      <th>Amount</th>
-                      <th>Method</th>
-                      <th>Receipt number</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {filteredPayments.map((payment) => (
-                      <tr key={payment.id}>
-                        <td>{studentName(payment.student_id)}</td>
-                        <td>{dateLabel(payment.payment_date)}</td>
-                        <td>{money(payment.amount)}</td>
-                        <td>{payment.payment_method.toUpperCase()}</td>
-                        <td>{payment.receipt_no}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {filteredPayments.length === 0 && (
-                  <p>No payments found for this period.</p>
-                )}
+            <div className="report-stat">
+              <div className="report-stat-label">Outstanding Balance</div>
+              <div className="report-stat-value" style={{ color: "#8C6214" }}>
+                {money(totalOutstanding)}
               </div>
-            )}
+            </div>
 
-            {(reportType === "outstanding" ||
-              reportType === "overdue") && (
-              <div style={{ overflowX: "auto" }}>
-                <table className="report-table">
-                  <thead>
-                    <tr>
-                      <th>Student</th>
-                      <th>Fee bill</th>
-                      <th>Total due</th>
-                      <th>Paid</th>
-                      <th>Balance</th>
-                      <th>Due date</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {displayedRecords.map((record) => {
-                      const balance = getBalance(record.id);
-
-                      return (
-                        <tr key={record.id}>
-                          <td>{studentName(record.student_id)}</td>
-                          <td>{record.receipt_no || "—"}</td>
-                          <td>{money(balance.total_due)}</td>
-                          <td>{money(balance.total_payments)}</td>
-                          <td>
-                            <strong>{money(balance.balance)}</strong>
-                          </td>
-                          <td>{dateLabel(record.due_date)}</td>
-                          <td>{record.status.toUpperCase()}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-
-                {displayedRecords.length === 0 && (
-                  <p>No outstanding records found.</p>
-                )}
+            <div className="report-stat">
+              <div className="report-stat-label">Overdue Records</div>
+              <div className="report-stat-value" style={{ color: "#991B1B" }}>
+                {overdueRecords.length}
               </div>
-            )}
-          </>
+            </div>
+          </div>
+        </section>
+
+        {notice && (
+          <div
+            className="no-print"
+            style={{
+              background: "#FEF2F2",
+              border: "1px solid #FECACA",
+              padding: "14px 16px",
+              borderRadius: "14px",
+              marginBottom: "18px",
+              color: "#991B1B",
+              fontSize: "13px",
+              fontWeight: 600,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "10px",
+            }}
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice("")}
+              style={{
+                border: 0,
+                background: "transparent",
+                color: "#991B1B",
+                fontSize: "16px",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              ×
+            </button>
+          </div>
         )}
 
-        <p
-          style={{
-            textAlign: "center",
-            fontSize: 10,
-            marginTop: 25,
-            color: "#666",
-          }}
-        >
-          Computer-generated report · ZAMORA School Management System
-        </p>
-      </section>
-    </ManagementLayout>
+        {userRole === "platform_owner" && (
+          <section className="report-panel no-print">
+            <label className="report-label">Select Institution / Campus</label>
+
+            <select
+              className="report-field"
+              value={institutionId}
+              onChange={(event) =>
+                void changeInstitution(event.target.value)
+              }
+            >
+              <option value="">Select institution</option>
+
+              {institutions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </section>
+        )}
+
+        {/* Report Selector & Export Controls */}
+        <section className="report-panel no-print">
+          <div style={{ marginBottom: "16px" }}>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: "20px",
+                color: "#18332B",
+                fontWeight: 800,
+              }}
+            >
+              Select Report Statement
+            </h2>
+            <p
+              style={{
+                margin: "4px 0 0",
+                color: "#6B665B",
+                fontSize: "13px",
+              }}
+            >
+              Choose a ledger view below to filter collections, export CSV spreadsheets, or print an official statement.
+            </p>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            {reportOptions.map((option, index) => {
+              const isSelected = reportType === option.type;
+
+              return (
+                <button
+                  key={option.type}
+                  type="button"
+                  disabled={loading || !institutionId}
+                  onClick={() => setReportType(option.type)}
+                  style={{
+                    textAlign: "left",
+                    padding: "14px 16px",
+                    borderRadius: "14px",
+                    border: isSelected
+                      ? "1.5px solid #B68A35"
+                      : "1px solid #E6DEC8",
+                    background: isSelected ? "#FAF4E4" : "#FFFFFF",
+                    cursor: loading || !institutionId ? "not-allowed" : "pointer",
+                    opacity: loading || !institutionId ? 0.6 : 1,
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      marginBottom: "4px",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        color: "#7C5A18",
+                        textTransform: "uppercase",
+                        letterSpacing: "0.06em",
+                      }}
+                    >
+                      0{index + 1}
+                    </span>
+
+                    {isSelected && (
+                      <span
+                        style={{
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                          background: "#C89E47",
+                          color: "#FFFFFF",
+                          fontSize: "10px",
+                          fontWeight: 700,
+                          letterSpacing: "0.04em",
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        Active
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: "15px",
+                      fontWeight: 800,
+                      color: "#18332B",
+                    }}
+                  >
+                    {option.name}
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: "4px",
+                      fontSize: "12px",
+                      color: "#6B665B",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {option.subtitle}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {reportType === "daily" && (
+            <div style={{ marginTop: "18px" }}>
+              <label className="report-label">Collection Date</label>
+              <input
+                className="report-field"
+                type="date"
+                value={selectedDate}
+                onChange={(event) => setSelectedDate(event.target.value)}
+              />
+            </div>
+          )}
+
+          {reportType === "monthly" && (
+            <div style={{ marginTop: "18px" }}>
+              <label className="report-label">Collection Month</label>
+              <input
+                className="report-field"
+                type="month"
+                value={selectedMonth}
+                onChange={(event) => setSelectedMonth(event.target.value)}
+              />
+            </div>
+          )}
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "10px",
+              marginTop: "18px",
+            }}
+          >
+            <button
+              type="button"
+              className="report-gold-btn"
+              disabled={loading || !institutionId}
+              onClick={exportCSV}
+            >
+              Export CSV
+            </button>
+
+            <button
+              type="button"
+              className="report-secondary-btn"
+              disabled={loading || !institutionId}
+              onClick={() => window.print()}
+            >
+              Print Report
+            </button>
+
+            <button
+              type="button"
+              className="report-secondary-btn"
+              disabled={loading || !institutionId}
+              onClick={() => {
+                if (supabase && institutionId) {
+                  void loadData(institutionId, supabase);
+                }
+              }}
+            >
+              Refresh Data
+            </button>
+          </div>
+        </section>
+
+        {/* Printable Official Statement Card */}
+        <section className="report-panel print-report">
+          <div
+            style={{
+              textAlign: "center",
+              paddingBottom: "18px",
+              marginBottom: "18px",
+              borderBottom: "1px solid #EAE2CE",
+            }}
+          >
+            <div
+              style={{
+                display: "inline-block",
+                padding: "4px 12px",
+                borderRadius: "999px",
+                background: "#F5EFE0",
+                border: "1px solid #E3D6B6",
+                color: "#7C5A18",
+                fontSize: "11px",
+                fontWeight: 800,
+                letterSpacing: "0.14em",
+                textTransform: "uppercase",
+              }}
+            >
+              ZAMORA
+            </div>
+
+            <p
+              style={{
+                margin: "6px 0 0",
+                fontSize: "10px",
+                letterSpacing: "0.16em",
+                color: "#7A7467",
+                fontWeight: 700,
+              }}
+            >
+              LEARN • GROW • SUCCEED
+            </p>
+
+            <h3
+              style={{
+                margin: "12px 0 4px",
+                fontSize: "19px",
+                fontWeight: 800,
+                color: "#18332B",
+              }}
+            >
+              {institutionName || "Institution"}
+            </h3>
+
+            <h2
+              style={{
+                margin: "4px 0",
+                fontSize: "16px",
+                fontWeight: 700,
+                color: "#5C471C",
+              }}
+            >
+              {reportType === "daily" && "Daily Collection Report"}
+              {reportType === "monthly" && "Monthly Collection Report"}
+              {reportType === "outstanding" && "Outstanding Fee Report"}
+              {reportType === "overdue" && "Unpaid and Overdue Report"}
+            </h2>
+
+            <p
+              style={{
+                margin: "6px 0 0",
+                fontSize: "12px",
+                color: "#6B665B",
+                fontWeight: 600,
+              }}
+            >
+              {reportType === "daily" && `Date: ${selectedDate}`}
+              {reportType === "monthly" && `Month: ${selectedMonth}`}
+              {(reportType === "outstanding" ||
+                reportType === "overdue") &&
+                `Generated: ${today()}`}
+            </p>
+          </div>
+
+          {loading ? (
+            <p style={{ color: "#5C471C", fontWeight: 600 }}>
+              Loading report statement...
+            </p>
+          ) : (
+            <>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+                  gap: "12px",
+                  marginBottom: "18px",
+                  padding: "14px",
+                  background: "#FAF7F0",
+                  border: "1px solid #EAE2CE",
+                  borderRadius: "14px",
+                }}
+              >
+                <div>
+                  <small
+                    style={{
+                      color: "#6B665B",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    Collected
+                  </small>
+                  <div
+                    style={{
+                      fontSize: "17px",
+                      fontWeight: 800,
+                      color: "#166534",
+                      marginTop: "3px",
+                    }}
+                  >
+                    {money(displayedCollected)}
+                  </div>
+                </div>
+
+                <div>
+                  <small
+                    style={{
+                      color: "#6B665B",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    Outstanding
+                  </small>
+                  <div
+                    style={{
+                      fontSize: "17px",
+                      fontWeight: 800,
+                      color: "#8C6214",
+                      marginTop: "3px",
+                    }}
+                  >
+                    {money(displayedOutstanding)}
+                  </div>
+                </div>
+
+                <div>
+                  <small
+                    style={{
+                      color: "#6B665B",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    Payments / Records
+                  </small>
+                  <div
+                    style={{
+                      fontSize: "17px",
+                      fontWeight: 800,
+                      color: "#18332B",
+                      marginTop: "3px",
+                    }}
+                  >
+                    {reportType === "daily" || reportType === "monthly"
+                      ? filteredPayments.length
+                      : displayedRecords.length}
+                  </div>
+                </div>
+              </div>
+
+              {(reportType === "daily" || reportType === "monthly") && (
+                <div
+                  style={{
+                    overflowX: "auto",
+                    border: "1px solid #EAE2CE",
+                    borderRadius: "12px",
+                  }}
+                >
+                  <table className="report-table">
+                    <thead>
+                      <tr>
+                        <th>Student</th>
+                        <th>Payment Date</th>
+                        <th>Amount</th>
+                        <th>Method</th>
+                        <th>Receipt Number</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {filteredPayments.map((payment) => (
+                        <tr key={payment.id}>
+                          <td style={{ fontWeight: 700, color: "#18332B" }}>
+                            {studentName(payment.student_id)}
+                          </td>
+                          <td>{dateLabel(payment.payment_date)}</td>
+                          <td style={{ fontWeight: 700, color: "#166534" }}>
+                            {money(payment.amount)}
+                          </td>
+                          <td>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                padding: "3px 9px",
+                                borderRadius: "999px",
+                                background: "#FAF7F0",
+                                border: "1px solid #E3D6B6",
+                                fontSize: "11px",
+                                fontWeight: 700,
+                                color: "#5C471C",
+                              }}
+                            >
+                              {payment.payment_method.toUpperCase()}
+                            </span>
+                          </td>
+                          <td style={{ fontFamily: "monospace" }}>
+                            {payment.receipt_no}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {filteredPayments.length === 0 && (
+                    <p
+                      style={{
+                        padding: "16px",
+                        margin: 0,
+                        color: "#6B665B",
+                        fontSize: "13px",
+                      }}
+                    >
+                      No payments found for this period.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {(reportType === "outstanding" ||
+                reportType === "overdue") && (
+                <div
+                  style={{
+                    overflowX: "auto",
+                    border: "1px solid #EAE2CE",
+                    borderRadius: "12px",
+                  }}
+                >
+                  <table className="report-table">
+                    <thead>
+                      <tr>
+                        <th>Student</th>
+                        <th>Fee Bill</th>
+                        <th>Total Due</th>
+                        <th>Paid</th>
+                        <th>Balance</th>
+                        <th>Due Date</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {displayedRecords.map((record) => {
+                        const balance = getBalance(record.id);
+
+                        return (
+                          <tr key={record.id}>
+                            <td style={{ fontWeight: 700, color: "#18332B" }}>
+                              {studentName(record.student_id)}
+                            </td>
+                            <td style={{ fontFamily: "monospace" }}>
+                              {record.receipt_no || "—"}
+                            </td>
+                            <td>{money(balance.total_due)}</td>
+                            <td style={{ color: "#166534" }}>
+                              {money(balance.total_payments)}
+                            </td>
+                            <td>
+                              <strong style={{ color: "#991B1B" }}>
+                                {money(balance.balance)}
+                              </strong>
+                            </td>
+                            <td>{dateLabel(record.due_date)}</td>
+                            <td>
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  padding: "3px 9px",
+                                  borderRadius: "999px",
+                                  background: "#FEF2F2",
+                                  border: "1px solid #FECACA",
+                                  fontSize: "11px",
+                                  fontWeight: 700,
+                                  color: "#991B1B",
+                                }}
+                              >
+                                {record.status.toUpperCase()}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {displayedRecords.length === 0 && (
+                    <p
+                      style={{
+                        padding: "16px",
+                        margin: 0,
+                        color: "#6B665B",
+                        fontSize: "13px",
+                      }}
+                    >
+                      No outstanding records found.
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          <p
+            style={{
+              textAlign: "center",
+              fontSize: "11px",
+              marginTop: "22px",
+              marginBottom: 0,
+              color: "#7A7467",
+            }}
+          >
+            Computer-generated report · ZAMORA School Management System
+          </p>
+        </section>
+      </div>
+    </div>
   );
 }
