@@ -84,6 +84,15 @@ function getErrorMessage(err: unknown): string {
 }
 
 const ZAMORA_TEACHER_PORTAL_CSS = `
+  /* Ensure no global admin sidebar or "Back to Sidebar" bar appears on Teacher Portal */
+  body:has(.ztd-shell) aside,
+  body:has(.ztd-shell) [data-sidebar],
+  body:has(.ztd-shell) .sidebar-back-bar,
+  body:has(.ztd-shell) [aria-label*="sidebar" i],
+  body:has(.ztd-shell) [aria-label*="Back to Sidebar" i] {
+    display: none !important;
+  }
+
   .ztd-shell {
     min-height: 100vh;
     width: 100%;
@@ -861,6 +870,29 @@ export default function TeacherDashboard() {
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    // Remove any injected "Back to Sidebar" bar/button rendered by a global layout wrapper
+    const removeBackToSidebar = () => {
+      document.querySelectorAll("a, button, div").forEach((el) => {
+        const text = (el.textContent || "").trim().toLowerCase();
+        if (text === "back to sidebar" || text === "← back to sidebar") {
+          const bar = el.closest("header, nav, div");
+          if (bar && !bar.closest(".ztd-shell") && bar.textContent?.trim().length! < 60) {
+            (bar as HTMLElement).style.display = "none";
+          } else {
+            (el as HTMLElement).style.display = "none";
+          }
+        }
+      });
+    };
+
+    removeBackToSidebar();
+    const observer = new MutationObserver(removeBackToSidebar);
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     let active = true;
