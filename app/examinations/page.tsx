@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  FileDown,
   FileSpreadsheet,
   Plus,
   Printer,
@@ -552,8 +553,32 @@ export default function ExaminationsPage() {
     }
   }
 
-  function handlePrintDateSheet() {
-    window.print();
+  // --- EXACT-FIT PRINT & DOWNLOAD PDF (ONLY THE BORDERED DATE SHEET BOX) ---
+  function triggerExactDateSheetPrint(isPdfDownload = false) {
+    const classLabel = selectedClassObj
+      ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
+      : "All-Classes";
+    const examLabel = selectedExam ? selectedExam.name : "Examination_Date_Sheet";
+    const cleanFilename = `${examLabel}_${classLabel}_DateSheet`
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+
+    const originalTitle = document.title;
+    document.title = cleanFilename;
+
+    if (isPdfDownload) {
+      setNotice({
+        type: "ok",
+        text: `Choose "Save as PDF" in the print dialog to save "${cleanFilename}.pdf" (exact Date Sheet size only, with zero extra blank pages).`,
+      });
+    }
+
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => {
+        document.title = originalTitle;
+      }, 600);
+    }, 80);
   }
 
   function getDayName(dateStr: string) {
@@ -670,30 +695,69 @@ export default function ExaminationsPage() {
           overflow-x: auto;
           -webkit-overflow-scrolling: touch;
         }
+
+        /* STRICT EXACT-FIT PRINT & PDF RULES: ONLY THE DATE SHEET BOX PRINTS, NO EXTRA BLANK SPACE */
         @media print {
-          body * {
-            visibility: hidden !important;
+          @page {
+            size: auto;
+            margin: 8mm;
           }
-          #printable-datesheet, #printable-datesheet * {
-            visibility: visible !important;
-          }
-          #printable-datesheet {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
+
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
             background: #ffffff !important;
-            box-shadow: none !important;
-            border: 2px solid #b68d40 !important;
-            padding: 28px !important;
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
           }
+
+          .zamora-global-back-bar,
           .no-print {
             display: none !important;
+          }
+
+          .zex-shell,
+          .zex-container,
+          .zex-datesheet-section {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            min-height: 0 !important;
+            height: auto !important;
+            display: block !important;
+            width: 100% !important;
+            max-width: 100% !important;
+          }
+
+          #printable-datesheet {
+            display: block !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 18px 20px !important;
+            background: #ffffff !important;
+            border: 2px solid #b68d40 !important;
+            border-radius: 10px !important;
+            box-shadow: none !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+
+          .zex-table-wrap {
+            overflow: visible !important;
+          }
+
+          #printable-datesheet table {
+            min-width: 0 !important;
+            width: 100% !important;
           }
         }
       `}</style>
 
-      <div style={containerStyle}>
+      <div style={containerStyle} className="zex-container">
         {/* Top Luxury Header */}
         <header style={headerCard} className="no-print">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
@@ -703,7 +767,7 @@ export default function ExaminationsPage() {
               </div>
               <h1 style={titleStyle}>Examinations & Printable Date Sheets</h1>
               <p style={subtitleStyle}>
-                Create exams, generate separate class-wise date sheets, download or upload via Excel, and print official schedules.
+                Create exams, generate separate class-wise date sheets, download in Excel or PDF, and print official schedules.
               </p>
             </div>
             <div className="zex-btn-group">
@@ -754,15 +818,15 @@ export default function ExaminationsPage() {
         )}
 
         {/* SECTION 1: SEPARATE CLASS DATE SHEET BUILDER, EXCEL SYNC & PRINTABLE SHEET */}
-        <section style={cardStyle}>
+        <section style={cardStyle} className="zex-datesheet-section">
           <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 18 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
               <h2 style={sectionHeading}>
                 <Calendar size={20} color="#b68d40" style={{ flexShrink: 0 }} />
-                <span>Separate Class Date Sheet & Excel Sync</span>
+                <span>Separate Class Date Sheet & Excel / PDF Export</span>
               </h2>
               <p style={mutedText}>
-                Choose an examination and a separate class to build, download in Excel, upload updates, or print its official Date Sheet.
+                Choose an examination and a separate class to build, download in Excel or PDF, upload updates, or print its official Date Sheet.
               </p>
             </div>
 
@@ -794,7 +858,15 @@ export default function ExaminationsPage() {
 
               <button
                 type="button"
-                onClick={handlePrintDateSheet}
+                onClick={() => triggerExactDateSheetPrint(true)}
+                style={pdfBtn}
+              >
+                <FileDown size={16} /> Download PDF
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerExactDateSheetPrint(false)}
                 style={goldPrimaryBtn}
               >
                 <Printer size={16} /> Print Date Sheet
@@ -906,7 +978,7 @@ export default function ExaminationsPage() {
             </div>
           </form>
 
-          {/* PRINTABLE OFFICIAL ZAMORA CLASS DATE SHEET */}
+          {/* PRINTABLE & PDF OFFICIAL ZAMORA CLASS DATE SHEET (ONLY THIS BOX PRINTS/EXPORTS) */}
           <div id="printable-datesheet" style={printableSheetBox}>
             <div style={sheetLetterhead}>
               <div style={{ fontSize: 10.5, letterSpacing: 2, color: "#9c752b", fontWeight: 700 }}>
@@ -1360,6 +1432,22 @@ const goldPrimaryBtn: React.CSSProperties = {
   fontSize: 13,
   cursor: "pointer",
   textDecoration: "none",
+  minHeight: 42,
+};
+
+const pdfBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 13px",
+  borderRadius: 10,
+  border: "1px solid #8a3a2b",
+  background: "#fdf2f0",
+  color: "#7a2c1e",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
   minHeight: 42,
 };
 
