@@ -1,8 +1,15 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  CalendarCheck,
+  CheckCircle2,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
 type SchoolClass = {
@@ -19,12 +26,6 @@ type Student = {
 
 type AttendanceStatus = "present" | "absent" | "late" | "leave";
 
-type AttendanceRecord = {
-  id: string;
-  student_id: string;
-  status: AttendanceStatus;
-};
-
 const today = () => {
   const date = new Date();
   const year = date.getFullYear();
@@ -33,6 +34,543 @@ const today = () => {
 
   return `${year}-${month}-${day}`;
 };
+
+const getInitials = (name: string | null) => {
+  const clean = (name || "").trim();
+  if (!clean) return "S";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+  return `${parts[0].charAt(0)}${parts[parts.length - 1].charAt(0)}`.toUpperCase();
+};
+
+const ZAMORA_TEACHER_ATTENDANCE_CSS = `
+  .zta-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zta-shell *,
+  .zta-shell *::before,
+  .zta-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zta-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zta-container {
+    width: 100%;
+    max-width: 1140px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zta-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zta-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zta-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zta-nav-brand {
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  /* HERO HEADER */
+  .zta-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 22px 20px;
+    margin-bottom: 18px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zta-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 28px 34px;
+    }
+  }
+
+  .zta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zta-title {
+    margin: 10px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 30px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zta-subtitle {
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+
+  /* NOTICE ALERT */
+  .zta-notice {
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border-radius: 13px;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .zta-notice.success {
+    border: 1px solid #c5e6d5;
+    background: #eefaf4;
+    color: #236b4c;
+  }
+
+  .zta-notice.info {
+    border: 1px solid #e3d2ae;
+    background: #fbf4e4;
+    color: #7d5b28;
+  }
+
+  /* FILTER CARD */
+  .zta-card {
+    padding: 20px 18px;
+    margin-bottom: 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 20px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zta-card {
+      padding: 24px;
+    }
+  }
+
+  .zta-filter-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  @media (min-width: 640px) {
+    .zta-filter-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+  }
+
+  .zta-label {
+    display: block;
+    margin-bottom: 7px;
+    color: #555266;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zta-input {
+    width: 100%;
+    min-width: 0;
+    padding: 11px 14px;
+    border: 1px solid #e2d7c3;
+    border-radius: 12px;
+    background: #fffefb;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zta-input:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  /* 4-COLUMN COMPACT SUMMARY STRIP */
+  .zta-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 640px) {
+    .zta-stats-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+  }
+
+  .zta-stat {
+    padding: 14px 16px;
+    border-radius: 15px;
+    border: 1px solid transparent;
+  }
+
+  .zta-stat.present {
+    background: #eef9f3;
+    border-color: #ccead9;
+    color: #216e4d;
+  }
+
+  .zta-stat.absent {
+    background: #fff2f4;
+    border-color: #f4cfd6;
+    color: #a83850;
+  }
+
+  .zta-stat.late {
+    background: #fdf6e6;
+    border-color: #eedbb0;
+    color: #946822;
+  }
+
+  .zta-stat.leave {
+    background: #eff5fd;
+    border-color: #cdddf5;
+    color: #275b9c;
+  }
+
+  .zta-stat-label {
+    margin: 0 0 4px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zta-stat-num {
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  /* REGISTER HEADER */
+  .zta-register-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #f0e8d8;
+  }
+
+  .zta-register-title {
+    margin: 0 0 3px;
+    color: #3a374c;
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  .zta-register-sub {
+    margin: 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  .zta-btn-outline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border: 1px solid #dfd1b5;
+    border-radius: 10px;
+    background: #fcf7ec;
+    color: #7d5b28;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+
+  .zta-btn-outline:hover {
+    border-color: #c5a05d;
+    background: #f7ebd2;
+  }
+
+  /* MOBILE STUDENT CARDS (ZERO HORIZONTAL SCROLL) */
+  .zta-mobile-list {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  @media (min-width: 768px) {
+    .zta-mobile-list {
+      display: none;
+    }
+  }
+
+  .zta-student-card {
+    padding: 15px;
+    border: 1px solid #ebe2d0;
+    border-radius: 15px;
+    background: linear-gradient(145deg, #fffefb, #faf6ed);
+  }
+
+  .zta-student-top {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 12px;
+  }
+
+  .zta-avatar {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 11px;
+    border: 1px solid #dfc693;
+    background: linear-gradient(145deg, #f8e9cb, #e6cc93);
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
+  }
+
+  .zta-student-name {
+    margin: 0;
+    color: #363447;
+    font-size: 14.5px;
+    font-weight: 800;
+  }
+
+  .zta-student-adm {
+    margin: 2px 0 0;
+    color: #848799;
+    font-size: 11.5px;
+  }
+
+  .zta-pill-group {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .zta-status-btn {
+    padding: 8px 4px;
+    border-radius: 9px;
+    border: 1px solid #e3d9c6;
+    background: #ffffff;
+    color: #686578;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: capitalize;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .zta-status-btn.active.present {
+    background: #dcfce7;
+    border-color: #86efac;
+    color: #166534;
+  }
+
+  .zta-status-btn.active.absent {
+    background: #fee2e2;
+    border-color: #fca5a5;
+    color: #991b1b;
+  }
+
+  .zta-status-btn.active.late {
+    background: #fef3c7;
+    border-color: #fcd34d;
+    color: #92400e;
+  }
+
+  .zta-status-btn.active.leave {
+    background: #dbeafe;
+    border-color: #93c5fd;
+    color: #1e40af;
+  }
+
+  /* DESKTOP TABLE */
+  .zta-table-wrap {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .zta-table-wrap {
+      display: block;
+      overflow: hidden;
+      border: 1px solid #ebe2d0;
+      border-radius: 15px;
+      background: #ffffff;
+    }
+  }
+
+  .zta-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 13.5px;
+  }
+
+  .zta-table th {
+    padding: 14px 16px;
+    border-bottom: 1px solid #ebe2d0;
+    background: #faf5ea;
+    color: #7d6d52;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+  }
+
+  .zta-table td {
+    padding: 14px 16px;
+    border-bottom: 1px solid #f3ede1;
+    color: #4b485c;
+    vertical-align: middle;
+  }
+
+  .zta-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .zta-table tbody tr:hover {
+    background: #fcf9f2;
+  }
+
+  .zta-desktop-pills {
+    display: inline-flex;
+    gap: 6px;
+  }
+
+  .zta-desktop-pills .zta-status-btn {
+    padding: 7px 13px;
+    font-size: 12px;
+  }
+
+  /* SAVE BUTTON */
+  .zta-save-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 22px;
+  }
+
+  .zta-btn-save {
+    width: 100%;
+    min-height: 46px;
+    padding: 0 26px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(167, 134, 75, 0.25);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  @media (min-width: 640px) {
+    .zta-btn-save {
+      width: auto;
+      min-width: 220px;
+    }
+  }
+
+  .zta-btn-save:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(167, 134, 75, 0.35);
+  }
+
+  .zta-btn-save:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .zta-empty {
+    padding: 36px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 14px;
+    background: #fcfaf4;
+    text-align: center;
+    color: #7d798a;
+    font-size: 13.5px;
+  }
+`;
+
+const STATUS_OPTIONS: AttendanceStatus[] = [
+  "present",
+  "absent",
+  "late",
+  "leave",
+];
 
 export default function TeacherAttendancePage() {
   const router = useRouter();
@@ -74,7 +612,6 @@ export default function TeacherAttendancePage() {
 
       if (authError || !user) {
         await client.auth.signOut();
-
         if (active) router.replace("/login");
         return;
       }
@@ -85,11 +622,7 @@ export default function TeacherAttendancePage() {
         .eq("id", user.id)
         .maybeSingle();
 
-      if (
-        profileError ||
-        !profile ||
-        profile.role !== "teacher"
-      ) {
+      if (profileError || !profile || profile.role !== "teacher") {
         if (active) router.replace("/login");
         return;
       }
@@ -227,7 +760,6 @@ export default function TeacherAttendancePage() {
         (attendanceData || []).forEach((record) => {
           initialStatuses[record.student_id] =
             record.status as AttendanceStatus;
-
           initialRecords[record.student_id] = record.id;
         });
       }
@@ -246,14 +778,19 @@ export default function TeacherAttendancePage() {
     };
   }, [authorized, classId, date]);
 
-  function changeStatus(
-    studentId: string,
-    status: AttendanceStatus
-  ) {
+  function changeStatus(studentId: string, status: AttendanceStatus) {
     setStatuses((previous) => ({
       ...previous,
       [studentId]: status,
     }));
+  }
+
+  function markAllPresent() {
+    const next: Record<string, AttendanceStatus> = {};
+    students.forEach((student) => {
+      next[student.id] = "present";
+    });
+    setStatuses(next);
   }
 
   // Save attendance with a fresh teacher authorization check.
@@ -291,11 +828,7 @@ export default function TeacherAttendancePage() {
         .eq("id", user.id)
         .maybeSingle();
 
-      if (
-        profileError ||
-        !profile ||
-        profile.role !== "teacher"
-      ) {
+      if (profileError || !profile || profile.role !== "teacher") {
         setNotice("You are not authorized to save attendance.");
         setSaving(false);
         return;
@@ -318,7 +851,6 @@ export default function TeacherAttendancePage() {
         return;
       }
 
-      // Confirm that the selected class is still assigned to this teacher.
       const { data: assignment, error: assignmentError } = await client
         .from("timetable")
         .select("id")
@@ -326,11 +858,7 @@ export default function TeacherAttendancePage() {
         .eq("class_id", classId)
         .limit(1);
 
-      if (
-        assignmentError ||
-        !assignment ||
-        assignment.length === 0
-      ) {
+      if (assignmentError || !assignment || assignment.length === 0) {
         setNotice("This class is not assigned to your timetable.");
         setSaving(false);
         return;
@@ -351,9 +879,7 @@ export default function TeacherAttendancePage() {
                 .from("attendance")
                 .update(attendanceData)
                 .eq("id", recordId)
-            : client
-                .from("attendance")
-                .insert(attendanceData);
+            : client.from("attendance").insert(attendanceData);
         })
       );
 
@@ -416,356 +942,327 @@ export default function TeacherAttendancePage() {
     (student) => statuses[student.id] === "leave"
   ).length;
 
-  const inputStyle: React.CSSProperties = {
-    width: "100%",
-    padding: "12px",
-    border: "1px solid #dbe4e2",
-    borderRadius: "9px",
-    background: "#ffffff",
-    color: "#183b36",
-    boxSizing: "border-box",
-    fontSize: "14px",
-  };
-
-  const cardStyle: React.CSSProperties = {
-    background: "#ffffff",
-    border: "1px solid #e5eeeb",
-    borderRadius: "13px",
-    padding: "17px",
-    boxShadow: "0 3px 12px rgba(15, 60, 53, 0.04)",
-  };
-
-  const statusColors: Record<AttendanceStatus, string> = {
-    present: "#dcfce7",
-    absent: "#fee2e2",
-    late: "#fef3c7",
-    leave: "#dbeafe",
-  };
-
   if (!authorized) {
     return (
-      <main
-        style={{
-          padding: "25px",
-          maxWidth: "900px",
-          margin: "auto",
-          color: "#183b36",
-        }}
-      >
-        <h2>Teacher Attendance</h2>
-        <p>{notice || "Verifying teacher access..."}</p>
+      <main className="zta-shell">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_ATTENDANCE_CSS }}
+        />
+        <div className="zta-container">
+          <div className="zta-card">
+            <h2 style={{ margin: "0 0 8px", color: "#3a374c" }}>
+              Teacher Attendance
+            </h2>
+            <p style={{ margin: 0, color: "#757285" }}>
+              {notice || "Verifying teacher access..."}
+            </p>
+          </div>
+        </div>
       </main>
     );
   }
 
   return (
-    <main
-      style={{
-        width: "100%",
-        maxWidth: "1100px",
-        margin: "0 auto",
-        padding: "clamp(14px, 3vw, 28px)",
-        boxSizing: "border-box",
-        color: "#183b36",
-      }}
-    >
-      <div style={{ marginBottom: "24px" }}>
-        <p
-          style={{
-            color: "#0f766e",
-            fontSize: "12px",
-            fontWeight: 700,
-            letterSpacing: "1.5px",
-            marginBottom: "7px",
-          }}
-        >
-          ZAMORA TEACHER PORTAL
-        </p>
+    <main className="zta-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_ATTENDANCE_CSS }}
+      />
 
-        <h1
-          style={{
-            fontSize: "clamp(24px, 4vw, 30px)",
-            fontWeight: 800,
-            margin: "0 0 8px",
-          }}
-        >
-          Student Attendance
-        </h1>
+      <div className="zta-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zta-nav">
+          <Link href="/teacher-dashboard" className="zta-back-link">
+            <ArrowLeft size={15} />
+            <span>Back to Teacher Portal</span>
+          </Link>
+          <span className="zta-nav-brand">ZAMORA</span>
+        </nav>
 
-        <p style={{ color: "#64748b", margin: 0 }}>
-          Welcome, {teacherName}. Manage attendance for your assigned classes.
-        </p>
-      </div>
-
-      {notice && (
-        <div
-          role="status"
-          style={{
-            padding: "13px 15px",
-            background: notice.includes("successfully")
-              ? "#dcfce7"
-              : "#eff6ff",
-            color: notice.includes("successfully")
-              ? "#166534"
-              : "#1e40af",
-            borderRadius: "10px",
-            marginBottom: "18px",
-            fontSize: "14px",
-          }}
-        >
-          {notice}
-        </div>
-      )}
-
-      {classes.length === 0 ? (
-        <section style={cardStyle}>
-          <h2 style={{ marginTop: 0 }}>No assigned classes</h2>
-          <p style={{ color: "#64748b" }}>
-            Your administrator must assign a class to your timetable before
-            you can mark attendance.
-          </p>
+        {/* HERO HEADER */}
+        <section className="zta-hero">
+          <div>
+            <span className="zta-pill">
+              <Sparkles size={12} />
+              ZAMORA TEACHER PORTAL
+            </span>
+            <h1 className="zta-title">Student Attendance</h1>
+            <p className="zta-subtitle">
+              Welcome, {teacherName}. Record and review daily attendance for
+              your assigned classes.
+            </p>
+          </div>
         </section>
-      ) : (
-        <>
-          <section
-            style={{
-              ...cardStyle,
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-              gap: "16px",
-              marginBottom: "20px",
-            }}
+
+        {/* NOTICE */}
+        {notice && (
+          <div
+            role="status"
+            className={`zta-notice ${
+              notice.includes("successfully") ? "success" : "info"
+            }`}
           >
-            <label>
-              <strong
-                style={{
-                  display: "block",
-                  marginBottom: "8px",
-                  fontSize: "14px",
-                }}
-              >
-                Select Assigned Class
-              </strong>
+            {notice}
+          </div>
+        )}
 
-              <select
-                style={inputStyle}
-                value={classId}
-                onChange={(event) => setClassId(event.target.value)}
-              >
-                <option value="">Choose a class</option>
-
-                {classes.map((schoolClass) => (
-                  <option key={schoolClass.id} value={schoolClass.id}>
-                    {schoolClass.name}
-                    {schoolClass.section
-                      ? ` - ${schoolClass.section}`
-                      : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              <strong
-                style={{
-                  display: "block",
-                  marginBottom: "8px",
-                  fontSize: "14px",
-                }}
-              >
-                Attendance Date
-              </strong>
-
-              <input
-                type="date"
-                style={inputStyle}
-                value={date}
-                onChange={(event) => setDate(event.target.value)}
-              />
-            </label>
+        {classes.length === 0 ? (
+          <section className="zta-card">
+            <h2 style={{ marginTop: 0, color: "#3a374c" }}>
+              No assigned classes
+            </h2>
+            <p style={{ color: "#757285", marginBottom: 0 }}>
+              Your administrator must assign a class to your timetable before
+              you can mark attendance.
+            </p>
           </section>
-
-          <section
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-              gap: "12px",
-              marginBottom: "20px",
-            }}
-          >
-            {[
-              ["Present", presentCount, "#15803d", "#dcfce7"],
-              ["Absent", absentCount, "#b91c1c", "#fee2e2"],
-              ["Late", lateCount, "#a16207", "#fef3c7"],
-              ["Leave", leaveCount, "#1d4ed8", "#dbeafe"],
-            ].map(([label, count, color, background]) => (
-              <div
-                key={String(label)}
-                style={{
-                  ...cardStyle,
-                  padding: "15px",
-                  background: String(background),
-                  border: "none",
-                }}
-              >
-                <p
-                  style={{
-                    color: String(color),
-                    margin: "0 0 7px",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                  }}
-                >
-                  {label}
-                </p>
-
-                <strong
-                  style={{
-                    fontSize: "26px",
-                    color: String(color),
-                  }}
-                >
-                  {count}
-                </strong>
-              </div>
-            ))}
-          </section>
-
-          <section style={cardStyle}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "10px",
-                marginBottom: "18px",
-              }}
-            >
-              <div>
-                <h2 style={{ fontSize: "19px", margin: "0 0 5px" }}>
-                  Attendance Register
-                </h2>
-
-                <p
-                  style={{
-                    color: "#64748b",
-                    fontSize: "13px",
-                    margin: 0,
-                  }}
-                >
-                  {students.length} students
-                </p>
-              </div>
-            </div>
-
-            {!classId ? (
-              <p style={{ color: "#64748b" }}>
-                Please select an assigned class.
-              </p>
-            ) : loading ? (
-              <p>Loading students and attendance...</p>
-            ) : students.length === 0 ? (
-              <p style={{ color: "#64748b" }}>
-                No students found in this class.
-              </p>
-            ) : (
-              <>
-                <div style={{ overflowX: "auto", width: "100%" }}>
-                  <table
-                    style={{
-                      width: "100%",
-                      minWidth: "480px",
-                      borderCollapse: "collapse",
-                      textAlign: "left",
-                    }}
+        ) : (
+          <>
+            {/* CLASS & DATE FILTER */}
+            <section className="zta-card">
+              <div className="zta-filter-grid">
+                <div>
+                  <label className="zta-label">Select Assigned Class</label>
+                  <select
+                    className="zta-input"
+                    value={classId}
+                    onChange={(event) => setClassId(event.target.value)}
                   >
-                    <thead>
-                      <tr style={{ background: "#f0f7f5" }}>
-                        <th style={{ padding: "12px 10px" }}>Student</th>
-                        <th style={{ padding: "12px 10px" }}>
-                          Admission No.
-                        </th>
-                        <th style={{ padding: "12px 10px" }}>Status</th>
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {students.map((student) => {
-                        const status = statuses[student.id] || "present";
-
-                        return (
-                          <tr
-                            key={student.id}
-                            style={{
-                              borderBottom: "1px solid #e5eeeb",
-                            }}
-                          >
-                            <td style={{ padding: "12px 10px" }}>
-                              <strong>
-                                {student.full_name || "Unnamed"}
-                              </strong>
-                            </td>
-
-                            <td style={{ padding: "12px 10px" }}>
-                              {student.admission_no}
-                            </td>
-
-                            <td style={{ padding: "12px 10px" }}>
-                              <select
-                                value={status}
-                                onChange={(event) =>
-                                  changeStatus(
-                                    student.id,
-                                    event.target.value as AttendanceStatus
-                                  )
-                                }
-                                style={{
-                                  ...inputStyle,
-                                  minWidth: "125px",
-                                  background: statusColors[status],
-                                  fontWeight: 600,
-                                  padding: "9px",
-                                }}
-                              >
-                                <option value="present">Present</option>
-                                <option value="absent">Absent</option>
-                                <option value="late">Late</option>
-                                <option value="leave">Leave</option>
-                              </select>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                    <option value="">Choose a class</option>
+                    {classes.map((schoolClass) => (
+                      <option key={schoolClass.id} value={schoolClass.id}>
+                        {schoolClass.name}
+                        {schoolClass.section
+                          ? ` - ${schoolClass.section}`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={saveAttendance}
-                  disabled={saving || loading}
-                  style={{
-                    width: "100%",
-                    maxWidth: "260px",
-                    marginTop: "22px",
-                    padding: "13px 20px",
-                    background: saving ? "#64748b" : "#123c35",
-                    color: "#ffffff",
-                    border: "none",
-                    borderRadius: "9px",
-                    fontSize: "14px",
-                    fontWeight: 700,
-                    cursor: saving ? "not-allowed" : "pointer",
-                  }}
+                <div>
+                  <label className="zta-label">Attendance Date</label>
+                  <input
+                    type="date"
+                    className="zta-input"
+                    value={date}
+                    onChange={(event) => setDate(event.target.value)}
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* 4-COLUMN ATTENDANCE SUMMARY */}
+            <section className="zta-stats-grid">
+              <div className="zta-stat present">
+                <p className="zta-stat-label">Present</p>
+                <div className="zta-stat-num">{presentCount}</div>
+              </div>
+
+              <div className="zta-stat absent">
+                <p className="zta-stat-label">Absent</p>
+                <div className="zta-stat-num">{absentCount}</div>
+              </div>
+
+              <div className="zta-stat late">
+                <p className="zta-stat-label">Late</p>
+                <div className="zta-stat-num">{lateCount}</div>
+              </div>
+
+              <div className="zta-stat leave">
+                <p className="zta-stat-label">Leave</p>
+                <div className="zta-stat-num">{leaveCount}</div>
+              </div>
+            </section>
+
+            {/* ATTENDANCE REGISTER */}
+            <section className="zta-card">
+              <div className="zta-register-head">
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: 11 }}
                 >
-                  {saving ? "Saving Attendance..." : "Save Attendance"}
-                </button>
-              </>
-            )}
-          </section>
-        </>
-      )}
+                  <div
+                    style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 11,
+                      border: "1px solid #e6d7b8",
+                      background: "#fcf6e8",
+                      color: "#9b7435",
+                      display: "grid",
+                      placeItems: "center",
+                    }}
+                  >
+                    <CalendarCheck size={19} />
+                  </div>
+                  <div>
+                    <h2 className="zta-register-title">Attendance Register</h2>
+                    <p className="zta-register-sub">
+                      <Users
+                        size={12}
+                        style={{
+                          display: "inline",
+                          marginRight: 4,
+                          verticalAlign: "middle",
+                        }}
+                      />
+                      {students.length} students enrolled
+                    </p>
+                  </div>
+                </div>
+
+                {students.length > 0 && (
+                  <button
+                    type="button"
+                    className="zta-btn-outline"
+                    onClick={markAllPresent}
+                  >
+                    <CheckCircle2 size={14} />
+                    <span>Mark All Present</span>
+                  </button>
+                )}
+              </div>
+
+              {!classId ? (
+                <div className="zta-empty">
+                  Please select an assigned class above to load students.
+                </div>
+              ) : loading ? (
+                <div className="zta-empty">
+                  Loading students and attendance records...
+                </div>
+              ) : students.length === 0 ? (
+                <div className="zta-empty">
+                  No students found in this class.
+                </div>
+              ) : (
+                <>
+                  {/* MOBILE STUDENT CARDS */}
+                  <div className="zta-mobile-list">
+                    {students.map((student) => {
+                      const currentStatus =
+                        statuses[student.id] || "present";
+
+                      return (
+                        <article
+                          key={student.id}
+                          className="zta-student-card"
+                        >
+                          <div className="zta-student-top">
+                            <div className="zta-avatar">
+                              {getInitials(student.full_name)}
+                            </div>
+                            <div>
+                              <h3 className="zta-student-name">
+                                {student.full_name || "Unnamed Student"}
+                              </h3>
+                              <p className="zta-student-adm">
+                                Adm. No: {student.admission_no || "—"}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="zta-pill-group">
+                            {STATUS_OPTIONS.map((opt) => (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() =>
+                                  changeStatus(student.id, opt)
+                                }
+                                className={`zta-status-btn ${
+                                  currentStatus === opt
+                                    ? `active ${opt}`
+                                    : ""
+                                }`}
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  {/* DESKTOP REGISTER TABLE */}
+                  <div className="zta-table-wrap">
+                    <table className="zta-table">
+                      <thead>
+                        <tr>
+                          <th>Student</th>
+                          <th>Admission No.</th>
+                          <th>Attendance Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {students.map((student) => {
+                          const currentStatus =
+                            statuses[student.id] || "present";
+
+                          return (
+                            <tr key={student.id}>
+                              <td>
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 11,
+                                  }}
+                                >
+                                  <div className="zta-avatar">
+                                    {getInitials(student.full_name)}
+                                  </div>
+                                  <strong style={{ color: "#363447" }}>
+                                    {student.full_name || "Unnamed"}
+                                  </strong>
+                                </div>
+                              </td>
+                              <td>{student.admission_no}</td>
+                              <td>
+                                <div className="zta-desktop-pills">
+                                  {STATUS_OPTIONS.map((opt) => (
+                                    <button
+                                      key={opt}
+                                      type="button"
+                                      onClick={() =>
+                                        changeStatus(student.id, opt)
+                                      }
+                                      className={`zta-status-btn ${
+                                        currentStatus === opt
+                                          ? `active ${opt}`
+                                          : ""
+                                      }`}
+                                    >
+                                      {opt}
+                                    </button>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="zta-save-bar">
+                    <button
+                      type="button"
+                      onClick={saveAttendance}
+                      disabled={saving || loading}
+                      className="zta-btn-save"
+                    >
+                      {saving
+                        ? "Saving Attendance..."
+                        : "Save Attendance"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          </>
+        )}
+      </div>
     </main>
   );
 }
