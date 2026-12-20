@@ -1,11 +1,9 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
-import type { FormEvent, CSSProperties } from "react";
+import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
-import ManagementLayout from "../components/ManagementLayout";
 
 type Institution = {
   id: string;
@@ -57,24 +55,6 @@ const emptyBalance: Balance = {
   balance: 0,
 };
 
-const fieldStyle: CSSProperties = {
-  display: "block",
-  width: "100%",
-  padding: 11,
-  marginTop: 6,
-  border: "1px solid #e8eeeb",
-  borderRadius: 8,
-  font: "inherit",
-  background: "#fff",
-};
-
-const tableStyle: CSSProperties = {
-  width: "100%",
-  borderCollapse: "collapse",
-  textAlign: "left",
-  fontSize: 12,
-};
-
 const money = (value: number) =>
   `Rs. ${Number(value || 0).toLocaleString("en-PK", {
     maximumFractionDigits: 2,
@@ -89,6 +69,663 @@ const formatDate = (value: string | null) => {
     year: "numeric",
   });
 };
+
+const ZAMORA_FEES_CSS = `
+  .zamora-fees-page {
+    width: 100%;
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 24px 16px 60px;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .zamora-fees-page *,
+  .zamora-fees-page *::before,
+  .zamora-fees-page *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-fees-page {
+      padding: 32px 24px 72px;
+    }
+  }
+
+  /* Hero Banner */
+  .zf-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 22px;
+    margin-bottom: 20px;
+    border: 1px solid #dfc99f;
+    border-radius: 18px;
+    background:
+      radial-gradient(ellipse at 90% 10%, #f1dfbb 0%, transparent 42%),
+      radial-gradient(ellipse at 10% 100%, #e9e7f3 0%, transparent 45%),
+      linear-gradient(120deg, #fffdf7 0%, #f7f0e3 55%, #f4edf0 100%);
+    box-shadow: 0 10px 28px rgba(128, 107, 66, 0.08), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zf-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 34px;
+    }
+  }
+
+  .zf-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 11px;
+    margin-bottom: 10px;
+    border: 1px solid #ddc99f;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.85);
+    color: #92713f;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zf-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #c5a05d;
+  }
+
+  .zf-title {
+    margin: 0;
+    color: #454258;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    line-height: 1.2;
+  }
+
+  @media (min-width: 640px) {
+    .zf-title {
+      font-size: 28px;
+    }
+  }
+
+  .zf-subtitle {
+    margin: 6px 0 0;
+    max-width: 580px;
+    color: #7d798a;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  /* Notice Banner */
+  .zf-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #dfc99f;
+    border-radius: 14px;
+    background: #fdf8ee;
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .zf-notice-close {
+    border: 0;
+    background: transparent;
+    color: #8c682b;
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1;
+  }
+
+  /* KPI Summary Cards */
+  .zf-stats-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 720px) {
+    .zf-stats-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zf-stat-card {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  .zf-stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 16px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zf-stat-card.gold::before {
+    background: linear-gradient(90deg, #efd18f, #bf934c);
+  }
+
+  .zf-stat-card.green::before {
+    background: linear-gradient(90deg, #70b99a, #31866a);
+  }
+
+  .zf-stat-card.amber::before {
+    background: linear-gradient(90deg, #e7a977, #c26a32);
+  }
+
+  .zf-stat-label {
+    margin: 0;
+    color: #85899b;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+  }
+
+  .zf-stat-value {
+    margin: 6px 0 0;
+    color: #3d3a4f;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  .zf-stat-icon {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+  }
+
+  .zf-stat-icon.gold {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zf-stat-icon.green {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  .zf-stat-icon.amber {
+    background: #fcebe0;
+    color: #ba642d;
+  }
+
+  /* Forms Grid (Side-by-side on large screens) */
+  .zf-forms-layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 18px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 900px) {
+    .zf-forms-layout {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+  }
+
+  /* Panels */
+  .zf-panel {
+    padding: 20px;
+    margin-bottom: 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  .zf-forms-layout .zf-panel {
+    margin-bottom: 0;
+  }
+
+  @media (min-width: 640px) {
+    .zf-panel {
+      padding: 24px;
+    }
+  }
+
+  .zf-panel-title {
+    margin: 0;
+    color: #454258;
+    font-size: 17px;
+    font-weight: 800;
+  }
+
+  .zf-panel-subtitle {
+    margin: 5px 0 0;
+    color: #85899b;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .zf-form-fields {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-top: 18px;
+  }
+
+  .zf-two-col {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  @media (min-width: 520px) {
+    .zf-two-col {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .zf-label {
+    display: block;
+    margin-bottom: 7px;
+    color: #5c576b;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+
+  .zf-input,
+  .zf-select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid #e3d8c5;
+    border-radius: 12px;
+    background: #ffffff;
+    color: #30344b;
+    font-family: inherit;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zf-input:focus,
+  .zf-select:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  .zf-selected-box {
+    padding: 13px 15px;
+    border: 1px solid #e2d2b5;
+    border-radius: 12px;
+    background: #fdf8ee;
+    color: #454258;
+    font-size: 13px;
+  }
+
+  .zf-selected-box p {
+    margin: 5px 0 0;
+    color: #8c682b;
+  }
+
+  /* Buttons */
+  .zf-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 46px;
+    padding: 0 20px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(167, 134, 75, 0.25);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zf-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(167, 134, 75, 0.35);
+  }
+
+  .zf-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .zf-btn-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 7px 14px;
+    border: 1px solid #dfc99f;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #7c5e2c;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .zf-btn-outline:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  /* Data Cards & Responsive Tables */
+  .zf-list-card {
+    overflow: hidden;
+    margin-bottom: 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: #fffefa;
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  .zf-list-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 20px;
+    border-bottom: 1px solid #ebe2d2;
+    background: linear-gradient(120deg, #fffdf8, #f8f2e6);
+  }
+
+  .zf-desktop-table-wrap {
+    display: none;
+  }
+
+  .zf-mobile-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  @media (min-width: 768px) {
+    .zf-desktop-table-wrap {
+      display: block;
+      overflow-x: auto;
+    }
+
+    .zf-mobile-list {
+      display: none;
+    }
+  }
+
+  .zf-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+
+  .zf-table th {
+    padding: 13px 18px;
+    border-bottom: 1px solid #ebe2d2;
+    background: #faf5eb;
+    color: #8b734b;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .zf-table td {
+    padding: 14px 18px;
+    border-bottom: 1px solid #f2ece0;
+    color: #3d3a4f;
+    font-size: 13.5px;
+    vertical-align: middle;
+  }
+
+  .zf-table tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .zf-table tr:hover td {
+    background: #fffcf5;
+  }
+
+  /* Mobile Record Item */
+  .zf-mobile-item {
+    padding: 16px 18px;
+    border-bottom: 1px solid #f2ece0;
+  }
+
+  .zf-mobile-item:last-child {
+    border-bottom: 0;
+  }
+
+  .zf-mobile-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .zf-student-title {
+    margin: 0;
+    color: #3d3a4f;
+    font-size: 14.5px;
+    font-weight: 800;
+  }
+
+  .zf-mobile-meta {
+    margin: 4px 0 0;
+    color: #85899b;
+    font-size: 12px;
+  }
+
+  .zf-mobile-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid #efe7d8;
+    border-radius: 11px;
+    background: #fcf9f2;
+  }
+
+  .zf-metric-label {
+    display: block;
+    color: #85899b;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .zf-metric-val {
+    display: block;
+    margin-top: 2px;
+    color: #3d3a4f;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  /* Status Pills */
+  .zf-status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .zf-status-pill.paid {
+    border: 1px solid #c5e6d5;
+    background: #e4f4ec;
+    color: #2b7556;
+  }
+
+  .zf-status-pill.partial {
+    border: 1px solid #ecd8ac;
+    background: #fdf6e7;
+    color: #8c682b;
+  }
+
+  .zf-status-pill.unpaid {
+    border: 1px solid #f4c7cb;
+    background: #fff1f2;
+    color: #b42318;
+  }
+
+  .zf-empty-msg {
+    padding: 24px 20px;
+    margin: 0;
+    color: #85899b;
+    font-size: 13.5px;
+  }
+
+  /* Print Styles */
+  .receipt-print-root {
+    display: none;
+  }
+
+  @page receiptA5 {
+    size: A5 portrait;
+    margin: 8mm;
+  }
+
+  @page receiptA6 {
+    size: A6 portrait;
+    margin: 5mm;
+  }
+
+  @page receipt80 {
+    size: 80mm auto;
+    margin: 3mm;
+  }
+
+  @page receipt58 {
+    size: 58mm auto;
+    margin: 2mm;
+  }
+
+  @media print {
+    body * {
+      visibility: hidden !important;
+    }
+
+    .receipt-print-root,
+    .receipt-print-root * {
+      visibility: visible !important;
+    }
+
+    .receipt-print-root {
+      display: block !important;
+      position: absolute !important;
+      left: 0 !important;
+      top: 0 !important;
+      margin: 0 !important;
+      box-shadow: none !important;
+      border: none !important;
+      color: #111 !important;
+      background: #fff !important;
+    }
+
+    .receipt-print-root.receipt-a5 {
+      page: receiptA5;
+      width: 148mm !important;
+      padding: 4mm !important;
+    }
+
+    .receipt-print-root.receipt-a6 {
+      page: receiptA6;
+      width: 105mm !important;
+      padding: 2mm !important;
+    }
+
+    .receipt-print-root.receipt-80mm {
+      page: receipt80;
+      width: 74mm !important;
+      padding: 1mm !important;
+      font-size: 11px !important;
+    }
+
+    .receipt-print-root.receipt-58mm {
+      page: receipt58;
+      width: 54mm !important;
+      padding: 1mm !important;
+      font-size: 10px !important;
+    }
+
+    .receipt-print-root h2 {
+      font-size: 19px !important;
+    }
+
+    .receipt-print-root.receipt-80mm h2,
+    .receipt-print-root.receipt-58mm h2 {
+      font-size: 15px !important;
+    }
+
+    .receipt-print-root table {
+      width: 100% !important;
+      border-collapse: collapse !important;
+    }
+
+    .receipt-print-root td,
+    .receipt-print-root th {
+      padding: 5px 2px !important;
+      border-bottom: 1px solid #bbb !important;
+      text-align: left !important;
+    }
+
+    .receipt-print-root.receipt-80mm td,
+    .receipt-print-root.receipt-80mm th,
+    .receipt-print-root.receipt-58mm td,
+    .receipt-print-root.receipt-58mm th {
+      padding: 3px 1px !important;
+      font-size: 9px !important;
+    }
+
+    .no-print {
+      display: none !important;
+    }
+  }
+`;
 
 export default function FeesPage() {
   const router = useRouter();
@@ -130,7 +767,9 @@ export default function FeesPage() {
     const student = students.find((item) => item.id === id);
 
     return student
-      ? `${student.full_name || "Unnamed"} (${student.admission_no || "No admission number"})`
+      ? `${student.full_name || "Unnamed"} (${
+          student.admission_no || "No admission number"
+        })`
       : "Student not found";
   };
 
@@ -260,8 +899,7 @@ export default function FeesPage() {
         return;
       }
 
-      const { data: authData, error: authError } =
-        await client.auth.getUser();
+      const { data: authData, error: authError } = await client.auth.getUser();
 
       if (authError || !authData.user) {
         await client.auth.signOut();
@@ -317,9 +955,7 @@ export default function FeesPage() {
         }
       } else {
         if (!profile.institution_id) {
-          setNotice(
-            "Your administrator account has no institution assigned."
-          );
+          setNotice("Your administrator account has no institution assigned.");
           setLoading(false);
           return;
         }
@@ -463,9 +1099,7 @@ export default function FeesPage() {
         student_id: selectedRecord.student_id,
         amount: amountToPay,
         payment_method: paymentMethod,
-        payment_date: new Date(
-          `${paymentDate}T12:00:00`
-        ).toISOString(),
+        payment_date: new Date(`${paymentDate}T12:00:00`).toISOString(),
         received_by: userId,
         notes: paymentNotes.trim() || null,
       })
@@ -501,35 +1135,25 @@ export default function FeesPage() {
   }
 
   const totalCollected = records.reduce(
-    (sum, record) =>
-      sum + getBalance(record.id).total_payments,
+    (sum, record) => sum + getBalance(record.id).total_payments,
     0
   );
 
   const totalOutstanding = records.reduce(
-    (sum, record) =>
-      sum + getBalance(record.id).balance,
+    (sum, record) => sum + getBalance(record.id).balance,
     0
   );
 
-  const selectedFee = records.find(
-    (record) => record.id === selectedFeeId
-  );
+  const selectedFee = records.find((record) => record.id === selectedFeeId);
 
-  const selectedBalance = selectedFee
-    ? getBalance(selectedFee.id).balance
-    : 0;
+  const selectedBalance = selectedFee ? getBalance(selectedFee.id).balance : 0;
 
   const receiptFee = receiptPayment
-    ? records.find(
-        (record) => record.id === receiptPayment.fee_record_id
-      )
+    ? records.find((record) => record.id === receiptPayment.fee_record_id)
     : undefined;
 
   const receiptStudent = receiptPayment
-    ? students.find(
-        (student) => student.id === receiptPayment.student_id
-      )
+    ? students.find((student) => student.id === receiptPayment.student_id)
     : undefined;
 
   const receiptBalance = receiptFee
@@ -538,384 +1162,402 @@ export default function FeesPage() {
 
   if (!authorized) {
     return (
-      <div style={{ padding: 30 }}>
-        {notice || "Verifying administrator access..."}
-      </div>
+      <main className="zamora-fees-page">
+        <style dangerouslySetInnerHTML={{ __html: ZAMORA_FEES_CSS }} />
+        <section className="zf-hero">
+          <div>
+            <div className="zf-badge">
+              <span className="zf-badge-dot" />
+              ZAMORA Management
+            </div>
+            <h1 className="zf-title">Fee Management</h1>
+            <p className="zf-subtitle">
+              {notice || "Verifying administrator access..."}
+            </p>
+          </div>
+        </section>
+      </main>
     );
   }
 
   return (
-    <ManagementLayout
-      title="Fee Management"
-      description="Manage fee records, outstanding balances and student payments."
-    >
-      <style jsx global>{`
-        .receipt-print-root {
-          display: none;
-        }
+    <main className="zamora-fees-page">
+      <style dangerouslySetInnerHTML={{ __html: ZAMORA_FEES_CSS }} />
 
-        @page receiptA5 {
-          size: A5 portrait;
-          margin: 8mm;
-        }
-
-        @page receiptA6 {
-          size: A6 portrait;
-          margin: 5mm;
-        }
-
-        @page receipt80 {
-          size: 80mm auto;
-          margin: 3mm;
-        }
-
-        @page receipt58 {
-          size: 58mm auto;
-          margin: 2mm;
-        }
-
-        @media print {
-          body * {
-            visibility: hidden !important;
-          }
-
-          .receipt-print-root,
-          .receipt-print-root * {
-            visibility: visible !important;
-          }
-
-          .receipt-print-root {
-            display: block !important;
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            margin: 0 !important;
-            box-shadow: none !important;
-            border: none !important;
-            color: #111 !important;
-            background: #fff !important;
-          }
-
-          .receipt-print-root.receipt-a5 {
-            page: receiptA5;
-            width: 148mm !important;
-            padding: 4mm !important;
-          }
-
-          .receipt-print-root.receipt-a6 {
-            page: receiptA6;
-            width: 105mm !important;
-            padding: 2mm !important;
-          }
-
-          .receipt-print-root.receipt-80mm {
-            page: receipt80;
-            width: 74mm !important;
-            padding: 1mm !important;
-            font-size: 11px !important;
-          }
-
-          .receipt-print-root.receipt-58mm {
-            page: receipt58;
-            width: 54mm !important;
-            padding: 1mm !important;
-            font-size: 10px !important;
-          }
-
-          .receipt-print-root h2 {
-            font-size: 19px !important;
-          }
-
-          .receipt-print-root.receipt-80mm h2,
-          .receipt-print-root.receipt-58mm h2 {
-            font-size: 15px !important;
-          }
-
-          .receipt-print-root table {
-            width: 100% !important;
-            border-collapse: collapse !important;
-          }
-
-          .receipt-print-root td,
-          .receipt-print-root th {
-            padding: 5px 2px !important;
-            border-bottom: 1px solid #bbb !important;
-            text-align: left !important;
-          }
-
-          .receipt-print-root.receipt-80mm td,
-          .receipt-print-root.receipt-80mm th,
-          .receipt-print-root.receipt-58mm td,
-          .receipt-print-root.receipt-58mm th {
-            padding: 3px 1px !important;
-            font-size: 9px !important;
-          }
-
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
-      {notice && (
-        <div className="notice">
-          <span>{notice}</span>
-          <button onClick={() => setNotice("")}>×</button>
-        </div>
-      )}
-
-      {userRole === "platform_owner" && (
-        <section className="panel" style={{ marginBottom: 18 }}>
-          <h2>Select institution</h2>
-          <select
-            value={selectedInstitutionId}
-            onChange={(event) =>
-              void changeInstitution(event.target.value)
-            }
-            style={fieldStyle}
-          >
-            <option value="">Select institution</option>
-            {institutions.map((institution) => (
-              <option key={institution.id} value={institution.id}>
-                {institution.name}
-              </option>
-            ))}
-          </select>
-        </section>
-      )}
-
-      <div className="stats-grid">
-        <div className="stat-card">
-          <div className="stat-top">Total fee records</div>
-          <div className="stat-value">{records.length}</div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-top">Total collected</div>
-          <div className="stat-value">{money(totalCollected)}</div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-top">Outstanding balance</div>
-          <div className="stat-value">{money(totalOutstanding)}</div>
-        </div>
-      </div>
-
-      <section className="panel" style={{ marginBottom: 18 }}>
-        <div className="panel-head">
-          <div>
-            <h2>Add fee record</h2>
-            <p>Create a fee bill for a student.</p>
+      {/* HERO BANNER */}
+      <section className="zf-hero no-print">
+        <div>
+          <div className="zf-badge">
+            <span className="zf-badge-dot" />
+            ZAMORA Management
           </div>
+          <h1 className="zf-title">Fee Management</h1>
+          <p className="zf-subtitle">
+            Manage fee records, outstanding balances, partial installments, and
+            student payment receipts.
+          </p>
         </div>
+      </section>
 
-        <form
-          onSubmit={addFee}
-          style={{
-            display: "grid",
-            gap: 12,
-            marginTop: 18,
-          }}
-        >
-          <label>
-            Student
+      {/* NOTICE BANNER */}
+      {notice && (
+        <div role="status" className="zf-notice no-print">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice("")}
+            className="zf-notice-close"
+            aria-label="Dismiss notice"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* INSTITUTION SELECTOR FOR PLATFORM OWNER */}
+      {userRole === "platform_owner" && (
+        <section className="zf-panel no-print">
+          <h2 className="zf-panel-title">Select Institution</h2>
+          <p className="zf-panel-subtitle">
+            Switch between institutions to view and manage fee ledgers.
+          </p>
+          <div style={{ marginTop: 14 }}>
             <select
-              required
-              value={studentId}
-              onChange={(event) =>
-                setStudentId(event.target.value)
-              }
-              style={fieldStyle}
+              value={selectedInstitutionId}
+              onChange={(event) => void changeInstitution(event.target.value)}
+              className="zf-select"
             >
-              <option value="">Select student</option>
-              {students.map((student) => (
-                <option key={student.id} value={student.id}>
-                  {student.full_name || "Unnamed"} —{" "}
-                  {student.admission_no || "No admission number"}
+              <option value="">Select institution</option>
+              {institutions.map((institution) => (
+                <option key={institution.id} value={institution.id}>
+                  {institution.name}
                 </option>
               ))}
             </select>
-          </label>
+          </div>
+        </section>
+      )}
 
-          <label>
-            Amount (Rs.)
-            <input
-              required
-              type="number"
-              min="0.01"
-              step="0.01"
-              value={amount}
-              onChange={(event) =>
-                setAmount(event.target.value)
-              }
-              placeholder="Enter amount"
-              style={fieldStyle}
-            />
-          </label>
-
-          <label>
-            Due date
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(event) =>
-                setDueDate(event.target.value)
-              }
-              style={fieldStyle}
-            />
-          </label>
-
-          <button
-            className="primary-btn"
-            type="submit"
-            disabled={saving || !selectedInstitutionId}
-          >
-            {saving ? "Saving..." : "Add fee record"}
-          </button>
-        </form>
-      </section>
-
-      <section className="panel" style={{ marginBottom: 18 }}>
-        <div className="panel-head">
+      {/* KPI SUMMARY CARDS */}
+      <section className="zf-stats-grid no-print">
+        <div className="zf-stat-card gold">
           <div>
-            <h2>Receive payment</h2>
-            <p>
-              Accept full or partial payments. Each payment gets a
-              separate receipt.
-            </p>
+            <p className="zf-stat-label">Total Fee Records</p>
+            <p className="zf-stat-value">{loading ? "-" : records.length}</p>
+          </div>
+          <div className="zf-stat-icon gold">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              aria-hidden="true"
+            >
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="16" y1="13" x2="8" y2="13" />
+              <line x1="16" y1="17" x2="8" y2="17" />
+            </svg>
           </div>
         </div>
 
-        <form
-          onSubmit={recordPayment}
-          style={{
-            display: "grid",
-            gap: 12,
-            marginTop: 18,
-          }}
-        >
-          <label>
-            Fee record
-            <select
-              required
-              value={selectedFeeId}
-              onChange={(event) => {
-                setSelectedFeeId(event.target.value);
-                setPaymentAmount("");
-              }}
-              style={fieldStyle}
+        <div className="zf-stat-card green">
+          <div>
+            <p className="zf-stat-label">Total Collected</p>
+            <p className="zf-stat-value">
+              {loading ? "-" : money(totalCollected)}
+            </p>
+          </div>
+          <div className="zf-stat-icon green">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              aria-hidden="true"
             >
-              <option value="">Select fee record</option>
-              {records
-                .filter(
-                  (record) => getBalance(record.id).balance > 0
-                )
-                .map((record) => (
-                  <option key={record.id} value={record.id}>
-                    {studentName(record.student_id)} —{" "}
-                    {money(getBalance(record.id).balance)} due
-                  </option>
-                ))}
-            </select>
-          </label>
+              <path d="m5 12 4 4L19 6" />
+            </svg>
+          </div>
+        </div>
 
-          {selectedFee && (
-            <div
-              style={{
-                padding: 12,
-                background: "#f5f7f6",
-                borderRadius: 8,
-              }}
+        <div className="zf-stat-card amber">
+          <div>
+            <p className="zf-stat-label">Outstanding Balance</p>
+            <p className="zf-stat-value">
+              {loading ? "-" : money(totalOutstanding)}
+            </p>
+          </div>
+          <div className="zf-stat-icon amber">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
             >
-              <strong>
-                {studentName(selectedFee.student_id)}
-              </strong>
-              <p style={{ margin: "8px 0 0" }}>
-                Outstanding:{" "}
-                <strong>{money(selectedBalance)}</strong>
-              </p>
-            </div>
-          )}
-
-          <label>
-            Payment amount (Rs.)
-            <input
-              required
-              type="number"
-              min="0.01"
-              max={selectedBalance || undefined}
-              step="0.01"
-              value={paymentAmount}
-              onChange={(event) =>
-                setPaymentAmount(event.target.value)
-              }
-              placeholder="Enter amount received"
-              style={fieldStyle}
-            />
-          </label>
-
-          <label>
-            Payment method
-            <select
-              value={paymentMethod}
-              onChange={(event) =>
-                setPaymentMethod(event.target.value)
-              }
-              style={fieldStyle}
-            >
-              <option value="cash">Cash</option>
-              <option value="bank">Bank</option>
-              <option value="online">Online</option>
-              <option value="card">Card</option>
-              <option value="cheque">Cheque</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
-
-          <label>
-            Payment date
-            <input
-              required
-              type="date"
-              value={paymentDate}
-              onChange={(event) =>
-                setPaymentDate(event.target.value)
-              }
-              style={fieldStyle}
-            />
-          </label>
-
-          <label>
-            Notes (optional)
-            <input
-              value={paymentNotes}
-              onChange={(event) =>
-                setPaymentNotes(event.target.value)
-              }
-              placeholder="Payment notes"
-              style={fieldStyle}
-            />
-          </label>
-
-          <button
-            className="primary-btn"
-            type="submit"
-            disabled={saving || !selectedFeeId}
-          >
-            {saving ? "Recording..." : "Record payment"}
-          </button>
-        </form>
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </div>
+        </div>
       </section>
 
-      <section className="panel" style={{ marginBottom: 18 }}>
-        <div className="panel-head">
+      {/* FORMS SECTION: ADD FEE + RECEIVE PAYMENT */}
+      <div className="zf-forms-layout no-print">
+        {/* ADD FEE RECORD */}
+        <section className="zf-panel">
+          <h2 className="zf-panel-title">Add Fee Record</h2>
+          <p className="zf-panel-subtitle">Create a new fee bill for a student.</p>
+
+          <form onSubmit={addFee} className="zf-form-fields">
+            <div>
+              <label className="zf-label">Student</label>
+              <select
+                required
+                value={studentId}
+                onChange={(event) => setStudentId(event.target.value)}
+                className="zf-select"
+              >
+                <option value="">Select student</option>
+                {students.map((student) => (
+                  <option key={student.id} value={student.id}>
+                    {student.full_name || "Unnamed"} —{" "}
+                    {student.admission_no || "No admission number"}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="zf-two-col">
+              <div>
+                <label className="zf-label">Amount (Rs.)</label>
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  placeholder="Enter amount"
+                  className="zf-input"
+                />
+              </div>
+
+              <div>
+                <label className="zf-label">Due Date</label>
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(event) => setDueDate(event.target.value)}
+                  className="zf-input"
+                />
+              </div>
+            </div>
+
+            <button
+              className="zf-btn-primary"
+              type="submit"
+              disabled={saving || !selectedInstitutionId}
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.3"
+                aria-hidden="true"
+              >
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              {saving ? "Saving..." : "Add Fee Record"}
+            </button>
+          </form>
+        </section>
+
+        {/* RECEIVE PAYMENT */}
+        <section className="zf-panel">
+          <h2 className="zf-panel-title">Receive Payment</h2>
+          <p className="zf-panel-subtitle">
+            Accept full or partial payments. Each payment generates a receipt.
+          </p>
+
+          <form onSubmit={recordPayment} className="zf-form-fields">
+            <div>
+              <label className="zf-label">Fee Record</label>
+              <select
+                required
+                value={selectedFeeId}
+                onChange={(event) => {
+                  setSelectedFeeId(event.target.value);
+                  setPaymentAmount("");
+                }}
+                className="zf-select"
+              >
+                <option value="">Select fee record</option>
+                {records
+                  .filter((record) => getBalance(record.id).balance > 0)
+                  .map((record) => (
+                    <option key={record.id} value={record.id}>
+                      {studentName(record.student_id)} —{" "}
+                      {money(getBalance(record.id).balance)} due
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            {selectedFee && (
+              <div className="zf-selected-box">
+                <strong>{studentName(selectedFee.student_id)}</strong>
+                <p>
+                  Outstanding Balance:{" "}
+                  <strong>{money(selectedBalance)}</strong>
+                </p>
+              </div>
+            )}
+
+            <div className="zf-two-col">
+              <div>
+                <label className="zf-label">Payment Amount (Rs.)</label>
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  max={selectedBalance || undefined}
+                  step="0.01"
+                  value={paymentAmount}
+                  onChange={(event) => setPaymentAmount(event.target.value)}
+                  placeholder="Enter amount received"
+                  className="zf-input"
+                />
+              </div>
+
+              <div>
+                <label className="zf-label">Payment Method</label>
+                <select
+                  value={paymentMethod}
+                  onChange={(event) => setPaymentMethod(event.target.value)}
+                  className="zf-select"
+                >
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank</option>
+                  <option value="online">Online</option>
+                  <option value="card">Card</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="zf-two-col">
+              <div>
+                <label className="zf-label">Payment Date</label>
+                <input
+                  required
+                  type="date"
+                  value={paymentDate}
+                  onChange={(event) => setPaymentDate(event.target.value)}
+                  className="zf-input"
+                />
+              </div>
+
+              <div>
+                <label className="zf-label">Notes (Optional)</label>
+                <input
+                  value={paymentNotes}
+                  onChange={(event) => setPaymentNotes(event.target.value)}
+                  placeholder="Payment notes"
+                  className="zf-input"
+                />
+              </div>
+            </div>
+
+            <button
+              className="zf-btn-primary"
+              type="submit"
+              disabled={saving || !selectedFeeId}
+            >
+              {saving ? "Recording..." : "Record Payment"}
+            </button>
+          </form>
+        </section>
+      </div>
+
+      {/* PRINT RECEIPT PANEL (WHEN SELECTED) */}
+      {receiptPayment && (
+        <section className="zf-panel no-print" style={{ borderColor: "#c5a05d" }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+          >
+            <div>
+              <h2 className="zf-panel-title">Print Payment Receipt</h2>
+              <p className="zf-panel-subtitle">
+                Receipt Number: <strong>{receiptPayment.receipt_no}</strong>
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="zf-btn-outline"
+              onClick={() => setReceiptPayment(null)}
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="zf-form-fields">
+            <div>
+              <label className="zf-label">Receipt Paper Size</label>
+              <select
+                value={receiptFormat}
+                onChange={(event) => setReceiptFormat(event.target.value)}
+                className="zf-select"
+              >
+                <option value="a5">A5 paper</option>
+                <option value="a6">A6 paper</option>
+                <option value="80mm">80mm thermal printer</option>
+                <option value="58mm">58mm thermal printer</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              className="zf-btn-primary"
+              onClick={printReceipt}
+            >
+              Print Receipt
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* FEE RECORDS SECTION */}
+      <section className="zf-list-card no-print">
+        <div className="zf-list-head">
           <div>
-            <h2>Fee records</h2>
-            <p>Current fees and outstanding balances.</p>
+            <h2 className="zf-panel-title">Fee Records</h2>
+            <p className="zf-panel-subtitle">
+              Current student fee bills and outstanding balances.
+            </p>
           </div>
 
           <button
-            className="outline-btn"
+            type="button"
+            className="zf-btn-outline"
             onClick={() => {
               if (supabase && selectedInstitutionId) {
                 void loadData(selectedInstitutionId, supabase);
@@ -927,151 +1569,219 @@ export default function FeesPage() {
         </div>
 
         {loading ? (
-          <p>Loading fee records...</p>
+          <p className="zf-empty-msg">Loading fee records...</p>
         ) : records.length === 0 ? (
-          <p>No fee records found for this institution.</p>
+          <p className="zf-empty-msg">
+            No fee records found for this institution.
+          </p>
         ) : (
-          <div style={{ overflowX: "auto", marginTop: 15 }}>
-            <table style={tableStyle}>
-              <thead>
-                <tr>
-                  <th>Student</th>
-                  <th>Fee</th>
-                  <th>Paid</th>
-                  <th>Balance</th>
-                  <th>Due date</th>
-                  <th>Receipt</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
+          <>
+            {/* DESKTOP TABLE */}
+            <div className="zf-desktop-table-wrap">
+              <table className="zf-table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Fee</th>
+                    <th>Paid</th>
+                    <th>Balance</th>
+                    <th>Due Date</th>
+                    <th>Receipt</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
 
-              <tbody>
-                {records.map((record) => {
-                  const balance = getBalance(record.id);
+                <tbody>
+                  {records.map((record) => {
+                    const balance = getBalance(record.id);
 
-                  return (
-                    <tr key={record.id}>
-                      <td>{studentName(record.student_id)}</td>
-                      <td>{money(record.amount)}</td>
-                      <td>{money(balance.total_payments)}</td>
-                      <td>{money(balance.balance)}</td>
-                      <td>{record.due_date || "—"}</td>
-                      <td>{record.receipt_no || "—"}</td>
-                      <td>{record.status.toUpperCase()}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    return (
+                      <tr key={record.id}>
+                        <td style={{ fontWeight: 700 }}>
+                          {studentName(record.student_id)}
+                        </td>
+                        <td>{money(record.amount)}</td>
+                        <td style={{ color: "#2b7556", fontWeight: 700 }}>
+                          {money(balance.total_payments)}
+                        </td>
+                        <td style={{ fontWeight: 700 }}>
+                          {money(balance.balance)}
+                        </td>
+                        <td>{record.due_date || "—"}</td>
+                        <td>{record.receipt_no || "—"}</td>
+                        <td>
+                          <span className={`zf-status-pill ${record.status}`}>
+                            {record.status}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* MOBILE CARDS */}
+            <div className="zf-mobile-list">
+              {records.map((record) => {
+                const balance = getBalance(record.id);
+
+                return (
+                  <div key={record.id} className="zf-mobile-item">
+                    <div className="zf-mobile-top">
+                      <div>
+                        <p className="zf-student-title">
+                          {studentName(record.student_id)}
+                        </p>
+                        <p className="zf-mobile-meta">
+                          Due: {record.due_date || "—"} • Bill:{" "}
+                          {record.receipt_no || "—"}
+                        </p>
+                      </div>
+                      <span className={`zf-status-pill ${record.status}`}>
+                        {record.status}
+                      </span>
+                    </div>
+
+                    <div className="zf-mobile-metrics">
+                      <div>
+                        <span className="zf-metric-label">Fee</span>
+                        <span className="zf-metric-val">
+                          {money(record.amount)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="zf-metric-label">Paid</span>
+                        <span
+                          className="zf-metric-val"
+                          style={{ color: "#2b7556" }}
+                        >
+                          {money(balance.total_payments)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="zf-metric-label">Balance</span>
+                        <span className="zf-metric-val">
+                          {money(balance.balance)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         )}
       </section>
 
-      <section className="panel">
-        <div className="panel-head">
+      {/* PAYMENT HISTORY SECTION */}
+      <section className="zf-list-card no-print">
+        <div className="zf-list-head">
           <div>
-            <h2>Payment history</h2>
-            <p>
-              Separate receipts for every payment and installment.
+            <h2 className="zf-panel-title">Payment History</h2>
+            <p className="zf-panel-subtitle">
+              Separate receipts for every payment and installment received.
             </p>
           </div>
         </div>
 
         {loading ? (
-          <p>Loading payment history...</p>
+          <p className="zf-empty-msg">Loading payment history...</p>
         ) : payments.length === 0 ? (
-          <p>No payments recorded yet.</p>
+          <p className="zf-empty-msg">No payments recorded yet.</p>
         ) : (
-          <div style={{ overflowX: "auto", marginTop: 15 }}>
-            <table style={tableStyle}>
-              <thead>
-                <tr>
-                  <th>Student</th>
-                  <th>Amount</th>
-                  <th>Method</th>
-                  <th>Receipt</th>
-                  <th>Payment date</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
+          <>
+            {/* DESKTOP TABLE */}
+            <div className="zf-desktop-table-wrap">
+              <table className="zf-table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Amount</th>
+                    <th>Method</th>
+                    <th>Receipt</th>
+                    <th>Payment Date</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
 
-              <tbody>
-                {payments.map((payment) => (
-                  <tr key={payment.id}>
-                    <td>{studentName(payment.student_id)}</td>
-                    <td>{money(payment.amount)}</td>
-                    <td>{payment.payment_method.toUpperCase()}</td>
-                    <td>{payment.receipt_no}</td>
-                    <td>{formatDate(payment.payment_date)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="outline-btn"
-                        onClick={() => {
-                          setReceiptPayment(payment);
-                          setReceiptFormat("a5");
+                <tbody>
+                  {payments.map((payment) => (
+                    <tr key={payment.id}>
+                      <td style={{ fontWeight: 700 }}>
+                        {studentName(payment.student_id)}
+                      </td>
+                      <td style={{ color: "#2b7556", fontWeight: 700 }}>
+                        {money(payment.amount)}
+                      </td>
+                      <td>{payment.payment_method.toUpperCase()}</td>
+                      <td>{payment.receipt_no}</td>
+                      <td>{formatDate(payment.payment_date)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="zf-btn-outline"
+                          onClick={() => {
+                            setReceiptPayment(payment);
+                            setReceiptFormat("a5");
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                        >
+                          View Receipt
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* MOBILE CARDS */}
+            <div className="zf-mobile-list">
+              {payments.map((payment) => (
+                <div key={payment.id} className="zf-mobile-item">
+                  <div className="zf-mobile-top">
+                    <div>
+                      <p className="zf-student-title">
+                        {studentName(payment.student_id)}
+                      </p>
+                      <p className="zf-mobile-meta">
+                        {payment.receipt_no} •{" "}
+                        {payment.payment_method.toUpperCase()} •{" "}
+                        {formatDate(payment.payment_date)}
+                      </p>
+                      <p
+                        style={{
+                          margin: "6px 0 0",
+                          color: "#2b7556",
+                          fontSize: 14,
+                          fontWeight: 800,
                         }}
                       >
-                        View receipt
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        {money(payment.amount)}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="zf-btn-outline"
+                      onClick={() => {
+                        setReceiptPayment(payment);
+                        setReceiptFormat("a5");
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                    >
+                      Receipt
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </section>
 
-      {receiptPayment && (
-        <section
-          className="panel no-print"
-          style={{ marginTop: 18 }}
-        >
-          <div className="panel-head">
-            <div>
-              <h2>Print payment receipt</h2>
-              <p>
-                Receipt number: {receiptPayment.receipt_no}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              className="outline-btn"
-              onClick={() => setReceiptPayment(null)}
-            >
-              Close
-            </button>
-          </div>
-
-          <label style={{ display: "block", marginTop: 15 }}>
-            Receipt paper size
-            <select
-              value={receiptFormat}
-              onChange={(event) =>
-                setReceiptFormat(event.target.value)
-              }
-              style={fieldStyle}
-            >
-              <option value="a5">A5 paper</option>
-              <option value="a6">A6 paper</option>
-              <option value="80mm">80mm thermal printer</option>
-              <option value="58mm">58mm thermal printer</option>
-            </select>
-          </label>
-
-          <button
-            type="button"
-            className="primary-btn"
-            style={{ marginTop: 14, width: "100%" }}
-            onClick={printReceipt}
-          >
-            Print receipt
-          </button>
-        </section>
-      )}
-
+      {/* PRINTABLE RECEIPT ROOT (HIDDEN ON SCREEN, VISIBLE ON PRINT) */}
       {receiptPayment && receiptFee && (
         <div
           className={`receipt-print-root receipt-${receiptFormat}`}
@@ -1102,9 +1812,7 @@ export default function FeesPage() {
               LEARN • GROW • SUCCEED
             </div>
 
-            <h3 style={{ margin: "14px 0 4px" }}>
-              {institutionName}
-            </h3>
+            <h3 style={{ margin: "14px 0 4px" }}>{institutionName}</h3>
 
             <strong
               style={{
@@ -1127,8 +1835,7 @@ export default function FeesPage() {
             }}
           >
             <p style={{ margin: "4px 0" }}>
-              <strong>Receipt No:</strong>{" "}
-              {receiptPayment.receipt_no}
+              <strong>Receipt No:</strong> {receiptPayment.receipt_no}
             </p>
 
             <p style={{ margin: "4px 0" }}>
@@ -1147,8 +1854,7 @@ export default function FeesPage() {
             </p>
 
             <p style={{ margin: "4px 0" }}>
-              <strong>Fee Bill No:</strong>{" "}
-              {receiptFee.receipt_no || "—"}
+              <strong>Fee Bill No:</strong> {receiptFee.receipt_no || "—"}
             </p>
           </div>
 
@@ -1281,6 +1987,6 @@ export default function FeesPage() {
           </p>
         </div>
       )}
-    </ManagementLayout>
+    </main>
   );
 }
