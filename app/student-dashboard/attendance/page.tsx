@@ -2,13 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   ArrowLeft,
   CalendarDays,
+  CalendarCheck,
   CheckCircle2,
   XCircle,
   Clock,
   RefreshCw,
+  Loader2,
+  Sparkles,
+  AlertCircle,
 } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
 
@@ -18,12 +23,480 @@ type AttendanceRecord = {
   status: string;
 };
 
+const ZAMORA_STUDENT_ATTENDANCE_CSS = `
+  /* Suppress any global admin sidebar or "Back to Sidebar" bar on Student Portal */
+  body:has(.zsa-shell) aside,
+  body:has(.zsa-shell) [data-sidebar],
+  body:has(.zsa-shell) .sidebar-back-bar,
+  body:has(.zsa-shell) [aria-label*="sidebar" i],
+  body:has(.zsa-shell) [aria-label*="Back to Sidebar" i] {
+    display: none !important;
+  }
+
+  .zsa-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zsa-shell *,
+  .zsa-shell *::before,
+  .zsa-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zsa-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zsa-container {
+    width: 100%;
+    max-width: 1150px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zsa-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zsa-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zsa-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zsa-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  /* HERO HEADER */
+  .zsa-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 24px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zsa-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 36px;
+    }
+  }
+
+  .zsa-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zsa-hero-title {
+    margin: 11px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 31px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zsa-hero-subtitle {
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  /* 6-CARD KPI GRID */
+  .zsa-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+
+  @media (min-width: 640px) {
+    .zsa-stats-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+  }
+
+  @media (min-width: 980px) {
+    .zsa-stats-grid {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+
+  .zsa-stat-card {
+    position: relative;
+    overflow: hidden;
+    padding: 16px 14px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #ffffff, #fcf9f2);
+    box-shadow: 0 5px 16px rgba(96, 78, 44, 0.04);
+  }
+
+  .zsa-stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+    background: var(--accent, #c7a25e);
+  }
+
+  .zsa-stat-label {
+    margin: 0 0 8px;
+    color: #848799;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+
+  .zsa-stat-val {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  /* MAIN PANEL */
+  .zsa-card {
+    padding: 20px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  @media (min-width: 640px) {
+    .zsa-card {
+      padding: 26px;
+    }
+  }
+
+  .zsa-card-head {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 640px) {
+    .zsa-card-head {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+
+  .zsa-title-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .zsa-badge-icon {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    border-radius: 12px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zsa-card-head h2 {
+    margin: 0;
+    color: #3a374c;
+    font-size: 18.5px;
+    font-weight: 800;
+  }
+
+  .zsa-card-head p {
+    margin: 3px 0 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  .zsa-select {
+    min-height: 42px;
+    padding: 0 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 11px;
+    background: #fffdf9;
+    color: #3a374c;
+    font-size: 13px;
+    font-weight: 700;
+    outline: none;
+    cursor: pointer;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zsa-select:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.15);
+  }
+
+  /* STATUS PILL */
+  .zsa-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: capitalize;
+    border: 1px solid transparent;
+  }
+
+  /* MOBILE RECORD CARDS */
+  .zsa-mobile-list {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  @media (min-width: 720px) {
+    .zsa-mobile-list {
+      display: none;
+    }
+  }
+
+  .zsa-mobile-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 15px;
+    border: 1px solid #ebe2d0;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #fffefb, #faf6ed);
+  }
+
+  .zsa-mobile-date {
+    margin: 0 0 3px;
+    color: #363447;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .zsa-mobile-day {
+    margin: 0;
+    color: #848799;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* DESKTOP TABLE */
+  .zsa-table-wrap {
+    display: none;
+  }
+
+  @media (min-width: 720px) {
+    .zsa-table-wrap {
+      display: block;
+      overflow: hidden;
+      border: 1px solid #ebe2d0;
+      border-radius: 15px;
+      background: #ffffff;
+    }
+  }
+
+  .zsa-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 13.5px;
+  }
+
+  .zsa-table th {
+    padding: 14px 16px;
+    border-bottom: 1px solid #ebe2d0;
+    background: #faf5ea;
+    color: #7d6d52;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+  }
+
+  .zsa-table td {
+    padding: 14px 16px;
+    border-bottom: 1px solid #f3ede1;
+    color: #4b485c;
+    vertical-align: middle;
+  }
+
+  .zsa-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .zsa-table tbody tr:hover {
+    background: #fcf9f2;
+  }
+
+  /* EMPTY, LOADING & ERROR STATES */
+  .zsa-center-box {
+    padding: 46px 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    text-align: center;
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.04);
+  }
+
+  .zsa-empty {
+    padding: 40px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 15px;
+    background: #fcfaf4;
+    text-align: center;
+    color: #9b7435;
+  }
+
+  .zsa-empty p {
+    margin: 10px 0 0;
+    color: #848799;
+    font-size: 13px;
+  }
+
+  .zsa-btn-gold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 11px 22px;
+    border: 1px solid #b9985d;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zsa-footer {
+    margin-top: 32px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    color: #848799;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zsa-spin {
+    animation: zsaSpin 1s linear infinite;
+  }
+
+  @keyframes zsaSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+`;
+
 export default function StudentAttendancePage() {
   const router = useRouter();
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [month, setMonth] = useState("all");
+
+  useEffect(() => {
+    const removeBackToSidebar = () => {
+      document.querySelectorAll("a, button, div").forEach((el) => {
+        const text = (el.textContent || "").trim().toLowerCase();
+        if (text === "back to sidebar" || text === "← back to sidebar") {
+          const bar = el.closest("header, nav, div");
+          if (
+            bar &&
+            !bar.closest(".zsa-shell") &&
+            (bar.textContent?.trim().length ?? 0) < 60
+          ) {
+            (bar as HTMLElement).style.display = "none";
+          } else {
+            (el as HTMLElement).style.display = "none";
+          }
+        }
+      });
+    };
+
+    removeBackToSidebar();
+    const observer = new MutationObserver(removeBackToSidebar);
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    return () => observer.disconnect();
+  }, []);
 
   async function loadAttendance() {
     setLoading(true);
@@ -32,8 +505,10 @@ export default function StudentAttendancePage() {
     try {
       if (!supabase) throw new Error("Database connection unavailable.");
 
-      const { data: { user }, error: authError } =
-        await supabase.auth.getUser();
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
 
       if (authError || !user) {
         router.replace("/login");
@@ -114,39 +589,86 @@ export default function StudentAttendancePage() {
     new Set(records.map((r) => r.attendance_date.slice(0, 7)))
   ).sort((a, b) => b.localeCompare(a));
 
-  const card: React.CSSProperties = {
-    background: "#fff",
-    border: "1px solid #e8edf3",
-    borderRadius: 16,
-    padding: 20,
-    boxShadow: "0 4px 16px rgba(15,23,42,.04)",
-  };
-
   const stats = [
-    { label: "Attendance", value: `${percentage}%`, color: "#123c35" },
-    { label: "Total Days", value: filtered.length, color: "#172554" },
-    { label: "Present", value: present, color: "#15803d" },
-    { label: "Absent", value: absent, color: "#dc2626" },
-    { label: "Late", value: late, color: "#d97706" },
-    { label: "Leave", value: leave, color: "#2563eb" },
+    {
+      label: "Attendance",
+      value: `${percentage}%`,
+      color: "#8f6d37",
+      accent: "#c7a25e",
+    },
+    {
+      label: "Total Days",
+      value: filtered.length,
+      color: "#363447",
+      accent: "#8f8ca3",
+    },
+    {
+      label: "Present",
+      value: present,
+      color: "#236b4c",
+      accent: "#3b8d6e",
+    },
+    {
+      label: "Absent",
+      value: absent,
+      color: "#a83850",
+      accent: "#d65d75",
+    },
+    {
+      label: "Late",
+      value: late,
+      color: "#9b7435",
+      accent: "#d4a44c",
+    },
+    {
+      label: "Leave",
+      value: leave,
+      color: "#2b6cb0",
+      accent: "#4b8ad1",
+    },
   ];
 
   function badge(status: string) {
     const value = status.toLowerCase();
 
     if (value === "present")
-      return { color: "#166534", bg: "#dcfce7", icon: <CheckCircle2 size={15} /> };
+      return {
+        color: "#236b4c",
+        bg: "#eefaf4",
+        border: "#c5e6d5",
+        icon: <CheckCircle2 size={14} />,
+      };
 
     if (value === "absent")
-      return { color: "#991b1b", bg: "#fee2e2", icon: <XCircle size={15} /> };
+      return {
+        color: "#a83850",
+        bg: "#fff2f4",
+        border: "#f4cfd6",
+        icon: <XCircle size={14} />,
+      };
 
     if (value === "late")
-      return { color: "#92400e", bg: "#fef3c7", icon: <Clock size={15} /> };
+      return {
+        color: "#9b7435",
+        bg: "#fcf4e3",
+        border: "#e6d7b8",
+        icon: <Clock size={14} />,
+      };
 
     if (value === "leave")
-      return { color: "#1e40af", bg: "#dbeafe", icon: <CalendarDays size={15} /> };
+      return {
+        color: "#2b6cb0",
+        bg: "#eef5fd",
+        border: "#cdddf5",
+        icon: <CalendarDays size={14} />,
+      };
 
-    return { color: "#475569", bg: "#f1f5f9", icon: <CalendarDays size={15} /> };
+    return {
+      color: "#525064",
+      bg: "#f5f3ee",
+      border: "#e2dccf",
+      icon: <CalendarDays size={14} />,
+    };
   }
 
   function dateText(value: string) {
@@ -158,105 +680,109 @@ export default function StudentAttendancePage() {
   }
 
   return (
-    <main style={{ minHeight: "100vh", background: "#f4f7fb", padding: 24, color: "#172554" }}>
-      <div style={{ maxWidth: 1150, margin: "0 auto" }}>
-        <button
-          onClick={() => router.push("/student-dashboard")}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            border: 0,
-            borderRadius: 10,
-            padding: "11px 15px",
-            background: "#e8eef8",
-            color: "#1e3a8a",
-            cursor: "pointer",
-            fontWeight: 600,
-            marginBottom: 22,
-          }}
-        >
-          <ArrowLeft size={17} /> Back to Dashboard
-        </button>
+    <main className="zsa-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_STUDENT_ATTENDANCE_CSS }}
+      />
 
-        <section style={{
-          background: "linear-gradient(120deg,#123c35,#1d6255)",
-          color: "#fff",
-          borderRadius: 20,
-          padding: 28,
-          marginBottom: 24,
-        }}>
-          <h1 style={{ margin: 0, fontSize: 27 }}>My Attendance</h1>
-          <p style={{ color: "#d5eee7", marginBottom: 0 }}>
-            View your attendance record and monthly summary.
-          </p>
+      <div className="zsa-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zsa-nav">
+          <Link href="/student-dashboard" className="zsa-back-link">
+            <ArrowLeft size={15} />
+            <span>Back to Student Portal</span>
+          </Link>
+
+          <div className="zsa-nav-brand">
+            <CalendarCheck size={16} />
+            <span>ZAMORA</span>
+          </div>
+        </nav>
+
+        {/* HERO HEADER */}
+        <section className="zsa-hero">
+          <div>
+            <span className="zsa-pill">
+              <Sparkles size={12} />
+              STUDENT SERVICES
+            </span>
+            <h1 className="zsa-hero-title">My Attendance</h1>
+            <p className="zsa-hero-subtitle">
+              View your daily attendance record and monthly summary.
+            </p>
+          </div>
         </section>
 
         {loading ? (
-          <section style={{ ...card, textAlign: "center", padding: 45 }}>
-            <RefreshCw size={28} />
-            <p>Loading your attendance...</p>
+          <section className="zsa-center-box">
+            <Loader2
+              className="zsa-spin"
+              size={32}
+              color="#b99250"
+              style={{ margin: "0 auto 12px" }}
+            />
+            <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>
+              Loading your attendance...
+            </p>
           </section>
         ) : error ? (
-          <section style={{ ...card, textAlign: "center", padding: 35 }}>
-            <p style={{ color: "#b91c1c" }}>{error}</p>
-            <button onClick={loadAttendance} style={{
-              background: "#123c35",
-              color: "#fff",
-              border: 0,
-              borderRadius: 9,
-              padding: "11px 20px",
-              cursor: "pointer",
-            }}>
-              Try Again
+          <section className="zsa-center-box">
+            <AlertCircle
+              size={34}
+              color="#a83850"
+              style={{ margin: "0 auto 10px" }}
+            />
+            <p style={{ color: "#a83850", fontWeight: 600, margin: 0 }}>
+              {error}
+            </p>
+            <button
+              type="button"
+              onClick={loadAttendance}
+              className="zsa-btn-gold"
+            >
+              <RefreshCw size={15} />
+              <span>Try Again</span>
             </button>
           </section>
         ) : (
           <>
-            <div style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))",
-              gap: 15,
-              marginBottom: 22,
-            }}>
+            {/* 6-CARD KPI SUMMARY */}
+            <div className="zsa-stats-grid">
               {stats.map((item) => (
-                <div key={item.label} style={card}>
-                  <p style={{ color: "#64748b", margin: "0 0 10px" }}>
-                    {item.label}
-                  </p>
-                  <h2 style={{ color: item.color, fontSize: 30, margin: 0 }}>
+                <div
+                  key={item.label}
+                  className="zsa-stat-card"
+                  style={{ ["--accent" as string]: item.accent }}
+                >
+                  <p className="zsa-stat-label">{item.label}</p>
+                  <h2
+                    className="zsa-stat-val"
+                    style={{ color: item.color }}
+                  >
                     {item.value}
                   </h2>
                 </div>
               ))}
             </div>
 
-            <section style={card}>
-              <div style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 12,
-                marginBottom: 20,
-              }}>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 20 }}>Attendance History</h2>
-                  <p style={{ color: "#64748b", marginBottom: 0 }}>
-                    Your recorded attendance details.
-                  </p>
+            {/* ATTENDANCE HISTORY PANEL */}
+            <section className="zsa-card">
+              <div className="zsa-card-head">
+                <div className="zsa-title-group">
+                  <div className="zsa-badge-icon">
+                    <CalendarDays size={20} />
+                  </div>
+                  <div>
+                    <h2>Attendance History</h2>
+                    <p>Your recorded class attendance details</p>
+                  </div>
                 </div>
 
                 <select
                   value={month}
                   onChange={(e) => setMonth(e.target.value)}
-                  style={{
-                    padding: 11,
-                    border: "1px solid #dbe3ed",
-                    borderRadius: 9,
-                    background: "#fff",
-                    color: "#172554",
-                  }}
+                  className="zsa-select"
+                  aria-label="Filter by month"
                 >
                   <option value="all">All Months</option>
                   {months.map((m) => (
@@ -271,95 +797,105 @@ export default function StudentAttendancePage() {
               </div>
 
               {filtered.length === 0 ? (
-                <div style={{ textAlign: "center", padding: 40, color: "#64748b" }}>
-                  <CalendarDays size={35} />
-                  <p>No attendance records found.</p>
+                <div className="zsa-empty">
+                  <CalendarDays size={34} style={{ margin: "0 auto" }} />
+                  <p>No attendance records found for this period.</p>
                 </div>
               ) : (
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{
-                    width: "100%",
-                    minWidth: 470,
-                    borderCollapse: "collapse",
-                  }}>
-                    <thead>
-                      <tr style={{ background: "#f1f5f9" }}>
-                        {["#", "Date", "Day", "Status"].map((heading) => (
-                          <th key={heading} style={{
-                            textAlign: "left",
-                            padding: 13,
-                            color: "#475569",
-                            fontSize: 13,
-                            borderBottom: "1px solid #e2e8f0",
-                          }}>
-                            {heading}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map((record, index) => {
-                        const style = badge(record.status);
-                        return (
-                          <tr key={record.id}>
-                            <td style={cell}>{index + 1}</td>
-                            <td style={cell}>{dateText(record.attendance_date)}</td>
-                            <td style={cell}>
-                              {new Date(`${record.attendance_date}T00:00:00`).toLocaleDateString("en-PK", {
+                <>
+                  {/* MOBILE CARD VIEW */}
+                  <div className="zsa-mobile-list">
+                    {filtered.map((record) => {
+                      const style = badge(record.status);
+                      return (
+                        <div key={record.id} className="zsa-mobile-row">
+                          <div>
+                            <p className="zsa-mobile-date">
+                              {dateText(record.attendance_date)}
+                            </p>
+                            <p className="zsa-mobile-day">
+                              {new Date(
+                                `${record.attendance_date}T00:00:00`
+                              ).toLocaleDateString("en-PK", {
                                 weekday: "long",
                               })}
-                            </td>
-                            <td style={cell}>
-                              <span style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 6,
-                                padding: "6px 10px",
-                                borderRadius: 20,
-                                background: style.bg,
-                                color: style.color,
-                                fontSize: 12,
-                                fontWeight: 700,
-                                textTransform: "capitalize",
-                              }}>
-                                {style.icon} {record.status}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </p>
+                          </div>
+
+                          <span
+                            className="zsa-status-badge"
+                            style={{
+                              background: style.bg,
+                              borderColor: style.border,
+                              color: style.color,
+                            }}
+                          >
+                            {style.icon}
+                            <span>{record.status}</span>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* DESKTOP TABLE VIEW */}
+                  <div className="zsa-table-wrap">
+                    <table className="zsa-table">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Date</th>
+                          <th>Day</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filtered.map((record, index) => {
+                          const style = badge(record.status);
+                          return (
+                            <tr key={record.id}>
+                              <td style={{ fontWeight: 700, color: "#848799" }}>
+                                {index + 1}
+                              </td>
+                              <td style={{ fontWeight: 700, color: "#363447" }}>
+                                {dateText(record.attendance_date)}
+                              </td>
+                              <td>
+                                {new Date(
+                                  `${record.attendance_date}T00:00:00`
+                                ).toLocaleDateString("en-PK", {
+                                  weekday: "long",
+                                })}
+                              </td>
+                              <td>
+                                <span
+                                  className="zsa-status-badge"
+                                  style={{
+                                    background: style.bg,
+                                    borderColor: style.border,
+                                    color: style.color,
+                                  }}
+                                >
+                                  {style.icon}
+                                  <span>{record.status}</span>
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </section>
 
-            <p style={{
-              textAlign: "center",
-              color: "#94a3b8",
-              fontSize: 12,
-              marginTop: 25,
-            }}>
-              © 2026 ZAMORA · School & College Management
-            </p>
+            <footer className="zsa-footer">
+              © 2026 ZAMORA · School &amp; College Management
+            </footer>
           </>
         )}
       </div>
-
-      <style jsx>{`
-        @media (max-width: 600px) {
-          main {
-            padding: 14px !important;
-          }
-        }
-      `}</style>
     </main>
   );
 }
-
-const cell: React.CSSProperties = {
-  padding: "14px 13px",
-  borderBottom: "1px solid #edf1f5",
-  fontSize: 14,
-  color: "#334155",
-};
