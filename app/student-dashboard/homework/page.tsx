@@ -729,6 +729,8 @@ const ZAMORA_STUDENT_HOMEWORK_CSS = `
 export default function StudentHomeworkPage() {
   const router = useRouter();
 
+  const [institutionId, setInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("ZAMORA");
   const [items, setItems] = useState<HomeworkItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
@@ -786,7 +788,7 @@ export default function StudentHomeworkPage() {
 
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
-        .select("role")
+        .select("role, institution_id")
         .eq("id", authData.user.id)
         .maybeSingle();
 
@@ -795,11 +797,17 @@ export default function StudentHomeworkPage() {
         return;
       }
 
-      const { data: student, error: studentError } = await supabase
+      let studentQuery = supabase
         .from("students")
-        .select("id, full_name, class_id")
-        .eq("profile_id", authData.user.id)
-        .maybeSingle();
+        .select("id, full_name, class_id, institution_id")
+        .eq("profile_id", authData.user.id);
+
+      if (profile.institution_id) {
+        studentQuery = studentQuery.eq("institution_id", profile.institution_id);
+      }
+
+      const { data: student, error: studentError } =
+        await studentQuery.maybeSingle();
 
       if (studentError || !student) {
         if (active) {
@@ -812,8 +820,27 @@ export default function StudentHomeworkPage() {
         return;
       }
 
+      const activeInstitutionId =
+        student.institution_id || profile.institution_id || "";
+
+      if (!activeInstitutionId) {
+        if (active) {
+          setNotice("Your student account is not linked to an institution.");
+          setLoading(false);
+        }
+        return;
+      }
+
+      const { data: inst } = await supabase
+        .from("institutions")
+        .select("name")
+        .eq("id", activeInstitutionId)
+        .maybeSingle();
+
       if (!active) return;
 
+      setInstitutionId(activeInstitutionId);
+      if (inst?.name) setInstitutionName(inst.name);
       setStudentId(student.id);
       setStudentName(student.full_name || "Student");
 
@@ -826,6 +853,7 @@ export default function StudentHomeworkPage() {
       const { data: homeworkData, error: homeworkError } = await supabase
         .from("homework")
         .select("id, title, description, subject, due_date, created_at")
+        .eq("institution_id", activeInstitutionId)
         .eq("class_id", student.class_id)
         .order("created_at", { ascending: false });
 
@@ -852,6 +880,7 @@ export default function StudentHomeworkPage() {
         .select(
           "id, homework_id, student_id, submission_text, file_url, status, feedback, marks"
         )
+        .eq("institution_id", activeInstitutionId)
         .eq("student_id", student.id)
         .in(
           "homework_id",
@@ -971,7 +1000,7 @@ export default function StudentHomeworkPage() {
   }
 
   async function handleSubmit(item: HomeworkItem) {
-    if (!supabase || !studentId) return;
+    if (!supabase || !studentId || !institutionId) return;
 
     const homework = item.homework;
     const draft = drafts[homework.id];
@@ -1000,6 +1029,7 @@ export default function StudentHomeworkPage() {
       homework.due_date && today > homework.due_date ? "late" : "submitted";
 
     const submissionValues = {
+      institution_id: institutionId,
       submission_text: draft.text.trim() || null,
       file_url: draft.fileUrl.trim() || null,
       status,
@@ -1014,6 +1044,7 @@ export default function StudentHomeworkPage() {
         .from("homework_submissions")
         .update(submissionValues)
         .eq("id", item.submission.id)
+        .eq("institution_id", institutionId)
         .select(
           "id, homework_id, student_id, submission_text, file_url, status, feedback, marks"
         )
@@ -1109,7 +1140,7 @@ export default function StudentHomeworkPage() {
 
           <div className="zsh-nav-brand">
             <BookOpen size={16} />
-            <span>ZAMORA</span>
+            <span>{institutionName}</span>
           </div>
         </nav>
 
