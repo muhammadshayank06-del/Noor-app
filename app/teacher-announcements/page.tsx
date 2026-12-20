@@ -1,9 +1,10 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { supabase } from "../../lib/supabase";
 import {
+  ArrowLeft,
   Bell,
   CalendarDays,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   AlertCircle,
   Users,
   GraduationCap,
+  Sparkles,
 } from "lucide-react";
 
 type Announcement = {
@@ -22,6 +24,445 @@ type Announcement = {
   published: boolean;
   created_at: string;
 };
+
+const ZAMORA_TEACHER_ANNOUNCEMENTS_CSS = `
+  .zta-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    background:
+      radial-gradient(circle at 12% 0%, #fcf7ec 0%, transparent 45%),
+      radial-gradient(circle at 92% 14%, #f4eff8 0%, transparent 42%),
+      #faf8f3;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: 16px 14px 56px;
+  }
+
+  .zta-shell *,
+  .zta-shell *::before,
+  .zta-shell *::after {
+    box-sizing: border-box;
+  }
+
+  @media (min-width: 640px) {
+    .zta-shell {
+      padding: 26px 24px 64px;
+    }
+  }
+
+  .zta-container {
+    width: 100%;
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  /* TOP NAV BAR */
+  .zta-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e7decb;
+    border-radius: 15px;
+    background: rgba(255, 254, 250, 0.92);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(105, 86, 48, 0.04);
+  }
+
+  .zta-back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid #dfd2b8;
+    border-radius: 999px;
+    background: linear-gradient(145deg, #fffdf8, #f7efe0);
+    color: #6c5127;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-decoration: none !important;
+    transition: all 0.18s ease;
+  }
+
+  .zta-back-link:hover {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zta-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #8f6d37;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+  }
+
+  /* HERO HEADER */
+  .zta-hero {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 24px 20px;
+    margin-bottom: 20px;
+    border: 1px solid #e2cfa9;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 92% 12%, #f5e5c3 0%, transparent 45%),
+      radial-gradient(ellipse at 8% 95%, #edeaf6 0%, transparent 48%),
+      linear-gradient(125deg, #fffefb 0%, #faf3e4 56%, #f6eff3 100%);
+    box-shadow: 0 10px 28px rgba(132, 108, 63, 0.07), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 768px) {
+    .zta-hero {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding: 30px 36px;
+    }
+  }
+
+  .zta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 11px;
+    border: 1px solid #dec99d;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #8f6d37;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zta-hero-title {
+    margin: 11px 0 6px;
+    color: #3a374c;
+    font-size: clamp(23px, 4vw, 31px);
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  .zta-hero-subtitle {
+    margin: 0;
+    color: #757285;
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  .zta-refresh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 0 18px;
+    border: 1px solid #dfd2b8;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #6c5127;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(105, 86, 48, 0.06);
+    transition: all 0.18s ease;
+    flex-shrink: 0;
+  }
+
+  .zta-refresh-btn:hover:not(:disabled) {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zta-refresh-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+
+  /* ALERTS */
+  .zta-alert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 16px;
+    margin-bottom: 18px;
+    border-radius: 13px;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .zta-alert.error {
+    border: 1px solid #f4cfd6;
+    background: #fff2f4;
+    color: #a83850;
+  }
+
+  /* SUMMARY CARDS */
+  .zta-summary-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  @media (min-width: 640px) {
+    .zta-summary-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zta-summary-card {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    padding: 18px 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: #ffffff;
+    box-shadow: 0 6px 20px rgba(96, 78, 44, 0.04);
+  }
+
+  .zta-summary-icon {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+  }
+
+  .zta-summary-num {
+    margin: 0;
+    color: #363447;
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.1;
+  }
+
+  .zta-summary-title {
+    margin: 0;
+    color: #363447;
+    font-size: 15px;
+    font-weight: 800;
+  }
+
+  .zta-summary-desc {
+    margin: 4px 0 0;
+    color: #848799;
+    font-size: 12.5px;
+  }
+
+  /* ANNOUNCEMENT FEED */
+  .zta-feed {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 32px;
+  }
+
+  .zta-card {
+    overflow: hidden;
+    border: 1px solid #e7decb;
+    border-left: 4px solid #c5a05d;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #ffffff, #fcf9f2);
+    box-shadow: 0 6px 22px rgba(96, 78, 44, 0.045);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  }
+
+  .zta-card:hover {
+    transform: translateY(-2px);
+    border-color: #cfb074;
+    border-left-color: #b48c46;
+    box-shadow: 0 10px 28px rgba(150, 120, 66, 0.1);
+  }
+
+  .zta-card-inner {
+    padding: 20px 18px;
+  }
+
+  @media (min-width: 640px) {
+    .zta-card-inner {
+      padding: 24px 26px;
+    }
+  }
+
+  .zta-card-head {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  @media (min-width: 640px) {
+    .zta-card-head {
+      flex-direction: row;
+      align-items: flex-start;
+      justify-content: space-between;
+    }
+  }
+
+  .zta-card-title-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+    min-width: 0;
+  }
+
+  .zta-card-icon {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 13px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+  }
+
+  .zta-card-title {
+    margin: 0;
+    color: #363447;
+    font-size: 17.5px;
+    font-weight: 800;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .zta-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+  }
+
+  .zta-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #7d7a8e;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .zta-audience-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border: 1px solid #e4cfa3;
+    border-radius: 999px;
+    background: #f8edd5;
+    color: #8b672e;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  .zta-published-badge {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    padding: 4px 11px;
+    border: 1px solid #c5e6d5;
+    border-radius: 999px;
+    background: #eefaf4;
+    color: #236b4c;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  .zta-body {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #f0e8d8;
+    color: #525064;
+    font-size: 14px;
+    line-height: 1.75;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* EMPTY & LOADING */
+  .zta-empty {
+    padding: 46px 20px;
+    border: 1px dashed #decfa9;
+    border-radius: 18px;
+    background: #fcfaf4;
+    text-align: center;
+    color: #9b7435;
+  }
+
+  .zta-empty-icon {
+    width: 60px;
+    height: 60px;
+    margin: 0 auto 14px;
+    border-radius: 18px;
+    border: 1px solid #e6d7b8;
+    background: #fcf6e8;
+    display: grid;
+    place-items: center;
+  }
+
+  .zta-empty h2 {
+    margin: 0 0 6px;
+    color: #3a374c;
+    font-size: 17.5px;
+    font-weight: 800;
+  }
+
+  .zta-empty p {
+    max-width: 440px;
+    margin: 0 auto;
+    color: #848799;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .zta-loading {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #faf8f3;
+    color: #4b485c;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .zta-spin {
+    animation: ztaSpin 1s linear infinite;
+  }
+
+  @keyframes ztaSpin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .zta-footer {
+    margin-top: 34px;
+    padding-top: 18px;
+    border-top: 1px solid #e6decb;
+    color: #848799;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+`;
 
 export default function TeacherAnnouncementsPage() {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
@@ -102,149 +543,174 @@ export default function TeacherAnnouncementsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="animate-spin text-emerald-700" size={34} />
-      </div>
+      <main className="zta-loading">
+        <style
+          dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_ANNOUNCEMENTS_CSS }}
+        />
+        <Loader2 className="zta-spin" size={34} color="#b99250" />
+        <p style={{ fontSize: 14, fontWeight: 600 }}>
+          Loading announcements...
+        </p>
+      </main>
     );
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-emerald-700">
-            <Bell size={22} />
-            <span className="text-sm font-semibold">
+    <main className="zta-shell">
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_TEACHER_ANNOUNCEMENTS_CSS }}
+      />
+
+      <div className="zta-container">
+        {/* TOP NAVIGATION */}
+        <nav className="zta-nav">
+          <Link href="/teacher-dashboard" className="zta-back-link">
+            <ArrowLeft size={15} />
+            <span>Back to Teacher Portal</span>
+          </Link>
+
+          <div className="zta-nav-brand">
+            <Bell size={16} />
+            <span>ZAMORA</span>
+          </div>
+        </nav>
+
+        {/* HERO HEADER */}
+        <section className="zta-hero">
+          <div>
+            <span className="zta-pill">
+              <Sparkles size={12} />
               TEACHER SERVICES
             </span>
-          </div>
-
-          <h1 className="text-2xl font-bold text-slate-800 sm:text-3xl">
-            Announcements
-          </h1>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Important school and college updates from your administration.
-          </p>
-        </div>
-
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="flex items-center justify-center gap-2 rounded-xl border border-emerald-100 bg-white px-4 py-3 text-sm font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-50 disabled:opacity-60"
-        >
-          {refreshing ? (
-            <Loader2 className="animate-spin" size={17} />
-          ) : (
-            <RefreshCw size={17} />
-          )}
-          Refresh
-        </button>
-      </div>
-
-      {error && (
-        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <AlertCircle size={19} className="mt-0.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="flex items-center gap-4 rounded-2xl border border-emerald-100 bg-white p-5 shadow-sm">
-          <div className="rounded-xl bg-emerald-50 p-3 text-emerald-700">
-            <Megaphone size={25} />
-          </div>
-          <div>
-            <p className="text-2xl font-bold text-slate-800">
-              {announcements.length}
-            </p>
-            <p className="text-sm text-slate-500">
-              Published Announcements
+            <h1 className="zta-hero-title">Announcements</h1>
+            <p className="zta-hero-subtitle">
+              Important school and college notices, circulars, and updates from
+              your administration.
             </p>
           </div>
-        </div>
 
-        <div className="flex items-center gap-4 rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
-          <div className="rounded-xl bg-blue-50 p-3 text-blue-700">
-            <Users size={25} />
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="zta-refresh-btn"
+          >
+            {refreshing ? (
+              <Loader2 className="zta-spin" size={16} />
+            ) : (
+              <RefreshCw size={16} />
+            )}
+            <span>Refresh</span>
+          </button>
+        </section>
+
+        {/* ERROR ALERT */}
+        {error && (
+          <div className="zta-alert error" role="alert">
+            <AlertCircle size={18} />
+            <span>{error}</span>
           </div>
-          <div>
-            <p className="text-sm font-bold text-slate-800">
-              Teacher Updates
-            </p>
-            <p className="text-sm text-slate-500">
-              Announcements for teachers and everyone.
-            </p>
-          </div>
-        </div>
-      </div>
+        )}
 
-      {announcements.length === 0 ? (
-        <div className="rounded-2xl border border-slate-100 bg-white px-5 py-12 text-center shadow-sm">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-            <Bell size={30} />
-          </div>
-
-          <h2 className="text-lg font-bold text-slate-800">
-            No Announcements Yet
-          </h2>
-
-          <p className="mx-auto mt-2 max-w-md text-sm text-slate-500">
-            Published announcements from your administration will appear here.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {announcements.map((announcement) => (
-            <article
-              key={announcement.id}
-              className="overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm transition hover:shadow-md"
+        {/* SUMMARY STRIP */}
+        <section className="zta-summary-grid">
+          <div className="zta-summary-card">
+            <div
+              className="zta-summary-icon"
+              style={{
+                background: "#fcf4e3",
+                border: "1px solid #e6d7b8",
+                color: "#9b7435",
+              }}
             >
-              <div className="border-l-4 border-emerald-600 p-5 sm:p-6">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="flex items-start gap-3">
-                    <div className="rounded-xl bg-emerald-50 p-3 text-emerald-700">
-                      <Megaphone size={22} />
-                    </div>
+              <Megaphone size={22} />
+            </div>
+            <div>
+              <p className="zta-summary-num">{announcements.length}</p>
+              <p className="zta-summary-desc">Published Announcements</p>
+            </div>
+          </div>
 
-                    <div className="min-w-0">
-                      <h2 className="text-lg font-bold text-slate-800">
-                        {announcement.title}
-                      </h2>
+          <div className="zta-summary-card">
+            <div
+              className="zta-summary-icon"
+              style={{
+                background: "#eef5fd",
+                border: "1px solid #cdddf5",
+                color: "#275b9c",
+              }}
+            >
+              <Users size={22} />
+            </div>
+            <div>
+              <p className="zta-summary-title">Teacher &amp; Campus Feed</p>
+              <p className="zta-summary-desc">
+                Notices addressed to faculty and everyone
+              </p>
+            </div>
+          </div>
+        </section>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                        <span className="flex items-center gap-1">
-                          <CalendarDays size={14} />
-                          {formatDate(announcement.created_at)}
-                        </span>
+        {/* ANNOUNCEMENT LIST */}
+        {announcements.length === 0 ? (
+          <section className="zta-empty">
+            <div className="zta-empty-icon">
+              <Bell size={28} />
+            </div>
+            <h2>No Announcements Yet</h2>
+            <p>
+              Published announcements from your school or college administration
+              will appear here.
+            </p>
+          </section>
+        ) : (
+          <section className="zta-feed">
+            {announcements.map((announcement) => (
+              <article key={announcement.id} className="zta-card">
+                <div className="zta-card-inner">
+                  <div className="zta-card-head">
+                    <div className="zta-card-title-row">
+                      <div className="zta-card-icon">
+                        <Megaphone size={20} />
+                      </div>
 
-                        <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
-                          <GraduationCap size={14} />
-                          {announcement.audience === "all"
-                            ? "Everyone"
-                            : "Teachers"}
-                        </span>
+                      <div style={{ minWidth: 0 }}>
+                        <h2 className="zta-card-title">
+                          {announcement.title}
+                        </h2>
+
+                        <div className="zta-meta-row">
+                          <span className="zta-date">
+                            <CalendarDays size={13} />
+                            <span>{formatDate(announcement.created_at)}</span>
+                          </span>
+
+                          <span className="zta-audience-badge">
+                            <GraduationCap size={13} />
+                            <span>
+                              {announcement.audience === "all"
+                                ? "Everyone"
+                                : "Teachers"}
+                            </span>
+                          </span>
+                        </div>
                       </div>
                     </div>
+
+                    <span className="zta-published-badge">Published</span>
                   </div>
 
-                  <span className="w-fit rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
-                    Published
-                  </span>
+                  <div className="zta-body">{announcement.body}</div>
                 </div>
+              </article>
+            ))}
+          </section>
+        )}
 
-                <div className="mt-5 whitespace-pre-wrap break-words text-sm leading-7 text-slate-600">
-                  {announcement.body}
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-
-      <div className="pb-4 text-center text-xs text-slate-400">
-        © 2026 ZAMORA · School & College Management
+        <footer className="zta-footer">
+          © 2026 ZAMORA · School &amp; College Management
+        </footer>
       </div>
-    </div>
+    </main>
   );
 }
