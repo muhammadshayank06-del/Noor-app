@@ -1562,6 +1562,15 @@ export default function Home() {
   const [activityLoading, setActivityLoading] = useState(true);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      if (window.sessionStorage.getItem("zamora_open_sidebar") === "1") {
+        window.sessionStorage.removeItem("zamora_open_sidebar");
+        setMobileOpen(true);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     if (!mobileOpen) return;
 
     const scrollY = window.scrollY;
