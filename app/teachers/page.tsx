@@ -63,9 +63,13 @@ const SUPABASE_UNAVAILABLE_ERROR =
   "Supabase client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.";
 
 const inputClass =
-  "w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100";
+  "h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
 
-const labelClass = "mb-1.5 block text-sm font-semibold text-slate-700";
+const labelClass =
+  "mb-1.5 block text-sm font-medium text-slate-700";
+
+const panelClass =
+  "min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm";
 
 const nullableText = (value: string): string | null => {
   const trimmed = value.trim();
@@ -74,11 +78,9 @@ const nullableText = (value: string): string | null => {
 
 const nullableNumber = (value: string): number | null => {
   const trimmed = value.trim();
-
   if (!trimmed) return null;
 
   const parsed = Number(trimmed);
-
   return Number.isFinite(parsed) ? parsed : null;
 };
 
@@ -136,7 +138,6 @@ export default function TeachersPage() {
     void fetchTeachers();
   }, [fetchTeachers]);
 
-  // Keep the background page from scrolling while the form is open.
   useEffect(() => {
     if (!modalOpen) return;
 
@@ -225,8 +226,8 @@ export default function TeachersPage() {
     key: K,
     value: TeacherForm[K]
   ) => {
-    setForm((prev) => ({
-      ...prev,
+    setForm((previous) => ({
+      ...previous,
       [key]: value,
     }));
   };
@@ -388,15 +389,15 @@ export default function TeachersPage() {
 
     return (
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+        className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium ${
           isActive
-            ? "bg-emerald-50 text-emerald-700"
-            : "bg-slate-100 text-slate-600"
+            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+            : "border-slate-200 bg-slate-50 text-slate-600"
         }`}
       >
         <span
           className={`h-1.5 w-1.5 rounded-full ${
-            isActive ? "bg-emerald-500" : "bg-slate-400"
+            isActive ? "bg-emerald-600" : "bg-slate-400"
           }`}
         />
         {status || "Unknown"}
@@ -405,55 +406,40 @@ export default function TeachersPage() {
   };
 
   return (
-    <main className="w-full min-w-0 space-y-5 px-3 py-4 sm:px-5 sm:py-6 lg:px-6 xl:px-8">
+    <main className="mx-auto w-full min-w-0 max-w-[1600px] space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
       {/* PAGE HEADER */}
-      <section className="flex min-w-0 flex-col gap-4 rounded-2xl border border-emerald-100 bg-gradient-to-r from-white via-white to-emerald-50/70 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div className="min-w-0">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="rounded-lg bg-emerald-100 p-2 text-emerald-800">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                className="h-5 w-5"
-                aria-hidden="true"
-              >
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-            </span>
-            <span className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
+      <section className={`${panelClass} p-4 sm:p-5`}>
+        <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-emerald-700">
               ZAMORA Management
-            </span>
+            </p>
+
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Teachers
+            </h1>
+
+            <p className="mt-1 max-w-xl text-sm leading-5 text-slate-500">
+              Manage teacher profiles, login accounts and employment details.
+            </p>
           </div>
 
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            Teachers
-          </h1>
-
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
-            Manage teacher profiles, login accounts, employment details,
-            and staff status.
-          </p>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-emerald-800 bg-emerald-800 px-5 text-sm font-semibold text-white transition hover:bg-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-200 sm:w-auto"
+          >
+            <span className="text-lg leading-none">+</span>
+            Add New Teacher
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-900 focus:outline-none focus:ring-4 focus:ring-emerald-100 sm:w-auto"
-        >
-          <span className="text-lg leading-none">+</span>
-          Add New Teacher
-        </button>
       </section>
 
       {/* ALERTS */}
       {error && !modalOpen && (
         <div
           role="alert"
-          className="break-words rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="break-words rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
         >
           {error}
         </div>
@@ -462,133 +448,100 @@ export default function TeachersPage() {
       {success && (
         <div
           role="status"
-          className="break-words rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          className="break-words rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
         >
           {success}
         </div>
       )}
 
-      {/* SUMMARY CARDS */}
+      {/* SUMMARY */}
       <section className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="flex min-w-0 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="h-5 w-5"
-              aria-hidden="true"
-            >
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm text-slate-500">Total Teachers</p>
-            <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900">
-              {loading ? "—" : teachers.length}
-            </p>
-          </div>
-        </div>
+        {[
+          {
+            label: "Total Teachers",
+            value: loading ? "—" : teachers.length,
+            icon: "T",
+          },
+          {
+            label: "Active Teachers",
+            value: loading ? "—" : activeCount,
+            icon: "✓",
+          },
+          {
+            label: "Inactive Teachers",
+            value: loading ? "—" : inactiveCount,
+            icon: "–",
+          },
+        ].map((item) => (
+          <div
+            key={item.label}
+            className={`${panelClass} flex min-h-[92px] items-center gap-3 p-4`}
+          >
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-100 bg-emerald-50 text-base font-bold text-emerald-800">
+              {item.icon}
+            </div>
 
-        <div className="flex min-w-0 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-green-50 text-green-700">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="h-5 w-5"
-              aria-hidden="true"
-            >
-              <path d="m5 12 4 4L19 6" />
-            </svg>
+            <div className="min-w-0">
+              <p className="text-sm text-slate-500">{item.label}</p>
+              <p className="mt-1 text-2xl font-bold leading-7 tabular-nums text-slate-900">
+                {item.value}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-sm text-slate-500">Active Teachers</p>
-            <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900">
-              {loading ? "—" : activeCount}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex min-w-0 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="h-5 w-5"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 7v5l3 2" />
-            </svg>
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm text-slate-500">Inactive Teachers</p>
-            <p className="mt-0.5 text-2xl font-bold tabular-nums text-slate-900">
-              {loading ? "—" : inactiveCount}
-            </p>
-          </div>
-        </div>
+        ))}
       </section>
 
-      {/* SEARCH AND FILTER */}
-      <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="mb-3">
-          <h2 className="font-semibold text-slate-900">Teacher Directory</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Search and filter your institution&apos;s teaching staff.
+      {/* DIRECTORY AND FILTERS */}
+      <section className={`${panelClass} p-4 sm:p-5`}>
+        <div className="mb-4">
+          <h2 className="text-base font-semibold text-slate-900">
+            Teacher Directory
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Search and filter your teaching staff.
           </p>
         </div>
 
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_190px]">
-          <div className="relative min-w-0">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-4-4" />
-            </svg>
-
+          <div className="min-w-0">
+            <label htmlFor="teacher-search" className="sr-only">
+              Search teachers
+            </label>
             <input
+              id="teacher-search"
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, employee no, email, phone..."
-              className={`${inputClass} pl-10`}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by name, employee no, email or phone"
+              className={inputClass}
             />
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className={inputClass}
-            aria-label="Filter teachers by status"
-          >
-            <option value="all">All Statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
+          <div className="min-w-0">
+            <label htmlFor="teacher-status" className="sr-only">
+              Filter by status
+            </label>
+            <select
+              id="teacher-status"
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+              className={inputClass}
+            >
+              <option value="all">All Statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
           <span>
             Showing{" "}
-            <strong className="text-slate-700">
+            <strong className="font-semibold text-slate-800">
               {loading ? "—" : filteredTeachers.length}
             </strong>{" "}
             of{" "}
-            <strong className="text-slate-700">
+            <strong className="font-semibold text-slate-800">
               {loading ? "—" : teachers.length}
             </strong>{" "}
             teachers
@@ -601,7 +554,7 @@ export default function TeachersPage() {
                 setSearch("");
                 setStatusFilter("all");
               }}
-              className="font-semibold text-emerald-800 hover:text-emerald-950"
+              className="font-semibold text-emerald-800 hover:underline"
             >
               Clear filters
             </button>
@@ -609,27 +562,14 @@ export default function TeachersPage() {
         </div>
       </section>
 
-      {/* TEACHER CARDS: MOBILE, TABLET AND NARROWER WINDOWS */}
-      <section className="grid min-w-0 grid-cols-1 gap-3 2xl:hidden">
+      {/* MOBILE AND TABLET TEACHER LIST */}
+      <section className="grid min-w-0 grid-cols-1 gap-3 xl:hidden">
         {loading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+          <div className={`${panelClass} px-4 py-10 text-center text-sm text-slate-500`}>
             Loading teachers...
           </div>
         ) : filteredTeachers.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-12 text-center">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                className="h-6 w-6"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-4-4" />
-              </svg>
-            </div>
+          <div className={`${panelClass} px-4 py-10 text-center`}>
             <p className="font-semibold text-slate-800">
               No teachers found
             </p>
@@ -641,11 +581,11 @@ export default function TeachersPage() {
           filteredTeachers.map((teacher) => (
             <article
               key={teacher.id}
-              className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-emerald-200 hover:shadow-md sm:p-5"
+              className={`${panelClass} p-4`}
             >
               <div className="flex min-w-0 items-start justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-sm font-bold text-emerald-800">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-emerald-100 bg-emerald-50 text-sm font-bold text-emerald-800">
                     {(teacher.full_name || "T")
                       .trim()
                       .charAt(0)
@@ -653,10 +593,10 @@ export default function TeachersPage() {
                   </div>
 
                   <div className="min-w-0">
-                    <h3 className="break-words font-bold text-slate-900">
+                    <h3 className="break-words text-sm font-semibold text-slate-900">
                       {teacher.full_name}
                     </h3>
-                    <p className="mt-0.5 break-words text-xs text-slate-500">
+                    <p className="mt-1 break-words text-xs text-slate-500">
                       {teacher.designation || "Teacher"}
                     </p>
                   </div>
@@ -667,41 +607,41 @@ export default function TeachersPage() {
                 </div>
               </div>
 
-              <div className="my-4 grid min-w-0 grid-cols-2 gap-x-3 gap-y-4 border-y border-slate-100 py-4">
+              <div className="my-4 grid min-w-0 grid-cols-2 gap-x-3 gap-y-3 border-y border-slate-200 py-4">
                 <div className="min-w-0">
-                  <p className="text-xs text-slate-400">Employee No.</p>
-                  <p className="mt-1 break-words text-sm font-semibold text-slate-700">
+                  <p className="text-xs text-slate-500">Employee No.</p>
+                  <p className="mt-1 break-words text-sm font-medium text-slate-800">
                     {teacher.employee_no || "—"}
                   </p>
                 </div>
 
                 <div className="min-w-0">
-                  <p className="text-xs text-slate-400">Phone</p>
-                  <p className="mt-1 break-words text-sm font-medium text-slate-700">
+                  <p className="text-xs text-slate-500">Phone</p>
+                  <p className="mt-1 break-words text-sm font-medium text-slate-800">
                     {teacher.phone || "—"}
                   </p>
                 </div>
 
                 <div className="min-w-0">
-                  <p className="text-xs text-slate-400">Email</p>
-                  <p className="mt-1 break-all text-sm font-medium text-slate-700">
+                  <p className="text-xs text-slate-500">Email</p>
+                  <p className="mt-1 break-all text-sm font-medium text-slate-800">
                     {teacher.email || "—"}
                   </p>
                 </div>
 
                 <div className="min-w-0">
-                  <p className="text-xs text-slate-400">Salary</p>
-                  <p className="mt-1 break-words text-sm font-semibold text-slate-700">
+                  <p className="text-xs text-slate-500">Salary</p>
+                  <p className="mt-1 break-words text-sm font-medium text-slate-800">
                     {formatSalary(teacher.salary)}
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => openEditModal(teacher)}
-                  className="inline-flex min-h-10 items-center justify-center rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 sm:min-w-24"
+                  className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:border-emerald-400 hover:bg-emerald-50"
                 >
                   Edit Teacher
                 </button>
@@ -709,7 +649,7 @@ export default function TeachersPage() {
                 <button
                   type="button"
                   onClick={() => void handleDelete(teacher)}
-                  className="inline-flex min-h-10 items-center justify-center rounded-xl border border-red-100 px-4 py-2 text-sm font-semibold text-red-600 transition hover:border-red-200 hover:bg-red-50 sm:min-w-24"
+                  className="h-10 rounded-lg border border-red-200 bg-white px-3 text-sm font-semibold text-red-600 transition hover:bg-red-50"
                 >
                   Delete
                 </button>
@@ -719,432 +659,408 @@ export default function TeachersPage() {
         )}
       </section>
 
-      {/* DETAILED TABLE: EXTRA-WIDE WINDOWS */}
-      <section className="hidden min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm 2xl:block">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+      {/* DESKTOP TABLE */}
+      <section className={`hidden min-w-0 overflow-hidden xl:block ${panelClass}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <div>
-            <h2 className="font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-slate-900">
               All Teachers
             </h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-sm text-slate-500">
               Teacher employment and contact information
             </p>
           </div>
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+
+          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
             {filteredTeachers.length} Records
           </span>
         </div>
 
-        <table className="w-full table-fixed divide-y divide-slate-100 text-left text-sm">
-          <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-            <tr>
-              <th className="w-[10%] px-4 py-4">Emp. No.</th>
-              <th className="w-[17%] px-4 py-4">Teacher</th>
-              <th className="w-[14%] px-4 py-4">Designation</th>
-              <th className="w-[13%] px-4 py-4">Phone</th>
-              <th className="w-[18%] px-4 py-4">Email</th>
-              <th className="w-[10%] px-4 py-4">Salary</th>
-              <th className="w-[9%] px-4 py-4">Status</th>
-              <th className="w-[9%] px-4 py-4 text-right">Actions</th>
-            </tr>
-          </thead>
-
-          <tbody className="divide-y divide-slate-100">
-            {loading ? (
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[900px] divide-y divide-slate-200 text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
               <tr>
-                <td
-                  colSpan={8}
-                  className="px-4 py-12 text-center text-slate-500"
-                >
-                  Loading teachers...
-                </td>
+                <th className="px-4 py-3">Employee No.</th>
+                <th className="px-4 py-3">Teacher</th>
+                <th className="px-4 py-3">Designation</th>
+                <th className="px-4 py-3">Phone</th>
+                <th className="px-4 py-3">Email</th>
+                <th className="px-4 py-3">Salary</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
-            ) : filteredTeachers.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={8}
-                  className="px-4 py-12 text-center text-slate-500"
-                >
-                  No teachers found.
-                </td>
-              </tr>
-            ) : (
-              filteredTeachers.map((teacher) => (
-                <tr
-                  key={teacher.id}
-                  className="transition hover:bg-emerald-50/30"
-                >
-                  <td className="break-words px-4 py-4 font-semibold text-slate-700">
-                    {teacher.employee_no || "—"}
-                  </td>
+            </thead>
 
-                  <td className="px-4 py-4">
-                    <p className="break-words font-semibold text-slate-800">
-                      {teacher.full_name}
-                    </p>
-                  </td>
-
-                  <td className="break-words px-4 py-4 text-slate-600">
-                    {teacher.designation || "—"}
-                  </td>
-
-                  <td className="break-words px-4 py-4 text-slate-600">
-                    {teacher.phone || "—"}
-                  </td>
-
-                  <td className="break-all px-4 py-4 text-slate-600">
-                    {teacher.email || "—"}
-                  </td>
-
-                  <td className="break-words px-4 py-4 font-medium text-slate-700">
-                    {formatSalary(teacher.salary)}
-                  </td>
-
-                  <td className="px-4 py-4">
-                    {statusBadge(teacher.status)}
-                  </td>
-
-                  <td className="px-4 py-4">
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(teacher)}
-                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
-                      >
-                        Edit
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(teacher)}
-                        className="rounded-lg border border-red-100 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                      >
-                        Delete
-                      </button>
-                    </div>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                    Loading teachers...
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : filteredTeachers.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                    No teachers found.
+                  </td>
+                </tr>
+              ) : (
+                filteredTeachers.map((teacher) => (
+                  <tr
+                    key={teacher.id}
+                    className="transition hover:bg-slate-50"
+                  >
+                    <td className="px-4 py-3 font-medium text-slate-700">
+                      {teacher.employee_no || "—"}
+                    </td>
+
+                    <td className="px-4 py-3 font-semibold text-slate-800">
+                      {teacher.full_name}
+                    </td>
+
+                    <td className="px-4 py-3 text-slate-600">
+                      {teacher.designation || "—"}
+                    </td>
+
+                    <td className="px-4 py-3 text-slate-600">
+                      {teacher.phone || "—"}
+                    </td>
+
+                    <td className="max-w-[220px] break-all px-4 py-3 text-slate-600">
+                      {teacher.email || "—"}
+                    </td>
+
+                    <td className="px-4 py-3 font-medium text-slate-700">
+                      {formatSalary(teacher.salary)}
+                    </td>
+
+                    <td className="px-4 py-3">
+                      {statusBadge(teacher.status)}
+                    </td>
+
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(teacher)}
+                          className="h-9 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:border-emerald-400 hover:bg-emerald-50"
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(teacher)}
+                          className="h-9 rounded-lg border border-red-200 px-3 text-xs font-semibold text-red-600 hover:bg-red-50"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
-      {/* ADD / EDIT TEACHER MODAL */}
+      {/* ADD / EDIT MODAL */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-[100] overflow-y-auto bg-slate-950/55 p-0 backdrop-blur-[2px] sm:p-4"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-5"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeModal();
           }}
         >
-          <div className="mx-auto flex min-h-full w-full items-end justify-center sm:items-center">
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="teacher-modal-title"
-              className="my-0 flex max-h-[96dvh] w-full min-w-0 flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:my-4 sm:max-h-[92dvh] sm:max-w-3xl sm:rounded-3xl"
-            >
-              {/* MODAL HEADER */}
-              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-white to-emerald-50/60 px-4 py-4 sm:px-6">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                    ZAMORA Staff Management
-                  </p>
-                  <h2
-                    id="teacher-modal-title"
-                    className="mt-1 text-lg font-bold text-slate-900 sm:text-xl"
-                  >
-                    {editingTeacher ? "Edit Teacher" : "Add New Teacher"}
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {editingTeacher
-                      ? "Update the teacher's information."
-                      : "Enter teacher details and create their login."}
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="teacher-modal-title"
+            className="my-auto flex max-h-[94dvh] w-full min-w-0 max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+          >
+            {/* MODAL HEADER */}
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-4 sm:px-6">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                  ZAMORA Staff Management
+                </p>
+
+                <h2
+                  id="teacher-modal-title"
+                  className="mt-1 text-lg font-bold text-slate-900"
+                >
+                  {editingTeacher ? "Edit Teacher" : "Add New Teacher"}
+                </h2>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  {editingTeacher
+                    ? "Update the teacher's information."
+                    : "Enter teacher details and create their login."}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={saving}
+                aria-label="Close form"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-xl text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+              >
+                ×
+              </button>
+            </div>
+
+            {/* MODAL FORM */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+              {!editingTeacher && (
+                <div className="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                  <p className="text-sm leading-5 text-emerald-900">
+                    Create a teacher login by assigning a username and password.
+                    The teacher will use these credentials to sign in to ZAMORA.
+                    An email address is optional.
                   </p>
                 </div>
+              )}
 
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  disabled={saving}
-                  aria-label="Close form"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-xl text-slate-500 shadow-sm transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
+              {error && (
+                <div
+                  role="alert"
+                  className="mb-4 break-words rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
                 >
-                  ×
-                </button>
-              </div>
+                  {error}
+                </div>
+              )}
 
-              {/* MODAL CONTENT */}
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">
+              <form
+                id="teacher-form"
+                onSubmit={handleSubmit}
+                className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2"
+              >
+                <label className="block min-w-0">
+                  <span className={labelClass}>Employee No. *</span>
+                  <input
+                    required
+                    type="text"
+                    value={form.employee_no}
+                    onChange={(event) =>
+                      updateField("employee_no", event.target.value)
+                    }
+                    className={inputClass}
+                    placeholder="e.g. EMP-001"
+                  />
+                </label>
+
+                <label className="block min-w-0">
+                  <span className={labelClass}>Full Name *</span>
+                  <input
+                    required
+                    type="text"
+                    value={form.full_name}
+                    onChange={(event) =>
+                      updateField("full_name", event.target.value)
+                    }
+                    className={inputClass}
+                    placeholder="Enter full name"
+                  />
+                </label>
+
                 {!editingTeacher && (
-                  <div className="mb-5 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3.5">
-                    <div className="flex items-start gap-2.5">
-                      <span className="mt-0.5 text-emerald-700">ⓘ</span>
-                      <p className="text-sm leading-6 text-emerald-900">
-                        Create a teacher login account by assigning a
-                        username and password. The teacher will use these
-                        credentials to sign in to ZAMORA. An email address
-                        is optional.
-                      </p>
-                    </div>
-                  </div>
+                  <label className="block min-w-0">
+                    <span className={labelClass}>Login Username *</span>
+                    <input
+                      required
+                      type="text"
+                      minLength={3}
+                      maxLength={30}
+                      value={form.username}
+                      onChange={(event) =>
+                        updateField(
+                          "username",
+                          event.target.value.toLowerCase().replace(/\s/g, "")
+                        )
+                      }
+                      placeholder="e.g. teacher001"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      className={inputClass}
+                    />
+                    <span className="mt-1 block text-xs leading-5 text-slate-500">
+                      3–30 characters. Letters, numbers, dots, underscores and hyphens.
+                    </span>
+                  </label>
                 )}
 
-                {error && (
-                  <div
-                    role="alert"
-                    className="mb-4 break-words rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                {!editingTeacher && (
+                  <label className="block min-w-0">
+                    <span className={labelClass}>Login Password *</span>
+                    <input
+                      required
+                      type="password"
+                      minLength={8}
+                      value={form.password}
+                      onChange={(event) =>
+                        updateField("password", event.target.value)
+                      }
+                      autoComplete="new-password"
+                      placeholder="Create a password"
+                      className={inputClass}
+                    />
+                    <span className="mt-1 block text-xs leading-5 text-slate-500">
+                      At least 8 characters. Share it securely with the teacher.
+                    </span>
+                  </label>
+                )}
+
+                <label className="block min-w-0">
+                  <span className={labelClass}>Email (Optional)</span>
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(event) =>
+                      updateField("email", event.target.value)
+                    }
+                    autoComplete="email"
+                    placeholder="Teacher email address"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="block min-w-0">
+                  <span className={labelClass}>Phone</span>
+                  <input
+                    type="text"
+                    value={form.phone}
+                    onChange={(event) =>
+                      updateField("phone", event.target.value)
+                    }
+                    placeholder="Phone number"
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="block min-w-0">
+                  <span className={labelClass}>Gender</span>
+                  <select
+                    value={form.gender}
+                    onChange={(event) =>
+                      updateField("gender", event.target.value)
+                    }
+                    className={inputClass}
                   >
-                    {error}
-                  </div>
-                )}
+                    <option value="">Select gender</option>
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
 
-                <form
-                  id="teacher-form"
-                  onSubmit={handleSubmit}
-                  className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2"
-                >
-                  {/* EMPLOYEE NUMBER */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Employee No *</span>
-                    <input
-                      required
-                      type="text"
-                      value={form.employee_no}
-                      onChange={(e) =>
-                        updateField("employee_no", e.target.value)
-                      }
-                      className={inputClass}
-                      placeholder="e.g. EMP-001"
-                    />
-                  </label>
+                <label className="block min-w-0">
+                  <span className={labelClass}>Designation</span>
+                  <input
+                    type="text"
+                    value={form.designation}
+                    onChange={(event) =>
+                      updateField("designation", event.target.value)
+                    }
+                    placeholder="e.g. Senior Teacher"
+                    className={inputClass}
+                  />
+                </label>
 
-                  {/* FULL NAME */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Full Name *</span>
-                    <input
-                      required
-                      type="text"
-                      value={form.full_name}
-                      onChange={(e) =>
-                        updateField("full_name", e.target.value)
-                      }
-                      className={inputClass}
-                      placeholder="Enter full name"
-                    />
-                  </label>
+                <label className="block min-w-0">
+                  <span className={labelClass}>Qualification</span>
+                  <input
+                    type="text"
+                    value={form.qualification}
+                    onChange={(event) =>
+                      updateField("qualification", event.target.value)
+                    }
+                    placeholder="e.g. M.Sc, B.Ed"
+                    className={inputClass}
+                  />
+                </label>
 
-                  {/* USERNAME */}
-                  {!editingTeacher && (
-                    <label className="block min-w-0 text-sm">
-                      <span className={labelClass}>Login Username *</span>
-                      <input
-                        required
-                        type="text"
-                        minLength={3}
-                        maxLength={30}
-                        value={form.username}
-                        onChange={(e) =>
-                          updateField(
-                            "username",
-                            e.target.value.toLowerCase().replace(/\s/g, "")
-                          )
-                        }
-                        placeholder="e.g. teacher001"
-                        autoComplete="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        className={inputClass}
-                      />
-                      <span className="mt-1.5 block text-xs leading-5 text-slate-500">
-                        3–30 characters. Letters, numbers, dots, underscores,
-                        and hyphens.
-                      </span>
-                    </label>
-                  )}
+                <label className="block min-w-0">
+                  <span className={labelClass}>Joining Date</span>
+                  <input
+                    type="date"
+                    value={form.joining_date}
+                    onChange={(event) =>
+                      updateField("joining_date", event.target.value)
+                    }
+                    className={inputClass}
+                  />
+                </label>
 
-                  {/* PASSWORD */}
-                  {!editingTeacher && (
-                    <label className="block min-w-0 text-sm">
-                      <span className={labelClass}>Login Password *</span>
-                      <input
-                        required
-                        type="password"
-                        minLength={8}
-                        value={form.password}
-                        onChange={(e) =>
-                          updateField("password", e.target.value)
-                        }
-                        autoComplete="new-password"
-                        placeholder="Create a password"
-                        className={inputClass}
-                      />
-                      <span className="mt-1.5 block text-xs leading-5 text-slate-500">
-                        At least 8 characters. Share it securely with the
-                        teacher.
-                      </span>
-                    </label>
-                  )}
+                <label className="block min-w-0">
+                  <span className={labelClass}>Salary</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={form.salary}
+                    onChange={(event) =>
+                      updateField("salary", event.target.value)
+                    }
+                    placeholder="Enter salary"
+                    className={inputClass}
+                  />
+                </label>
 
-                  {/* EMAIL */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Email (Optional)</span>
-                    <input
-                      type="email"
-                      value={form.email}
-                      onChange={(e) =>
-                        updateField("email", e.target.value)
-                      }
-                      autoComplete="email"
-                      placeholder="Teacher email address"
-                      className={inputClass}
-                    />
-                  </label>
+                <label className="block min-w-0">
+                  <span className={labelClass}>Status</span>
+                  <select
+                    value={form.status}
+                    onChange={(event) =>
+                      updateField("status", event.target.value)
+                    }
+                    className={inputClass}
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </label>
 
-                  {/* PHONE */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Phone</span>
-                    <input
-                      type="text"
-                      value={form.phone}
-                      onChange={(e) =>
-                        updateField("phone", e.target.value)
-                      }
-                      placeholder="Phone number"
-                      className={inputClass}
-                    />
-                  </label>
+                <label className="block min-w-0 sm:col-span-2">
+                  <span className={labelClass}>Address</span>
+                  <textarea
+                    rows={3}
+                    value={form.address}
+                    onChange={(event) =>
+                      updateField("address", event.target.value)
+                    }
+                    placeholder="Enter teacher's address"
+                    className="w-full min-w-0 resize-y rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                  />
+                </label>
+              </form>
+            </div>
 
-                  {/* GENDER */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Gender</span>
-                    <select
-                      value={form.gender}
-                      onChange={(e) =>
-                        updateField("gender", e.target.value)
-                      }
-                      className={inputClass}
-                    >
-                      <option value="">Select gender</option>
-                      <option value="male">Male</option>
-                      <option value="female">Female</option>
-                      <option value="other">Other</option>
-                    </select>
-                  </label>
+            {/* MODAL FOOTER */}
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50 px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button
+                type="button"
+                onClick={closeModal}
+                disabled={saving}
+                className="h-11 rounded-lg border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+              >
+                Cancel
+              </button>
 
-                  {/* DESIGNATION */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Designation</span>
-                    <input
-                      type="text"
-                      value={form.designation}
-                      onChange={(e) =>
-                        updateField("designation", e.target.value)
-                      }
-                      placeholder="e.g. Senior Teacher"
-                      className={inputClass}
-                    />
-                  </label>
-
-                  {/* QUALIFICATION */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Qualification</span>
-                    <input
-                      type="text"
-                      value={form.qualification}
-                      onChange={(e) =>
-                        updateField("qualification", e.target.value)
-                      }
-                      placeholder="e.g. M.Sc, B.Ed"
-                      className={inputClass}
-                    />
-                  </label>
-
-                  {/* JOINING DATE */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Joining Date</span>
-                    <input
-                      type="date"
-                      value={form.joining_date}
-                      onChange={(e) =>
-                        updateField("joining_date", e.target.value)
-                      }
-                      className={inputClass}
-                    />
-                  </label>
-
-                  {/* SALARY */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Salary</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={form.salary}
-                      onChange={(e) =>
-                        updateField("salary", e.target.value)
-                      }
-                      placeholder="Enter salary"
-                      className={inputClass}
-                    />
-                  </label>
-
-                  {/* STATUS */}
-                  <label className="block min-w-0 text-sm">
-                    <span className={labelClass}>Status</span>
-                    <select
-                      value={form.status}
-                      onChange={(e) =>
-                        updateField("status", e.target.value)
-                      }
-                      className={inputClass}
-                    >
-                      <option value="active">Active</option>
-                      <option value="inactive">Inactive</option>
-                    </select>
-                  </label>
-
-                  {/* ADDRESS */}
-                  <label className="block min-w-0 text-sm sm:col-span-2">
-                    <span className={labelClass}>Address</span>
-                    <textarea
-                      rows={3}
-                      value={form.address}
-                      onChange={(e) =>
-                        updateField("address", e.target.value)
-                      }
-                      placeholder="Enter teacher's address"
-                      className={`${inputClass} resize-y`}
-                    />
-                  </label>
-                </form>
-              </div>
-
-              {/* MODAL FOOTER */}
-              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 bg-white px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  disabled={saving}
-                  className="min-h-11 rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  form="teacher-form"
-                  disabled={saving}
-                  className="min-h-11 rounded-xl bg-emerald-800 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving
-                    ? "Saving..."
-                    : editingTeacher
-                      ? "Update Teacher"
-                      : "Create Teacher & Login"}
-                </button>
-              </div>
+              <button
+                type="submit"
+                form="teacher-form"
+                disabled={saving}
+                className="h-11 rounded-lg border border-emerald-800 bg-emerald-800 px-5 text-sm font-semibold text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving
+                  ? "Saving..."
+                  : editingTeacher
+                    ? "Update Teacher"
+                    : "Create Teacher & Login"}
+              </button>
             </div>
           </div>
         </div>
