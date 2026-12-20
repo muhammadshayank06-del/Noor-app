@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Building2,
   Calendar,
   CheckCircle2,
   Download,
@@ -20,6 +21,17 @@ import {
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+type AuthContext = {
+  role: "platform_owner" | "admin";
+  institutionId: string | null;
+};
+
 type SchoolClass = {
   id: string;
   name: string;
@@ -32,6 +44,7 @@ type Examination = {
   class_id: string | null;
   exam_date: string | null;
   academic_year: string;
+  institution_id?: string | null;
 };
 
 type ExamSchedule = {
@@ -44,11 +57,17 @@ type ExamSchedule = {
   end_time: string;
   room_no: string;
   total_marks: number;
+  institution_id?: string | null;
 };
 
 export default function ExaminationsPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [institutionName, setInstitutionName] = useState<string>("ZAMORA");
 
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [examinations, setExaminations] = useState<Examination[]>([]);
@@ -81,23 +100,23 @@ export default function ExaminationsPage() {
   const [savingPaper, setSavingPaper] = useState(false);
   const [authorized, setAuthorized] = useState(false);
 
-  async function verifyAdmin() {
+  async function verifyAdmin(): Promise<AuthContext | null> {
     if (!supabase) {
       setNotice({ type: "err", text: "Supabase is not configured." });
       setLoading(false);
-      return false;
+      return null;
     }
 
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, institution_id")
       .eq("id", authData.user.id)
       .maybeSingle();
 
@@ -108,33 +127,54 @@ export default function ExaminationsPage() {
     ) {
       await supabase.auth.signOut();
       router.replace("/login");
-      return false;
+      return null;
     }
 
-    return true;
+    const role = profile.role as "platform_owner" | "admin";
+    setUserRole(role);
+
+    return {
+      role,
+      institutionId: profile.institution_id ?? null,
+    };
   }
 
-  async function loadData() {
-    if (!supabase) return;
+  async function loadData(targetInstitutionId: string, preserveSelections = false) {
+    if (!supabase || !targetInstitutionId) {
+      setClasses([]);
+      setExaminations([]);
+      setSchedules([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
 
     const [classResult, examResult, scheduleResult] = await Promise.all([
-      supabase.from("classes").select("id, name, section").order("name"),
+      supabase
+        .from("classes")
+        .select("id, name, section")
+        .eq("institution_id", targetInstitutionId)
+        .order("name"),
       supabase
         .from("examinations")
-        .select("id, name, class_id, exam_date, academic_year")
+        .select("id, name, class_id, exam_date, academic_year, institution_id")
+        .eq("institution_id", targetInstitutionId)
         .order("created_at", { ascending: false }),
       supabase
         .from("exam_schedules")
-        .select("id, examination_id, class_id, subject_name, exam_date, start_time, end_time, room_no, total_marks")
+        .select("id, examination_id, class_id, subject_name, exam_date, start_time, end_time, room_no, total_marks, institution_id")
+        .eq("institution_id", targetInstitutionId)
         .order("exam_date", { ascending: true }),
     ]);
 
-    if (classResult.error || examResult.error) {
+    if (classResult.error || examResult.error || scheduleResult.error) {
       setNotice({
         type: "err",
         text:
           classResult.error?.message ||
           examResult.error?.message ||
+          scheduleResult.error?.message ||
           "Could not load examination data.",
       });
     } else {
@@ -144,11 +184,18 @@ export default function ExaminationsPage() {
       setExaminations(loadedExams);
       setSchedules(scheduleResult.data || []);
 
-      if (!selectedExamId && loadedExams.length > 0) {
-        setSelectedExamId(loadedExams[0].id);
-      }
-      if (!selectedSheetClassId && loadedClasses.length > 0) {
-        setSelectedSheetClassId(loadedClasses[0].id);
+      if (!preserveSelections) {
+        setSelectedExamId(loadedExams[0]?.id || "");
+        setSelectedSheetClassId(loadedClasses[0]?.id || "");
+      } else {
+        setSelectedExamId((prev) =>
+          loadedExams.some((e) => e.id === prev) ? prev : loadedExams[0]?.id || ""
+        );
+        setSelectedSheetClassId((prev) =>
+          prev === "" || loadedClasses.some((c) => c.id === prev)
+            ? prev
+            : loadedClasses[0]?.id || ""
+        );
       }
     }
 
@@ -158,11 +205,63 @@ export default function ExaminationsPage() {
   useEffect(() => {
     let active = true;
     async function initialize() {
-      const isAdmin = await verifyAdmin();
+      const auth = await verifyAdmin();
+      if (!active || !auth || !supabase) return;
+
+      setAuthorized(true);
+
+      if (auth.role === "admin") {
+        if (!auth.institutionId) {
+          setNotice({
+            type: "err",
+            text: "Your administrator account has no institution assigned.",
+          });
+          setLoading(false);
+          return;
+        }
+
+        const { data: inst } = await supabase
+          .from("institutions")
+          .select("name")
+          .eq("id", auth.institutionId)
+          .maybeSingle();
+
+        if (!active) return;
+
+        setSelectedInstitutionId(auth.institutionId);
+        setInstitutionName(inst?.name || "ZAMORA");
+        await loadData(auth.institutionId, false);
+        return;
+      }
+
+      // Platform Owner: load institutions for campus switcher
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
       if (!active) return;
-      if (isAdmin) {
-        setAuthorized(true);
-        await loadData();
+
+      if (instError) {
+        setNotice({ type: "err", text: instError.message });
+        setLoading(false);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInst = available[0];
+      if (defaultInst) {
+        setSelectedInstitutionId(defaultInst.id);
+        setInstitutionName(defaultInst.name);
+        await loadData(defaultInst.id, false);
+      } else {
+        setNotice({
+          type: "err",
+          text: "No institutions registered yet. Create an institution in the Platform Owner Console first.",
+        });
+        setLoading(false);
       }
     }
     void initialize();
@@ -171,6 +270,16 @@ export default function ExaminationsPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    const chosen = institutions.find((i) => i.id === newInstitutionId);
+    setInstitutionName(chosen?.name || "ZAMORA");
+    resetForm();
+    resetPaperForm();
+    setNotice(null);
+    await loadData(newInstitutionId, false);
+  }
 
   function resetForm() {
     setName("");
@@ -197,8 +306,16 @@ export default function ExaminationsPage() {
       return;
     }
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({ type: "err", text: "Please select an institution first." });
+      return;
+    }
 
     setSaving(true);
     setNotice(null);
@@ -208,11 +325,20 @@ export default function ExaminationsPage() {
       class_id: classId || null,
       exam_date: examDate || null,
       academic_year: academicYear.trim() || "2026-2027",
+      institution_id: activeInstitutionId,
     };
 
     const result = editingId
-      ? await supabase.from("examinations").update(examinationData).eq("id", editingId)
-      : await supabase.from("examinations").insert(examinationData).select("id").single();
+      ? await supabase
+          .from("examinations")
+          .update(examinationData)
+          .eq("id", editingId)
+          .eq("institution_id", activeInstitutionId)
+      : await supabase
+          .from("examinations")
+          .insert(examinationData)
+          .select("id")
+          .single();
 
     if (result.error) {
       setNotice({ type: "err", text: result.error.message });
@@ -227,7 +353,7 @@ export default function ExaminationsPage() {
         setSelectedExamId(result.data.id);
       }
       resetForm();
-      await loadData();
+      await loadData(activeInstitutionId, true);
     }
     setSaving(false);
   }
@@ -237,8 +363,13 @@ export default function ExaminationsPage() {
     const confirmed = window.confirm(`Are you sure you want to delete "${exam.name}"?`);
     if (!confirmed) return;
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) return;
 
     setDeletingId(exam.id);
     setNotice(null);
@@ -266,13 +397,18 @@ export default function ExaminationsPage() {
       return;
     }
 
-    const { error } = await supabase.from("examinations").delete().eq("id", exam.id);
+    const { error } = await supabase
+      .from("examinations")
+      .delete()
+      .eq("id", exam.id)
+      .eq("institution_id", activeInstitutionId);
+
     if (error) {
       setNotice({ type: "err", text: "Could not delete examination: " + error.message });
     } else {
       setNotice({ type: "ok", text: "Examination deleted successfully." });
       if (editingId === exam.id) resetForm();
-      await loadData();
+      await loadData(activeInstitutionId, true);
     }
     setDeletingId(null);
   }
@@ -311,6 +447,17 @@ export default function ExaminationsPage() {
       return;
     }
 
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({ type: "err", text: "Please select an institution first." });
+      return;
+    }
+
     setSavingPaper(true);
     setNotice(null);
 
@@ -323,10 +470,15 @@ export default function ExaminationsPage() {
       end_time: endTime.trim() || "12:00 PM",
       room_no: roomNo.trim() || "Hall A",
       total_marks: Number(totalMarks) || 100,
+      institution_id: activeInstitutionId,
     };
 
     const res = editingScheduleId
-      ? await supabase.from("exam_schedules").update(payload).eq("id", editingScheduleId)
+      ? await supabase
+          .from("exam_schedules")
+          .update(payload)
+          .eq("id", editingScheduleId)
+          .eq("institution_id", activeInstitutionId)
       : await supabase.from("exam_schedules").insert(payload);
 
     if (res.error) {
@@ -339,19 +491,24 @@ export default function ExaminationsPage() {
           : `Added ${subjectName.trim()} to the class date sheet.`,
       });
       resetPaperForm();
-      await loadData();
+      await loadData(activeInstitutionId, true);
     }
     setSavingPaper(false);
   }
 
   async function handleDeleteSchedule(id: string) {
-    if (!supabase) return;
-    const { error } = await supabase.from("exam_schedules").delete().eq("id", id);
+    if (!supabase || !selectedInstitutionId) return;
+    const { error } = await supabase
+      .from("exam_schedules")
+      .delete()
+      .eq("id", id)
+      .eq("institution_id", selectedInstitutionId);
+
     if (error) {
       setNotice({ type: "err", text: error.message });
     } else {
       setNotice({ type: "ok", text: "Removed paper from date sheet." });
-      await loadData();
+      await loadData(selectedInstitutionId, true);
     }
   }
 
@@ -454,8 +611,11 @@ export default function ExaminationsPage() {
     const file = e.target.files?.[0];
     if (!file || !supabase) return;
 
-    if (!selectedExamId) {
-      setNotice({ type: "err", text: "Please select an Examination before uploading a Date Sheet file." });
+    if (!selectedExamId || !selectedInstitutionId) {
+      setNotice({
+        type: "err",
+        text: "Please select an Institution and Examination before uploading a Date Sheet file.",
+      });
       e.target.value = "";
       return;
     }
@@ -485,6 +645,7 @@ export default function ExaminationsPage() {
         end_time: string;
         room_no: string;
         total_marks: number;
+        institution_id: string;
       }> = [];
 
       for (const line of dataLines) {
@@ -502,6 +663,7 @@ export default function ExaminationsPage() {
           end_time: cols[3]?.trim() || "12:00 PM",
           room_no: cols[4]?.trim() || "Main Hall",
           total_marks: Number(cols[5]) || 100,
+          institution_id: selectedInstitutionId,
         });
       }
 
@@ -529,7 +691,8 @@ export default function ExaminationsPage() {
               room_no: row.room_no,
               total_marks: row.total_marks,
             })
-            .eq("id", existing.id);
+            .eq("id", existing.id)
+            .eq("institution_id", selectedInstitutionId);
           if (error) throw error;
         } else {
           const { error } = await supabase.from("exam_schedules").insert(row);
@@ -541,7 +704,7 @@ export default function ExaminationsPage() {
         type: "ok",
         text: `Successfully updated ${parsedRows.length} date sheet paper(s) from "${file.name}"!`,
       });
-      await loadData();
+      await loadData(selectedInstitutionId, true);
     } catch (err: unknown) {
       setNotice({
         type: "err",
@@ -594,7 +757,11 @@ export default function ExaminationsPage() {
     ctx.textAlign = "center";
     ctx.fillStyle = "#9c752b";
     ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
-    ctx.fillText("ZAMORA INSTITUTE OF EXCELLENCE  •  OFFICIAL EXAMINATION SCHEDULE", width / 2, 34);
+    ctx.fillText(
+      `${institutionName.toUpperCase()}  •  OFFICIAL EXAMINATION SCHEDULE`,
+      width / 2,
+      34
+    );
 
     ctx.fillStyle = "#2b2115";
     ctx.font = "800 23px system-ui, -apple-system, sans-serif";
@@ -685,7 +852,7 @@ export default function ExaminationsPage() {
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      "Important Instructions: Students must arrive 15 minutes before the paper starts with their ZAMORA Admit Card.",
+      `Important Instructions: Students must arrive 15 minutes before the paper starts with their ${institutionName} Admit Card.`,
       32,
       footerY + 24
     );
@@ -974,7 +1141,7 @@ export default function ExaminationsPage() {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
               <div style={eyebrowBadge}>
-                <Sparkles size={13} /> ZAMORA EXAMINATION & DATE SHEET SUITE
+                <Sparkles size={13} /> {institutionName.toUpperCase()} EXAMINATION SUITE
               </div>
               <h1 style={titleStyle}>Examinations & Printable Date Sheets</h1>
               <p style={subtitleStyle}>
@@ -990,6 +1157,50 @@ export default function ExaminationsPage() {
               </Link>
             </div>
           </div>
+
+          {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
+          {userRole === "platform_owner" && institutions.length > 0 && (
+            <div
+              style={{
+                marginTop: 16,
+                padding: "12px 14px",
+                borderRadius: 12,
+                border: "1px solid #e2cfa4",
+                background: "#fbf6ea",
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+              }}
+            >
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#7d5b1b",
+                  letterSpacing: 0.6,
+                }}
+              >
+                <Building2 size={15} /> VIEWING INSTITUTION CAMPUS
+              </span>
+              <select
+                value={selectedInstitutionId}
+                onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+                style={{ ...inputStyle, marginTop: 0, width: "auto", minWidth: 240, fontWeight: 700 }}
+              >
+                {institutions.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name}
+                    {inst.code ? ` (${inst.code})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* KPI Strip */}
           <div className="zex-kpi-grid">
@@ -1193,7 +1404,7 @@ export default function ExaminationsPage() {
           <div id="printable-datesheet" style={printableSheetBox}>
             <div style={sheetLetterhead}>
               <div style={{ fontSize: 10.5, letterSpacing: 2, color: "#9c752b", fontWeight: 700 }}>
-                ZAMORA INSTITUTE OF EXCELLENCE • OFFICIAL EXAMINATION SCHEDULE
+                {institutionName.toUpperCase()} • OFFICIAL EXAMINATION SCHEDULE
               </div>
               <h3 style={{ margin: "6px 0 4px", fontSize: 20, color: "#2b2115", overflowWrap: "anywhere" }}>
                 {selectedExam ? selectedExam.name.toUpperCase() : "EXAMINATION DATE SHEET"}
@@ -1265,7 +1476,7 @@ export default function ExaminationsPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteSchedule(item.id)}
+                              onClick={() => void handleDeleteSchedule(item.id)}
                               style={iconDeleteBtn}
                               title="Delete paper"
                             >
@@ -1282,7 +1493,7 @@ export default function ExaminationsPage() {
 
             <div style={sheetFooter}>
               <div style={{ minWidth: 0, flex: "1 1 220px" }}>
-                <strong>Important Instructions:</strong> Students must arrive 15 minutes before the paper starts with their ZAMORA Admit Card.
+                <strong>Important Instructions:</strong> Students must arrive 15 minutes before the paper starts with their {institutionName} Admit Card.
               </div>
               <div style={{ textAlign: "right", minWidth: 160 }}>
                 <div style={{ borderTop: "1px solid #8a7356", paddingTop: 4, marginTop: 22, fontSize: 12, fontWeight: 600 }}>
@@ -1350,7 +1561,7 @@ export default function ExaminationsPage() {
               </label>
 
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
-                <button type="submit" disabled={saving} style={goldPrimaryBtn}>
+                <button type="submit" disabled={saving || !selectedInstitutionId} style={goldPrimaryBtn}>
                   {saving ? "Saving..." : editingId ? "Update Examination" : "Save Examination"}
                 </button>
                 {editingId && (
@@ -1440,7 +1651,7 @@ export default function ExaminationsPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleDelete(exam)}
+                                onClick={() => void handleDelete(exam)}
                                 disabled={deletingId === exam.id}
                                 style={iconDeleteBtn}
                                 title="Delete"
