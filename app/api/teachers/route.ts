@@ -16,6 +16,7 @@ type CreateTeacherBody = {
   joining_date?: string | null;
   salary?: number | string | null;
   status?: string | null;
+  institution_id?: string | null;
 };
 
 const ADMIN_ROLES = new Set(["admin", "platform_owner"]);
@@ -91,10 +92,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const institutionId = callerProfile.institution_id
-      ? String(callerProfile.institution_id)
-      : null;
-
     adminClient = getServiceRoleClient();
 
     if (!adminClient) {
@@ -114,6 +111,29 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json(
         { error: "Invalid request data." },
+        { status: 400 }
+      );
+    }
+
+    // Resolve target institution:
+    // - Institution Admin is strictly locked to their own profile institution_id.
+    // - Platform Owner uses the institution_id selected in the UI.
+    const callerInstitutionId = callerProfile.institution_id
+      ? String(callerProfile.institution_id)
+      : null;
+    const requestedInstitutionId = normalizeString(body.institution_id);
+
+    const institutionId =
+      role === "admin" ? callerInstitutionId : requestedInstitutionId;
+
+    if (!institutionId) {
+      return NextResponse.json(
+        {
+          error:
+            role === "admin"
+              ? "Your admin account is not linked to an institution."
+              : "Please select an institution before creating a teacher.",
+        },
         { status: 400 }
       );
     }
@@ -150,18 +170,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check duplicate employee number.
-    let duplicateQuery = adminClient
+    // Check duplicate employee number within the same institution.
+    const { data: existingTeacher, error: duplicateError } = await adminClient
       .from("teachers")
       .select("id")
-      .eq("employee_no", employeeNo);
-
-    duplicateQuery = institutionId
-      ? duplicateQuery.eq("institution_id", institutionId)
-      : duplicateQuery.is("institution_id", null);
-
-    const { data: existingTeacher, error: duplicateError } =
-      await duplicateQuery.maybeSingle();
+      .eq("employee_no", employeeNo)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
 
     if (duplicateError) {
       return NextResponse.json(
@@ -172,12 +187,12 @@ export async function POST(request: NextRequest) {
 
     if (existingTeacher) {
       return NextResponse.json(
-        { error: "This employee number is already in use." },
+        { error: "This employee number is already in use in this institution." },
         { status: 409 }
       );
     }
 
-    // Check username availability.
+    // Check global username availability.
     const { data: existingUsername, error: usernameError } =
       await adminClient
         .from("user_login_accounts")
@@ -213,6 +228,7 @@ export async function POST(request: NextRequest) {
           full_name: fullName,
           username,
           role: "teacher",
+          institution_id: institutionId,
         },
       });
 
@@ -229,71 +245,58 @@ export async function POST(request: NextRequest) {
 
     newUserId = authData.user.id;
 
-    // Create profile.
-    const profilePayload: Record<string, unknown> = {
-      id: newUserId,
-      email: internalEmail,
-      full_name: fullName,
-      role: "teacher",
-    };
-
-    if (institutionId) {
-      profilePayload.institution_id = institutionId;
-    }
-
+    // Create profile linked to the institution.
     const { error: profileError } = await adminClient
       .from("profiles")
-      .upsert(profilePayload, { onConflict: "id" });
+      .upsert(
+        {
+          id: newUserId,
+          email: internalEmail,
+          full_name: fullName,
+          role: "teacher",
+          institution_id: institutionId,
+        },
+        { onConflict: "id" }
+      );
 
     if (profileError) {
       throw new Error(`Profile creation failed: ${profileError.message}`);
     }
 
-    // Save username and account link.
-    const loginPayload: Record<string, unknown> = {
-      user_id: newUserId,
-      username,
-      role: "teacher",
-    };
-
-    if (institutionId) {
-      loginPayload.institution_id = institutionId;
-    }
-
+    // Save username and account link scoped to the institution.
     const { error: loginError } = await adminClient
       .from("user_login_accounts")
-      .insert(loginPayload);
+      .insert({
+        user_id: newUserId,
+        username,
+        role: "teacher",
+        institution_id: institutionId,
+      });
 
     if (loginError) {
       throw new Error(`Username setup failed: ${loginError.message}`);
     }
 
-    // Create teacher record.
-    const teacherPayload: Record<string, unknown> = {
-      profile_id: newUserId,
-      employee_no: employeeNo,
-      full_name: fullName,
-      email: normalizeString(body.email),
-      phone: normalizeString(body.phone),
-      gender: normalizeString(body.gender),
-      designation: normalizeString(body.designation),
-      qualification: normalizeString(body.qualification),
-      address: normalizeString(body.address),
-      joining_date: normalizeString(body.joining_date),
-      salary: normalizeNumber(body.salary),
-      status: normalizeString(body.status) ?? "active",
-    };
-
-    if (institutionId) {
-      teacherPayload.institution_id = institutionId;
-    }
-
-    const { data: teacherRow, error: teacherError } =
-      await adminClient
-        .from("teachers")
-        .insert(teacherPayload)
-        .select("*")
-        .single();
+    // Create teacher record scoped to the institution.
+    const { data: teacherRow, error: teacherError } = await adminClient
+      .from("teachers")
+      .insert({
+        profile_id: newUserId,
+        employee_no: employeeNo,
+        full_name: fullName,
+        email: normalizeString(body.email),
+        phone: normalizeString(body.phone),
+        gender: normalizeString(body.gender),
+        designation: normalizeString(body.designation),
+        qualification: normalizeString(body.qualification),
+        address: normalizeString(body.address),
+        joining_date: normalizeString(body.joining_date),
+        salary: normalizeNumber(body.salary),
+        status: normalizeString(body.status) ?? "active",
+        institution_id: institutionId,
+      })
+      .select("*")
+      .single();
 
     if (teacherError) {
       throw new Error(`Teacher record creation failed: ${teacherError.message}`);
