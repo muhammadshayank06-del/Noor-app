@@ -30,6 +30,10 @@ import {
   Home as HomeIcon,
   FileCheck2,
   Building2,
+  ShieldCheck,
+  CheckCircle2,
+  PauseCircle,
+  KeyRound,
 } from "lucide-react";
 
 type NavItem = {
@@ -37,6 +41,7 @@ type NavItem = {
   icon: typeof LayoutDashboard;
   href?: string;
   ownerOnly?: boolean;
+  institutionOnly?: boolean;
 };
 
 type AttendanceDay = {
@@ -62,29 +67,95 @@ const nav: NavItem[] = [
     href: "/owner",
     ownerOnly: true,
   },
-  { label: "Students", icon: GraduationCap, href: "/students" },
-  {
-    label: "Student Applications",
-    icon: FileCheck2,
-    href: "/admin/applications",
-  },
-  { label: "Teachers", icon: Users, href: "/teachers" },
-  { label: "Login Accounts", icon: UserCog, href: "/login-accounts" },
-  { label: "Classes & Subjects", icon: BookOpen, href: "/classes" },
-  { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
-  { label: "Fees", icon: Wallet, href: "/fees" },
-  { label: "Fee Reports", icon: FileText, href: "/fees/reports" },
-  { label: "Examinations", icon: ClipboardList, href: "/examinations" },
-  { label: "Exam Results", icon: ClipboardList, href: "/results" },
-  { label: "Announcements", icon: Bell, href: "/announcements" },
-  { label: "Homework", icon: FileText, href: "/homework" },
-  { label: "Timetable", icon: CalendarCheck, href: "/timetable" },
-  { label: "Messages", icon: MessageSquare, href: "/messages" },
   {
     label: "User Management",
     icon: UserCog,
     href: "/users",
     ownerOnly: true,
+  },
+  {
+    label: "Students",
+    icon: GraduationCap,
+    href: "/students",
+    institutionOnly: true,
+  },
+  {
+    label: "Student Applications",
+    icon: FileCheck2,
+    href: "/admin/applications",
+    institutionOnly: true,
+  },
+  {
+    label: "Teachers",
+    icon: Users,
+    href: "/teachers",
+    institutionOnly: true,
+  },
+  {
+    label: "Login Accounts",
+    icon: UserCog,
+    href: "/login-accounts",
+    institutionOnly: true,
+  },
+  {
+    label: "Classes & Subjects",
+    icon: BookOpen,
+    href: "/classes",
+    institutionOnly: true,
+  },
+  {
+    label: "Attendance",
+    icon: CalendarCheck,
+    href: "/attendance",
+    institutionOnly: true,
+  },
+  {
+    label: "Fees",
+    icon: Wallet,
+    href: "/fees",
+    institutionOnly: true,
+  },
+  {
+    label: "Fee Reports",
+    icon: FileText,
+    href: "/fees/reports",
+    institutionOnly: true,
+  },
+  {
+    label: "Examinations",
+    icon: ClipboardList,
+    href: "/examinations",
+    institutionOnly: true,
+  },
+  {
+    label: "Exam Results",
+    icon: ClipboardList,
+    href: "/results",
+    institutionOnly: true,
+  },
+  {
+    label: "Announcements",
+    icon: Bell,
+    href: "/announcements",
+    institutionOnly: true,
+  },
+  {
+    label: "Homework",
+    icon: FileText,
+    href: "/homework",
+    institutionOnly: true,
+  },
+  {
+    label: "Timetable",
+    icon: CalendarCheck,
+    href: "/timetable",
+    institutionOnly: true,
+  },
+  {
+    label: "Messages",
+    icon: MessageSquare,
+    href: "/messages",
+    institutionOnly: true,
   },
 ];
 
@@ -1246,6 +1317,45 @@ const ZAMORA_DASHBOARD_CSS = `
     color: #9b97a6;
   }
 
+  /* Privacy Notice Card for Platform Owner */
+  .zamora-shell .privacy-guard-box {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 18px;
+    border: 1px solid #dfc99f;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #fffdf8, #f7eedb);
+  }
+
+  .zamora-shell .privacy-guard-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #dff0e7;
+    color: #276e56;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .privacy-guard-box h3 {
+    margin: 0;
+    color: #3d3a4f;
+    font-size: 15px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .privacy-guard-box p {
+    margin: 0;
+    color: #6b6778;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
   /* Recent Activity */
   .zamora-shell .activity-panel {
     margin-bottom: 18px;
@@ -1569,9 +1679,16 @@ export default function Home() {
   const [userName, setUserName] = useState("ZAMORA Admin");
   const [institutionName, setInstitutionName] = useState("ZAMORA Workspace");
   const [institutionSubtitle, setInstitutionSubtitle] = useState(
-    "School Management"
+    "Multi-Institution SaaS"
   );
 
+  // Platform Owner metrics (strictly institutions & admin accounts only)
+  const [totalInstitutions, setTotalInstitutions] = useState<number>(0);
+  const [activeInstitutions, setActiveInstitutions] = useState<number>(0);
+  const [suspendedInstitutions, setSuspendedInstitutions] = useState<number>(0);
+  const [adminAccountsCount, setAdminAccountsCount] = useState<number>(0);
+
+  // Institution Admin metrics (scoped to single institution_id)
   const [totalStudents, setTotalStudents] = useState<number | null>(null);
   const [totalTeachers, setTotalTeachers] = useState<number | null>(null);
   const [attendanceToday, setAttendanceToday] = useState("Loading...");
@@ -1663,12 +1780,6 @@ export default function Home() {
         return;
       }
 
-      // Platform Owner can ONLY add/manage institutions and never reads institution data
-      if (profile.role === "platform_owner") {
-        router.replace("/owner");
-        return;
-      }
-
       if (profile.role === "student") {
         router.replace("/student-dashboard");
         return;
@@ -1679,7 +1790,7 @@ export default function Home() {
         return;
       }
 
-      if (profile.role !== "admin" || !profile.institution_id) {
+      if (!["admin", "platform_owner"].includes(profile.role)) {
         await supabase.auth.signOut();
         router.replace("/login");
         return;
@@ -1687,7 +1798,81 @@ export default function Home() {
 
       if (!activeRequest) return;
 
+      const isOwner = profile.role === "platform_owner";
+      setUserRole(profile.role);
+      setUserName(
+        profile.full_name ||
+          (isOwner ? "ZAMORA Platform Owner" : "Institution Admin")
+      );
+
+      // =========================================================================
+      // BRANCH 1: PLATFORM OWNER DASHBOARD (Strictly Institutions & Onboarding)
+      // Never queries internal institution operational tables.
+      // =========================================================================
+      if (isOwner) {
+        setInstitutionName("ZAMORA Platform");
+        setInstitutionSubtitle("Owner Onboarding Console");
+
+        const [institutionsRes, adminProfilesRes] = await Promise.all([
+          supabase
+            .from("institutions")
+            .select("id, name, code, status, created_at")
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("profiles")
+            .select("id", { count: "exact", head: true })
+            .eq("role", "admin"),
+        ]);
+
+        if (!activeRequest) return;
+
+        const instList = institutionsRes.data ?? [];
+        const activeCount = instList.filter(
+          (i) => (i.status || "active").toLowerCase() === "active"
+        ).length;
+        const suspendedCount = instList.filter(
+          (i) => (i.status || "").toLowerCase() === "suspended"
+        ).length;
+
+        setTotalInstitutions(instList.length);
+        setActiveInstitutions(activeCount);
+        setSuspendedInstitutions(suspendedCount);
+        setAdminAccountsCount(adminProfilesRes.count ?? 0);
+
+        const instActivities: RecentActivity[] = instList
+          .slice(0, 6)
+          .map((inst) => ({
+            title: `Institution registered: ${inst.name}`,
+            detail: `Code: ${inst.code || "N/A"} · Status: ${
+              inst.status || "active"
+            }`,
+            time: formatActivityTime(inst.created_at),
+            tag:
+              (inst.status || "active").toLowerCase() === "active"
+                ? "Active"
+                : "Suspended",
+            color:
+              (inst.status || "active").toLowerCase() === "active"
+                ? "mint"
+                : "gold",
+            createdAt: inst.created_at || new Date().toISOString(),
+          }));
+
+        setRecentActivities(instActivities);
+        setActivityLoading(false);
+        return;
+      }
+
+      // =========================================================================
+      // BRANCH 2: INSTITUTION ADMIN DASHBOARD (Scoped to single institution_id)
+      // =========================================================================
       const scopedInstitutionId = profile.institution_id;
+
+      if (!scopedInstitutionId) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
 
       const { data: instRow } = await supabase
         .from("institutions")
@@ -1705,9 +1890,6 @@ export default function Home() {
         setInstitutionName(instRow.name || "ZAMORA Institution");
         setInstitutionSubtitle(instRow.code || "School Management");
       }
-
-      setUserRole(profile.role);
-      setUserName(profile.full_name || "Institution Admin");
 
       const today = new Date();
       const todayKey = getDateKey(today);
@@ -1992,19 +2174,33 @@ export default function Home() {
   }
 
   function handleExportReport() {
-    const rows = [
-      ["Metric", "Value"],
-      ["Institution", institutionName],
-      ["Administrator", userName],
-      ["Total Students", String(totalStudents ?? 0)],
-      ["Pending Student Applications", String(pendingApplications)],
-      ["Teaching Staff", String(totalTeachers ?? 0)],
-      ["Attendance Today", attendanceToday],
-      ["Fees Collected (This Month)", feesCollected],
-      [],
-      ["Recent Activity", "Details", "Category", "Timestamp"],
-      ...recentActivities.map((a) => [a.title, a.detail, a.tag, a.time]),
-    ];
+    const isOwner = userRole === "platform_owner";
+    const rows = isOwner
+      ? [
+          ["Metric", "Value"],
+          ["Platform", "ZAMORA SaaS"],
+          ["Platform Owner", userName],
+          ["Total Institutions", String(totalInstitutions)],
+          ["Active Institutions", String(activeInstitutions)],
+          ["Suspended Institutions", String(suspendedInstitutions)],
+          ["Institution Admin Accounts", String(adminAccountsCount)],
+          [],
+          ["Recent Institution", "Details", "Status", "Timestamp"],
+          ...recentActivities.map((a) => [a.title, a.detail, a.tag, a.time]),
+        ]
+      : [
+          ["Metric", "Value"],
+          ["Institution", institutionName],
+          ["Administrator", userName],
+          ["Total Students", String(totalStudents ?? 0)],
+          ["Pending Student Applications", String(pendingApplications)],
+          ["Teaching Staff", String(totalTeachers ?? 0)],
+          ["Attendance Today", attendanceToday],
+          ["Fees Collected (This Month)", feesCollected],
+          [],
+          ["Recent Activity", "Details", "Category", "Timestamp"],
+          ...recentActivities.map((a) => [a.title, a.detail, a.tag, a.time]),
+        ];
 
     const csv = rows
       .map((row) =>
@@ -2016,10 +2212,12 @@ export default function Home() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `zamora-dashboard-report-${getDateKey(new Date())}.csv`;
+    link.download = `zamora-${isOwner ? "platform" : "dashboard"}-report-${getDateKey(
+      new Date()
+    )}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-    setNotice("Dashboard summary report exported.");
+    setNotice("Summary report exported.");
   }
 
   function select(label: string) {
@@ -2037,9 +2235,14 @@ export default function Home() {
     }
   }
 
-  const visibleNav = nav.filter(
-    (item) => !item.ownerOnly || userRole === "platform_owner"
-  );
+  const isOwner = userRole === "platform_owner";
+
+  const visibleNav = nav.filter((item) => {
+    if (isOwner) {
+      return !item.institutionOnly;
+    }
+    return !item.ownerOnly;
+  });
 
   const filteredActivities = searchTerm.trim()
     ? recentActivities.filter(
@@ -2058,7 +2261,10 @@ export default function Home() {
   });
 
   const firstName = userName.trim().split(/\s+/)[0] || "Admin";
-  const roleLabel = `${institutionName} • Administrator`;
+
+  const roleLabel = isOwner
+    ? `Platform Owner • ${totalInstitutions} Institutions`
+    : `${institutionName} • Administrator`;
 
   return (
     <main className="shell zamora-shell">
@@ -2091,7 +2297,16 @@ export default function Home() {
           </button>
         </div>
 
-        <div className="school-switch">
+        <div
+          className="school-switch"
+          style={{ cursor: isOwner ? "pointer" : "default" }}
+          onClick={() => {
+            if (isOwner) {
+              setMobileOpen(false);
+              router.push("/owner");
+            }
+          }}
+        >
           <div className="school-avatar">
             {institutionName.slice(0, 1).toUpperCase()}
           </div>
@@ -2102,7 +2317,9 @@ export default function Home() {
           <ChevronDown size={16} />
         </div>
 
-        <p className="nav-caption">MAIN WORKSPACE</p>
+        <p className="nav-caption">
+          {isOwner ? "PLATFORM ONBOARDING" : "MAIN WORKSPACE"}
+        </p>
 
         <nav>
           {visibleNav.map((item) => {
@@ -2118,13 +2335,17 @@ export default function Home() {
               >
                 <Icon size={18} />
                 <span className="nav-title">{item.label}</span>
-                {item.label === "Student Applications" &&
+                {item.label === "Institutions & Codes" && (
+                  <i className="gold-pill">{totalInstitutions}</i>
+                )}
+                {!isOwner &&
+                  item.label === "Student Applications" &&
                   pendingApplications > 0 && (
                     <i className="gold-pill">{pendingApplications}</i>
                   )}
-                {item.label === "Messages" && unreadMessages > 0 && (
-                  <i>{unreadMessages}</i>
-                )}
+                {!isOwner &&
+                  item.label === "Messages" &&
+                  unreadMessages > 0 && <i>{unreadMessages}</i>}
               </button>
             );
           })}
@@ -2157,7 +2378,7 @@ export default function Home() {
             </div>
             <div className="profile-copy">
               <b>{userName}</b>
-              <small>Administrator</small>
+              <small>{isOwner ? "Platform Owner" : "Administrator"}</small>
             </div>
             <MoreHorizontal size={19} />
           </div>
@@ -2194,30 +2415,47 @@ export default function Home() {
               <input
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filter recent activity..."
+                placeholder={
+                  isOwner
+                    ? "Filter institutions..."
+                    : "Filter recent activity..."
+                }
               />
             </label>
 
-            <button
-              className={`icon-button ${
-                pendingApplications > 0 ? "notification" : ""
-              }`}
-              onClick={() => router.push("/admin/applications")}
-              title="Student Applications Inbox"
-              aria-label="Student Applications Inbox"
-            >
-              <FileCheck2 size={18} />
-              {pendingApplications > 0 && <i />}
-            </button>
+            {isOwner ? (
+              <button
+                className="icon-button"
+                onClick={() => router.push("/owner")}
+                title="Add or Manage Institutions"
+                aria-label="Add or Manage Institutions"
+              >
+                <Building2 size={18} />
+              </button>
+            ) : (
+              <>
+                <button
+                  className={`icon-button ${
+                    pendingApplications > 0 ? "notification" : ""
+                  }`}
+                  onClick={() => router.push("/admin/applications")}
+                  title="Student Applications Inbox"
+                  aria-label="Student Applications Inbox"
+                >
+                  <FileCheck2 size={18} />
+                  {pendingApplications > 0 && <i />}
+                </button>
 
-            <button
-              className="icon-button notification"
-              onClick={() => router.push("/announcements")}
-              aria-label="Notifications"
-            >
-              <Bell size={18} />
-              <i />
-            </button>
+                <button
+                  className="icon-button notification"
+                  onClick={() => router.push("/announcements")}
+                  aria-label="Notifications"
+                >
+                  <Bell size={18} />
+                  <i />
+                </button>
+              </>
+            )}
 
             <button className="outline-btn logout-btn" onClick={handleLogout}>
               Logout
@@ -2229,7 +2467,7 @@ export default function Home() {
               </div>
               <div>
                 <b>{firstName}</b>
-                <small>Admin</small>
+                <small>{isOwner ? "Owner" : "Admin"}</small>
               </div>
               <ChevronDown size={15} />
             </div>
@@ -2266,11 +2504,17 @@ export default function Home() {
               <div className="welcome-row">
                 <div>
                   <p className="eyebrow">
-                    {`${institutionName.toUpperCase()} AT A GLANCE`}
+                    {isOwner
+                      ? "PLATFORM ONBOARDING & REGISTRY"
+                      : `${institutionName.toUpperCase()} AT A GLANCE`}
                   </p>
-                  <h1>Dashboard Overview</h1>
+                  <h1>
+                    {isOwner ? "Platform Dashboard" : "Dashboard Overview"}
+                  </h1>
                   <p className="subheading">
-                    {`Here's what's happening in ${institutionName} today.`}
+                    {isOwner
+                      ? "Create new schools/colleges, issue Admin Codes, and manage tenant status."
+                      : `Here's what's happening in ${institutionName} today.`}
                   </p>
                 </div>
 
@@ -2282,12 +2526,21 @@ export default function Home() {
                     <Download size={16} /> Export report
                   </button>
 
-                  <button
-                    className="primary-btn"
-                    onClick={() => router.push("/students")}
-                  >
-                    <Plus size={17} /> Add student
-                  </button>
+                  {isOwner ? (
+                    <button
+                      className="primary-btn"
+                      onClick={() => router.push("/owner")}
+                    >
+                      <Plus size={17} /> Add Institution
+                    </button>
+                  ) : (
+                    <button
+                      className="primary-btn"
+                      onClick={() => router.push("/students")}
+                    >
+                      <Plus size={17} /> Add student
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -2300,170 +2553,301 @@ export default function Home() {
                 </div>
               )}
 
-              <div className="stats-grid">
-                <Stat
-                  title="Total students"
-                  value={
-                    totalStudents === null
-                      ? "Loading..."
-                      : totalStudents.toLocaleString()
-                  }
-                  note="Registered students"
-                  icon={<Users />}
-                  tone="green"
-                />
-
-                <Stat
-                  title="Teaching staff"
-                  value={
-                    totalTeachers === null
-                      ? "Loading..."
-                      : totalTeachers.toLocaleString()
-                  }
-                  note="Registered teachers"
-                  icon={<GraduationCap />}
-                  tone="gold"
-                />
-
-                <Stat
-                  title="Attendance today"
-                  value={attendanceToday}
-                  note="Today's recorded attendance"
-                  icon={<CalendarCheck />}
-                  tone="blue"
-                />
-
-                <Stat
-                  title="Fees collected"
-                  value={feesCollected}
-                  note="Paid fees this month"
-                  icon={<Wallet />}
-                  tone="rose"
-                />
-              </div>
-
-              <div className="dashboard-grid">
-                <section className="panel attendance-panel">
-                  <div className="panel-head">
-                    <div>
-                      <h2>Attendance overview</h2>
-                      <p>Student attendance · This week</p>
-                    </div>
-
-                    <span className="panel-pill">
-                      <CalendarDays size={13} /> This week
-                    </span>
-                  </div>
-
-                  <div className="chart-legend">
-                    <span>
-                      <i className="dot present" /> Present
-                    </span>
-                    <span>
-                      <i className="dot absent" /> Other
-                    </span>
-                  </div>
-
-                  <div className="chart">
-                    <div className="y-labels">
-                      <span>100%</span>
-                      <span>75%</span>
-                      <span>50%</span>
-                      <span>25%</span>
-                      <span>0%</span>
-                    </div>
-
-                    <div className="chart-main">
-                      <div className="grid-lines">
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                        <i />
-                      </div>
-
-                      <div className="bars">
-                        {weeklyAttendance.map((item) => (
-                          <div className="bar-group" key={item.day}>
-                            <div className="bar-stack">
-                              <i style={{ height: `${item.present}%` }} />
-                              <i style={{ height: `${item.other}%` }} />
-                            </div>
-                            <small>{item.day}</small>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                <section className="panel quick-panel">
-                  <div className="panel-head">
-                    <div>
-                      <h2>Quick actions</h2>
-                      <p>Your frequently used modules</p>
-                    </div>
-                  </div>
-
-                  <div className="quick-grid">
-                    <Quick
-                      icon={<Users />}
-                      label="Add student"
-                      onClick={() => router.push("/students")}
-                      tone="mint"
-                    />
-
-                    <Quick
-                      icon={<FileCheck2 />}
-                      label={
-                        pendingApplications > 0
-                          ? `Applications (${pendingApplications})`
-                          : "Applications"
-                      }
-                      onClick={() => router.push("/admin/applications")}
+              {isOwner ? (
+                <>
+                  {/* PLATFORM OWNER KPIS: STRICTLY INSTITUTIONS & ADMIN CODES ONLY */}
+                  <div className="stats-grid">
+                    <Stat
+                      title="Total institutions"
+                      value={totalInstitutions.toLocaleString()}
+                      note="Registered schools & colleges"
+                      icon={<Building2 />}
                       tone="gold"
                     />
 
-                    <Quick
+                    <Stat
+                      title="Active institutions"
+                      value={activeInstitutions.toLocaleString()}
+                      note="Currently active workspaces"
+                      icon={<CheckCircle2 />}
+                      tone="green"
+                    />
+
+                    <Stat
+                      title="Suspended"
+                      value={suspendedInstitutions.toLocaleString()}
+                      note="Temporarily paused tenants"
+                      icon={<PauseCircle />}
+                      tone="rose"
+                    />
+
+                    <Stat
+                      title="Admin accounts"
+                      value={adminAccountsCount.toLocaleString()}
+                      note="Issued institution admins"
+                      icon={<KeyRound />}
+                      tone="blue"
+                    />
+                  </div>
+
+                  <div className="dashboard-grid">
+                    <section className="panel">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Tenant Privacy & Isolation</h2>
+                          <p>Strict SaaS data boundary active</p>
+                        </div>
+
+                        <span className="panel-pill">
+                          <ShieldCheck size={13} /> RLS Locked
+                        </span>
+                      </div>
+
+                      <div className="privacy-guard-box">
+                        <span className="privacy-guard-badge">
+                          <ShieldCheck size={13} /> Tenant Data Protected
+                        </span>
+                        <h3>Institution-Only Onboarding Mode</h3>
+                        <p>
+                          As Platform Owner, you can register new institutions,
+                          generate Admin Access Codes, and activate or suspend
+                          institution access. Internal records (students, fees,
+                          attendance, grades, and staff) remain strictly private
+                          to each institution.
+                        </p>
+                        <div>
+                          <button
+                            className="primary-btn"
+                            onClick={() => router.push("/owner")}
+                          >
+                            <Building2 size={16} /> Open Institutions &amp; Codes
+                          </button>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="panel quick-panel">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Owner quick actions</h2>
+                          <p>Institution onboarding tools</p>
+                        </div>
+                      </div>
+
+                      <div className="quick-grid">
+                        <Quick
+                          icon={<Plus />}
+                          label="Add institution"
+                          onClick={() => router.push("/owner")}
+                          tone="gold"
+                        />
+
+                        <Quick
+                          icon={<Building2 />}
+                          label={`All institutions (${totalInstitutions})`}
+                          onClick={() => router.push("/owner")}
+                          tone="mint"
+                        />
+
+                        <Quick
+                          icon={<UserCog />}
+                          label="Admin accounts"
+                          onClick={() => router.push("/users")}
+                          tone="blue"
+                        />
+
+                        <Quick
+                          icon={<Settings />}
+                          label="Platform settings"
+                          onClick={() => router.push("/settings")}
+                          tone="rose"
+                        />
+                      </div>
+                    </section>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* INSTITUTION ADMIN KPIS & CHARTS */}
+                  <div className="stats-grid">
+                    <Stat
+                      title="Total students"
+                      value={
+                        totalStudents === null
+                          ? "Loading..."
+                          : totalStudents.toLocaleString()
+                      }
+                      note="Registered students"
+                      icon={<Users />}
+                      tone="green"
+                    />
+
+                    <Stat
+                      title="Teaching staff"
+                      value={
+                        totalTeachers === null
+                          ? "Loading..."
+                          : totalTeachers.toLocaleString()
+                      }
+                      note="Registered teachers"
+                      icon={<GraduationCap />}
+                      tone="gold"
+                    />
+
+                    <Stat
+                      title="Attendance today"
+                      value={attendanceToday}
+                      note="Today's recorded attendance"
                       icon={<CalendarCheck />}
-                      label="Attendance"
-                      onClick={() => router.push("/attendance")}
                       tone="blue"
                     />
 
-                    <Quick
+                    <Stat
+                      title="Fees collected"
+                      value={feesCollected}
+                      note="Paid fees this month"
                       icon={<Wallet />}
-                      label="Record fee"
-                      onClick={() => router.push("/fees")}
                       tone="rose"
                     />
                   </div>
-                </section>
-              </div>
+
+                  <div className="dashboard-grid">
+                    <section className="panel attendance-panel">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Attendance overview</h2>
+                          <p>Student attendance · This week</p>
+                        </div>
+
+                        <span className="panel-pill">
+                          <CalendarDays size={13} /> This week
+                        </span>
+                      </div>
+
+                      <div className="chart-legend">
+                        <span>
+                          <i className="dot present" /> Present
+                        </span>
+                        <span>
+                          <i className="dot absent" /> Other
+                        </span>
+                      </div>
+
+                      <div className="chart">
+                        <div className="y-labels">
+                          <span>100%</span>
+                          <span>75%</span>
+                          <span>50%</span>
+                          <span>25%</span>
+                          <span>0%</span>
+                        </div>
+
+                        <div className="chart-main">
+                          <div className="grid-lines">
+                            <i />
+                            <i />
+                            <i />
+                            <i />
+                            <i />
+                          </div>
+
+                          <div className="bars">
+                            {weeklyAttendance.map((item) => (
+                              <div className="bar-group" key={item.day}>
+                                <div className="bar-stack">
+                                  <i style={{ height: `${item.present}%` }} />
+                                  <i style={{ height: `${item.other}%` }} />
+                                </div>
+                                <small>{item.day}</small>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="panel quick-panel">
+                      <div className="panel-head">
+                        <div>
+                          <h2>Quick actions</h2>
+                          <p>Your frequently used modules</p>
+                        </div>
+                      </div>
+
+                      <div className="quick-grid">
+                        <Quick
+                          icon={<Users />}
+                          label="Add student"
+                          onClick={() => router.push("/students")}
+                          tone="mint"
+                        />
+
+                        <Quick
+                          icon={<FileCheck2 />}
+                          label={
+                            pendingApplications > 0
+                              ? `Applications (${pendingApplications})`
+                              : "Applications"
+                          }
+                          onClick={() => router.push("/admin/applications")}
+                          tone="gold"
+                        />
+
+                        <Quick
+                          icon={<CalendarCheck />}
+                          label="Attendance"
+                          onClick={() => router.push("/attendance")}
+                          tone="blue"
+                        />
+
+                        <Quick
+                          icon={<Wallet />}
+                          label="Record fee"
+                          onClick={() => router.push("/fees")}
+                          tone="rose"
+                        />
+                      </div>
+                    </section>
+                  </div>
+                </>
+              )}
 
               <section className="panel activity-panel">
                 <div className="panel-head">
                   <div>
-                    <h2>Recent activity</h2>
-                    <p>{`Latest updates from ${institutionName}`}</p>
+                    <h2>
+                      {isOwner
+                        ? "Recent institution registrations"
+                        : "Recent activity"}
+                    </h2>
+                    <p>
+                      {isOwner
+                        ? "Latest institutions onboarded to ZAMORA"
+                        : `Latest updates from ${institutionName}`}
+                    </p>
                   </div>
 
                   <button
                     className="text-btn"
-                    onClick={() => router.refresh()}
+                    onClick={() =>
+                      isOwner ? router.push("/owner") : router.refresh()
+                    }
                   >
-                    Refresh <ArrowUpRight size={15} />
+                    {isOwner ? "Manage all" : "Refresh"}{" "}
+                    <ArrowUpRight size={15} />
                   </button>
                 </div>
 
                 <div className="activity-list">
                   {activityLoading ? (
                     <p className="activity-empty">
-                      Loading recent activities...
+                      Loading recent records...
                     </p>
                   ) : filteredActivities.length === 0 ? (
                     <p className="activity-empty">
-                      No recent activities found.
+                      {isOwner
+                        ? "No institutions registered yet. Click Add Institution to get started."
+                        : "No recent activities found."}
                     </p>
                   ) : (
                     filteredActivities.map((activity, index) => (
@@ -2472,7 +2856,9 @@ export default function Home() {
                         key={`${activity.tag}-${activity.createdAt}-${index}`}
                       >
                         <div className={`activity-icon ${activity.color}`}>
-                          {activity.tag === "Admission" ? (
+                          {isOwner ? (
+                            <Building2 size={18} />
+                          ) : activity.tag === "Admission" ? (
                             <GraduationCap size={18} />
                           ) : activity.tag === "Application" ? (
                             <FileCheck2 size={18} />
@@ -2507,7 +2893,7 @@ export default function Home() {
                   <GraduationCap size={25} />
                 </div>
                 <b>LEARN • GROW • SUCCEED</b>
-                <p>© 2026 ZAMORA · School & College Management</p>
+                <p>© 2026 ZAMORA · School &amp; College Management</p>
               </section>
             </>
           ) : (
@@ -2521,7 +2907,7 @@ export default function Home() {
 
                 <p>
                   Open this module using the navigation menu to manage your
-                  institution&apos;s records.
+                  records.
                 </p>
 
                 <button
@@ -2558,13 +2944,21 @@ export default function Home() {
 
           <button
             className="bottom-nav-item"
-            onClick={() => router.push("/admin/applications")}
+            onClick={() =>
+              router.push(isOwner ? "/owner" : "/admin/applications")
+            }
           >
             <span className="bottom-message-icon">
-              <FileCheck2 size={21} />
-              {pendingApplications > 0 && <i>{pendingApplications}</i>}
+              {isOwner ? (
+                <Building2 size={21} />
+              ) : (
+                <FileCheck2 size={21} />
+              )}
+              {!isOwner && pendingApplications > 0 && (
+                <i>{pendingApplications}</i>
+              )}
             </span>
-            <span>Applications</span>
+            <span>{isOwner ? "Institutions" : "Applications"}</span>
           </button>
 
           <button
