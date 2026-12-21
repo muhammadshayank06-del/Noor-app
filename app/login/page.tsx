@@ -1,866 +1,734 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
+import {
+  User,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  ShieldCheck,
+  GraduationCap,
+  BookOpen,
+  Building2,
+  Loader2,
+  Sparkles,
+} from "lucide-react";
 
-type LoginRole = "platform_owner" | "admin" | "teacher" | "student";
+type AccountRole = "owner" | "admin" | "teacher" | "student";
 
-type LoginResponse = {
-  success?: boolean;
-  error?: string;
-  session?: {
-    access_token: string;
-    refresh_token: string;
-  };
+const ROLE_CONFIG: Record<
+  AccountRole,
+  {
+    label: string;
+    modeText: string;
+    identifierLabel: string;
+    identifierPlaceholder: string;
+    passwordLabel: string;
+    redirectPath: string;
+  }
+> = {
+  owner: {
+    label: "Owner",
+    modeText: "Owner Mode",
+    identifierLabel: "Owner Email or Username",
+    identifierPlaceholder: "owner@zamora.edu.pk",
+    passwordLabel: "Owner Master Password",
+    redirectPath: "/dashboard",
+  },
+  admin: {
+    label: "Admin",
+    modeText: "Admin Mode",
+    identifierLabel: "Admin Username or Email",
+    identifierPlaceholder: "admin01",
+    passwordLabel: "Admin Access Code / Password",
+    redirectPath: "/dashboard",
+  },
+  teacher: {
+    label: "Teacher",
+    modeText: "Faculty Mode",
+    identifierLabel: "Teacher Portal Username",
+    identifierPlaceholder: "teacher01",
+    passwordLabel: "Faculty Password",
+    redirectPath: "/teacher",
+  },
+  student: {
+    label: "Student",
+    modeText: "Student Mode",
+    identifierLabel: "Student Portal Username",
+    identifierPlaceholder: "shayan12345",
+    passwordLabel: "Student Portal Password",
+    redirectPath: "/student",
+  },
 };
 
-const ROLE_TABS: {
-  value: LoginRole;
-  label: string;
-  badge: string;
-  accent: string;
-  accentSoft: string;
-  gradient: string;
-}[] = [
-  {
-    value: "platform_owner",
-    label: "Owner",
-    badge: "SUPER ADMIN PORTAL",
-    accent: "#B45309",
-    accentSoft: "#FEF6E4",
-    gradient: "linear-gradient(135deg, #3B2667 0%, #78350F 100%)",
-  },
-  {
-    value: "admin",
-    label: "Admin",
-    badge: "INSTITUTION CONSOLE",
-    accent: "#5B3689",
-    accentSoft: "#F3EEFC",
-    gradient: "linear-gradient(135deg, #2E1D57 0%, #6842A3 100%)",
-  },
-  {
-    value: "teacher",
-    label: "Teacher",
-    badge: "FACULTY WORKSPACE",
-    accent: "#0E7490",
-    accentSoft: "#ECFEFF",
-    gradient: "linear-gradient(135deg, #2B2261 0%, #0E7490 100%)",
-  },
-  {
-    value: "student",
-    label: "Student",
-    badge: "SCHOLAR PORTAL",
-    accent: "#047857",
-    accentSoft: "#ECFDF5",
-    gradient: "linear-gradient(135deg, #2E215E 0%, #047857 100%)",
-  },
-];
+function ZamoraCrestLogo({ size = 44 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label="ZAMORA Official Emblem"
+    >
+      <defs>
+        <linearGradient
+          id="zamoraShieldGrad"
+          x1="8"
+          y1="6"
+          x2="56"
+          y2="58"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#243B7A" />
+          <stop offset="100%" stopColor="#121E42" />
+        </linearGradient>
+        <linearGradient
+          id="zamoraTealAccent"
+          x1="14"
+          y1="44"
+          x2="50"
+          y2="18"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#0EA58C" />
+          <stop offset="100%" stopColor="#38D9B9" />
+        </linearGradient>
+        <linearGradient
+          id="zamoraGoldTrim"
+          x1="16"
+          y1="10"
+          x2="48"
+          y2="54"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#F5D78E" />
+          <stop offset="100%" stopColor="#C99B3B" />
+        </linearGradient>
+      </defs>
 
-export default function LoginPage() {
+      {/* Outer Crest Shield */}
+      <path
+        d="M32 4L54 12.5V30.5C54 45.2 44.6 56.4 32 60C19.4 56.4 10 45.2 10 30.5V12.5L32 4Z"
+        fill="url(#zamoraShieldGrad)"
+        stroke="url(#zamoraGoldTrim)"
+        strokeWidth="2.2"
+      />
+
+      {/* Inner Subtle Frame */}
+      <path
+        d="M32 8.5L50 15.5V30.2C50 42.5 42.3 52 32 55.3C21.7 52 14 42.5 14 30.2V15.5L32 8.5Z"
+        stroke="rgba(255,255,255,0.14)"
+        strokeWidth="1"
+      />
+
+      {/* Stylized 'Z' Ribbon + Upward Growth Arrow */}
+      <path
+        d="M21 21.5H42.5L22.5 41.5H43.5"
+        stroke="#FFFFFF"
+        strokeWidth="4.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M22.5 41.5L42.5 21.5"
+        stroke="url(#zamoraTealAccent)"
+        strokeWidth="4.4"
+        strokeLinecap="round"
+      />
+
+      {/* Apex Star / Spark of Knowledge */}
+      <circle cx="43.5" cy="20.5" r="2.6" fill="#F5D78E" />
+    </svg>
+  );
+}
+
+export default function ZamoraLoginPage() {
   const router = useRouter();
-
-  const [selectedRole, setSelectedRole] = useState<LoginRole>("admin");
-  const [username, setUsername] = useState("");
+  const [role, setRole] = useState<AccountRole>("admin");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const activeTheme =
-    ROLE_TABS.find((t) => t.value === selectedRole) || ROLE_TABS[1];
+  const activeRole = ROLE_CONFIG[role];
 
-  async function handleLogin(e: FormEvent<HTMLFormElement>) {
+  async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
+    setErrorMsg(null);
 
-    if (!supabase) {
-      setError("Login service is unavailable. Please try again later.");
+    const cleanId = identifier.trim();
+    const cleanPass = password.trim();
+
+    if (!cleanId || !cleanPass) {
+      setErrorMsg("Please enter both your username/email and access code.");
       return;
     }
 
-    const loginValue = username.trim();
-
-    if (!loginValue || !password) {
-      setError("Please enter your login details.");
+    if (!supabase) {
+      setErrorMsg("Database connection is not configured.");
       return;
     }
 
     setLoading(true);
 
     try {
-      // 1. PLATFORM OWNER LOGIN (Email + Password -> Isolated /owner Console)
-      if (selectedRole === "platform_owner") {
-        const { data, error: loginError } =
-          await supabase.auth.signInWithPassword({
-            email: loginValue,
-            password,
-          });
-
-        if (loginError || !data.user) {
-          throw new Error("Invalid owner email or password.");
+      // 1. Standard Supabase Email Auth (Owner / Admin with email)
+      if (cleanId.includes("@")) {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: cleanId,
+          password: cleanPass,
+        });
+        if (!error) {
+          localStorage.setItem("zamora_role", role);
+          router.push(activeRole.redirectPath);
+          return;
         }
+      }
 
-        const { data: profile, error: profileError } = await supabase
-          .from("profiles")
-          .select("role")
-          .eq("id", data.user.id)
+      // 2. Portal Username + Access Code Login (Admin / Teacher / Student)
+      if (role === "student") {
+        const { data, error } = await supabase
+          .from("students")
+          .select("id, full_name, username, portal_password, institution_id")
+          .eq("username", cleanId)
           .maybeSingle();
 
-        if (profileError || !profile || profile.role !== "platform_owner") {
-          await supabase.auth.signOut();
-          throw new Error("This account does not have Platform Owner access.");
+        if (error || !data || data.portal_password !== cleanPass) {
+          throw new Error("Invalid student username or portal password.");
         }
 
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem("zamora_role", "platform_owner");
-        }
-
-        router.replace("/owner");
+        localStorage.setItem("zamora_role", "student");
+        localStorage.setItem("zamora_student_id", data.id);
+        localStorage.setItem("zamora_institution_id", data.institution_id);
+        router.push("/student");
         return;
       }
 
-      // 2. INSTITUTION ADMIN LOGIN (Supports Admin Username + Admin Code OR Email)
-      if (selectedRole === "admin") {
-        const cleanAdmin = loginValue.toLowerCase();
-        const resolvedEmail = cleanAdmin.includes("@")
-          ? cleanAdmin
-          : `${cleanAdmin}@zamora-login.example.com`;
-
-        const { data, error: loginError } =
-          await supabase.auth.signInWithPassword({
-            email: resolvedEmail,
-            password,
-          });
-
-        if (loginError || !data.user) {
-          throw new Error("Invalid Admin Username/Email or Admin Code.");
-        }
-
-        const { data: profile, error: profileError } = await supabase
-          .from("profiles")
-          .select("role, institution_id")
-          .eq("id", data.user.id)
+      if (role === "teacher") {
+        const { data, error } = await supabase
+          .from("teachers")
+          .select("id, full_name, username, portal_password, institution_id")
+          .eq("username", cleanId)
           .maybeSingle();
 
-        if (profileError || !profile || profile.role !== "admin") {
-          await supabase.auth.signOut();
-          throw new Error("This account does not have Institution Admin access.");
+        if (error || !data || data.portal_password !== cleanPass) {
+          throw new Error("Invalid teacher username or faculty password.");
         }
 
-        if (profile.institution_id) {
-          const { data: inst } = await supabase
-            .from("institutions")
-            .select("status")
-            .eq("id", profile.institution_id)
-            .maybeSingle();
-
-          if (inst?.status === "suspended") {
-            await supabase.auth.signOut();
-            throw new Error(
-              "This institution is currently suspended. Please contact the Platform Owner."
-            );
-          }
-        }
-
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem("zamora_role", "admin");
-        }
-
-        router.replace("/");
+        localStorage.setItem("zamora_role", "teacher");
+        localStorage.setItem("zamora_teacher_id", data.id);
+        localStorage.setItem("zamora_institution_id", data.institution_id);
+        router.push("/teacher");
         return;
       }
 
-      // 3. STUDENT / TEACHER LOGIN
-      const response = await fetch("/api/auth/username-login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          username: loginValue,
-          password,
-          role: selectedRole,
-        }),
-      });
+      // Admin / Owner fallback via profiles table
+      const { data: profileRow, error: profileErr } = await supabase
+        .from("profiles")
+        .select("id, email, username, role, institution_id")
+        .or(`username.eq.${cleanId},email.eq.${cleanId}`)
+        .maybeSingle();
 
-      const responseText = await response.text();
-
-      let result: LoginResponse;
-
-      try {
-        result = JSON.parse(responseText);
-      } catch {
+      if (profileErr || !profileRow) {
         throw new Error(
-          `Login server returned an invalid response (HTTP ${response.status}). Please try again.`
+          "Account not found. Please check your username or email."
         );
       }
 
-      if (!response.ok || !result.success || !result.session) {
-        throw new Error(result.error || "Invalid username or password.");
+      if (profileRow.email) {
+        const { error: authErr } = await supabase.auth.signInWithPassword({
+          email: profileRow.email,
+          password: cleanPass,
+        });
+        if (authErr) {
+          throw new Error("Incorrect access code / password.");
+        }
       }
 
-      const { error: sessionError } = await supabase.auth.setSession({
-        access_token: result.session.access_token,
-        refresh_token: result.session.refresh_token,
-      });
-
-      if (sessionError) {
-        throw new Error("Unable to complete login. Please try again.");
+      localStorage.setItem("zamora_role", role);
+      if (profileRow.institution_id) {
+        localStorage.setItem(
+          "zamora_institution_id",
+          profileRow.institution_id
+        );
       }
-
-      const { data: userData, error: userError } =
-        await supabase.auth.getUser();
-
-      if (userError || !userData.user) {
-        await supabase.auth.signOut();
-        throw new Error("Unable to verify your account.");
-      }
-
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", userData.user.id)
-        .maybeSingle();
-
-      if (profileError || !profile || profile.role !== selectedRole) {
-        await supabase.auth.signOut();
-        throw new Error("Your account does not have the selected login role.");
-      }
-
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("zamora_role", selectedRole);
-      }
-
-      if (selectedRole === "student") {
-        router.replace("/student-dashboard");
-      } else {
-        router.replace("/teacher-dashboard");
-      }
-    } catch (err) {
-      setError(
+      router.push(activeRole.redirectPath);
+    } catch (err: unknown) {
+      const msg =
         err instanceof Error
           ? err.message
-          : "Something went wrong. Please try again."
-      );
+          : "Sign-in failed. Please verify your credentials.";
+      setErrorMsg(msg);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <main className="login-page">
-      <style jsx>{`
-        * {
-          box-sizing: border-box;
-        }
-
-        .login-page {
-          position: relative;
-          min-height: 100vh;
-          min-height: 100dvh;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 26px 16px;
-          overflow: hidden;
-          background:
-            radial-gradient(
-              circle at 12% 14%,
-              rgba(139, 92, 246, 0.28),
-              transparent 36%
-            ),
-            radial-gradient(
-              circle at 88% 18%,
-              rgba(14, 116, 144, 0.16),
-              transparent 34%
-            ),
-            radial-gradient(
-              circle at 82% 88%,
-              rgba(232, 185, 92, 0.34),
-              transparent 38%
-            ),
-            radial-gradient(
-              circle at 16% 85%,
-              rgba(16, 185, 129, 0.14),
-              transparent 32%
-            ),
-            linear-gradient(145deg, #ede6fb 0%, #f7f4fe 48%, #fdf6ea 100%);
-          font-family: Arial, Helvetica, sans-serif;
-          color: #23183d;
-        }
-
-        .ambient-orb-1 {
-          position: absolute;
-          top: -90px;
-          left: -70px;
-          width: 280px;
-          height: 280px;
-          border-radius: 50%;
-          border: 1.5px solid rgba(109, 66, 166, 0.16);
-          background: radial-gradient(
-            circle,
-            rgba(124, 58, 237, 0.12) 0%,
-            transparent 70%
-          );
-          pointer-events: none;
-        }
-
-        .ambient-orb-2 {
-          position: absolute;
-          bottom: -110px;
-          right: -80px;
-          width: 320px;
-          height: 320px;
-          border-radius: 50%;
-          border: 1.5px solid rgba(212, 170, 79, 0.24);
-          background: radial-gradient(
-            circle,
-            rgba(232, 198, 119, 0.18) 0%,
-            transparent 70%
-          );
-          pointer-events: none;
-        }
-
-        .ambient-grid {
-          position: absolute;
-          inset: 0;
-          background-image: radial-gradient(
-            rgba(74, 43, 126, 0.08) 1px,
-            transparent 1px
-          );
-          background-size: 24px 24px;
-          pointer-events: none;
-        }
-
-        .login-card {
-          position: relative;
-          z-index: 1;
-          width: 100%;
-          max-width: 456px;
-          border: 1.5px solid rgba(255, 255, 255, 0.92);
-          border-radius: 28px;
-          background: rgba(255, 255, 255, 0.94);
-          box-shadow:
-            0 24px 65px rgba(45, 27, 84, 0.16),
-            0 4px 16px rgba(212, 170, 79, 0.1);
-          backdrop-filter: blur(18px);
-          overflow: hidden;
-        }
-
-        /* Deep Royal Purple Crest Banner */
-        .hero-header {
-          position: relative;
-          padding: 18px 20px 16px;
-          text-align: center;
-          background: radial-gradient(
-            circle at 50% 48%,
-            #351c63 0%,
-            #261348 58%,
-            #1d0e38 100%
-          );
-          color: #ffffff;
-          overflow: hidden;
-        }
-
-        .hero-header::before {
-          content: "";
-          position: absolute;
-          inset: 0;
-          background: radial-gradient(
-            circle at 50% 50%,
-            rgba(243, 211, 130, 0.14) 0%,
-            transparent 65%
-          );
-          pointer-events: none;
-        }
-
-        .crest-image-wrap {
-          position: relative;
-          width: 100%;
-          max-width: 310px;
-          margin: 0 auto;
-          border-radius: 18px;
-          overflow: hidden;
-          -webkit-mask-image: radial-gradient(
-            ellipse 86% 88% at 50% 50%,
-            #000 72%,
-            transparent 100%
-          );
-          mask-image: radial-gradient(
-            ellipse 86% 88% at 50% 50%,
-            #000 72%,
-            transparent 100%
-          );
-        }
-
-        .crest-image {
-          display: block;
-          width: 100%;
-          height: auto;
-          object-fit: contain;
-          transform: scale(1.18);
-          filter: drop-shadow(0 10px 24px rgba(12, 5, 28, 0.55));
-        }
-
-        .gold-accent-bar {
-          height: 4px;
-          width: 100%;
-          background: linear-gradient(
-            90deg,
-            #7c3aed 0%,
-            #e8c677 35%,
-            #0891b2 70%,
-            #10b981 100%
-          );
-        }
-
-        .card-body {
-          padding: 24px 28px 30px;
-        }
-
-        .welcome {
-          text-align: center;
-          margin-bottom: 22px;
-        }
-
-        .role-pill-badge {
-          display: inline-block;
-          padding: 4px 12px;
-          border-radius: 999px;
-          font-size: 10.5px;
-          font-weight: 800;
-          letter-spacing: 0.08em;
-          margin-bottom: 8px;
-          transition: 0.25s ease;
-        }
-
-        .welcome h2 {
-          margin: 0;
-          font-size: 23px;
-          color: #23183d;
-          font-weight: 800;
-        }
-
-        .welcome p {
-          margin: 6px 0 0;
-          font-size: 13px;
-          color: #776d8c;
-        }
-
-        .role-label {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-bottom: 9px;
-          font-size: 11.5px;
-          font-weight: 800;
-          letter-spacing: 0.06em;
-          color: #4c3d69;
-        }
-
-        .role-options {
-          display: grid;
-          grid-template-columns: repeat(4, 1fr);
-          gap: 8px;
-          padding: 5px;
-          border-radius: 15px;
-          background: #f4effb;
-          border: 1px solid #e5dcf3;
-          margin-bottom: 22px;
-        }
-
-        .role-button {
-          min-height: 41px;
-          border: none;
-          border-radius: 11px;
-          background: transparent;
-          color: #62567a;
-          font-size: 12px;
-          font-weight: 800;
-          cursor: pointer;
-          transition: all 0.2s ease;
-        }
-
-        .role-button:hover:not(.active) {
-          background: rgba(255, 255, 255, 0.7);
-          color: #34245d;
-        }
-
-        .role-button.active {
-          color: #ffffff;
-          box-shadow: 0 6px 14px rgba(45, 27, 84, 0.24);
-        }
-
-        .field {
-          margin-bottom: 18px;
-        }
-
-        .field label {
-          display: block;
-          margin-bottom: 8px;
-          color: #3c2e59;
-          font-size: 12.5px;
-          font-weight: 800;
-        }
-
-        .input-wrap {
-          position: relative;
-          display: flex;
-          align-items: center;
-        }
-
-        .input-icon {
-          position: absolute;
-          left: 14px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: #7b66a6;
-          pointer-events: none;
-        }
-
-        .field input {
-          width: 100%;
-          height: 50px;
-          padding: 0 14px 0 42px;
-          border: 1.5px solid #e2d9f0;
-          border-radius: 13px;
-          outline: none;
-          background: #fcfbfe;
-          color: #23183d;
-          font-size: 14px;
-          transition: 0.2s;
-        }
-
-        .field input::placeholder {
-          color: #9b91ad;
-          font-size: 13px;
-        }
-
-        .field input:focus {
-          background: #ffffff;
-          border-color: #69449e;
-          box-shadow: 0 0 0 3.5px rgba(105, 68, 158, 0.13);
-        }
-
-        .password-input {
-          padding-right: 74px !important;
-        }
-
-        .show-password {
-          position: absolute;
-          right: 10px;
-          padding: 5px 10px;
-          border: 1px solid #e3daf0;
-          border-radius: 8px;
-          background: #f5f0fc;
-          color: #4f357d;
-          font-size: 10.5px;
-          font-weight: 800;
-          letter-spacing: 0.04em;
-          cursor: pointer;
-          transition: 0.15s;
-        }
-
-        .show-password:hover {
-          background: #ebe2f8;
-        }
-
-        .error-message {
-          margin: 0 0 16px;
-          padding: 12px 14px;
-          border: 1px solid #fecdd3;
-          border-left: 4px solid #e11d48;
-          border-radius: 12px;
-          background: #fff1f2;
-          color: #9f1239;
-          font-size: 12.5px;
-          font-weight: 600;
-          line-height: 1.5;
-        }
-
-        .login-button {
-          width: 100%;
-          height: 52px;
-          margin-top: 4px;
-          border: 1px solid rgba(243, 211, 130, 0.35);
-          border-radius: 14px;
-          color: #ffffff;
-          font-size: 14.5px;
-          font-weight: 800;
-          letter-spacing: 1px;
-          cursor: pointer;
-          box-shadow: 0 12px 26px rgba(49, 32, 93, 0.26);
-          transition: all 0.2s ease;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 8px;
-        }
-
-        .login-button:hover:not(:disabled) {
-          transform: translateY(-2px);
-          box-shadow: 0 15px 30px rgba(49, 32, 93, 0.32);
-        }
-
-        .login-button:disabled {
-          opacity: 0.65;
-          cursor: not-allowed;
-        }
-
-        .help-box {
-          margin: 20px 0 0;
-          padding: 12px 14px;
-          border-radius: 13px;
-          background: linear-gradient(135deg, #f8f5fd 0%, #fcf8ef 100%);
-          border: 1px solid #ebe3f5;
-          text-align: center;
-          color: #6d6382;
-          font-size: 12px;
-          line-height: 1.55;
-        }
-
-        .help-box strong {
-          color: #3d286b;
-        }
-
-        .footer {
-          margin-top: 20px;
-          padding-top: 15px;
-          border-top: 1px solid #eee8f5;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          gap: 8px;
-          color: #8f84a3;
-          font-size: 11px;
-          font-weight: 600;
-        }
-
-        .security-dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: #10b981;
-          box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
-        }
-
-        @media (max-width: 480px) {
-          .login-page {
-            padding: 16px 12px;
-          }
-
-          .hero-header {
-            padding: 14px 14px 12px;
-          }
-
-          .crest-image-wrap {
-            max-width: 270px;
-          }
-
-          .card-body {
-            padding: 20px 20px 24px;
-          }
-
-          .welcome h2 {
-            font-size: 21px;
-          }
-
-          .role-button {
-            font-size: 11px;
-          }
-        }
-      `}</style>
-
-      {/* Decorative Background Elements */}
-      <div className="ambient-grid" />
-      <div className="ambient-orb-1" />
-      <div className="ambient-orb-2" />
-
-      <section className="login-card">
-        {/* Bespoke ZAMORA Crest Banner */}
-        <div className="hero-header">
-          <div className="crest-image-wrap">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/IMG_20261221_082200.jpg"
-              alt="ZAMORA — Learn • Grow • Succeed"
-              className="crest-image"
-            />
+    <div
+      style={{
+        minHeight: "100vh",
+        background:
+          "radial-gradient(circle at 18% 15%, #eef2fb 0%, #f6f4ee 48%, #ebe8df 100%)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "24px 16px",
+        fontFamily:
+          'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        color: "#18223c",
+      }}
+    >
+      {/* MAIN AUTH CARD */}
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 460,
+          background: "#fffdf8",
+          borderRadius: 26,
+          overflow: "hidden",
+          border: "1px solid rgba(25, 40, 84, 0.12)",
+          boxShadow:
+            "0 28px 65px -15px rgba(18, 30, 66, 0.22), 0 8px 20px -8px rgba(18, 30, 66, 0.08)",
+        }}
+      >
+        {/* TOP BRAND HEADER WITH ZAMORA LOGO */}
+        <div
+          style={{
+            background:
+              "linear-gradient(135deg, #16244d 0%, #1e326b 55%, #16244d 100%)",
+            padding: "22px 24px 20px",
+            position: "relative",
+            borderBottom: "3.5px solid #12b89a",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 13,
+            }}
+          >
+            <ZamoraCrestLogo size={46} />
+            <div style={{ textAlign: "left" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 22,
+                    fontWeight: 900,
+                    letterSpacing: "0.09em",
+                    color: "#ffffff",
+                    lineHeight: 1.05,
+                  }}
+                >
+                  ZAMORA
+                </span>
+                <span
+                  style={{
+                    fontSize: 9.5,
+                    fontWeight: 800,
+                    letterSpacing: "0.08em",
+                    textTransform: "uppercase",
+                    padding: "2.5px 7px",
+                    borderRadius: 999,
+                    background: "rgba(18, 184, 154, 0.22)",
+                    color: "#5ef2d6",
+                    border: "1px solid rgba(94, 242, 214, 0.35)",
+                  }}
+                >
+                  ERP 2.0
+                </span>
+              </div>
+              <div
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  letterSpacing: "0.11em",
+                  color: "#d9e3ff",
+                  marginTop: 4,
+                }}
+              >
+                Learn • Grow • Succeed
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Multi-Color Jewel Spectrum Bar */}
-        <div className="gold-accent-bar" />
-
-        <div className="card-body">
-          <div className="welcome">
-            <span
-              className="role-pill-badge"
+        {/* CARD BODY */}
+        <div style={{ padding: "26px 28px 28px" }}>
+          {/* CONSOLE PILL + HEADING */}
+          <div style={{ textAlign: "center", marginBottom: 22 }}>
+            <div
               style={{
-                background: activeTheme.accentSoft,
-                color: activeTheme.accent,
-                border: `1px solid ${activeTheme.accent}33`,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "5px 13px",
+                borderRadius: 999,
+                background: "#eef2fb",
+                border: "1px solid #d7e0f5",
+                fontSize: 10.5,
+                fontWeight: 800,
+                letterSpacing: "0.12em",
+                textTransform: "uppercase",
+                color: "#364b8a",
+                marginBottom: 10,
               }}
             >
-              {activeTheme.badge}
-            </span>
-            <h2>Welcome Back</h2>
-            <p>Sign in to continue to your ZAMORA workspace</p>
+              <Building2 size={12} /> INSTITUTION CONSOLE
+            </div>
+
+            <h1
+              style={{
+                margin: "0 0 5px",
+                fontSize: 25,
+                fontWeight: 900,
+                letterSpacing: "-0.02em",
+                color: "#141f3d",
+              }}
+            >
+              Welcome Back
+            </h1>
+            <p
+              style={{
+                margin: 0,
+                fontSize: 13,
+                color: "#69738c",
+                fontWeight: 500,
+              }}
+            >
+              Sign in to continue to your ZAMORA workspace
+            </p>
           </div>
 
-          <form onSubmit={handleLogin}>
-            <div className="role-label">
-              <span>SELECT ACCOUNT TYPE</span>
-              <span style={{ color: activeTheme.accent, fontSize: "11px" }}>
-                ● {activeTheme.label} Mode
-              </span>
-            </div>
+          {/* ROLE SELECTOR HEADER */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              marginBottom: 8,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 10.5,
+                fontWeight: 800,
+                letterSpacing: "0.09em",
+                textTransform: "uppercase",
+                color: "#5c6680",
+              }}
+            >
+              SELECT ACCOUNT TYPE
+            </span>
 
-            <div className="role-options">
-              {ROLE_TABS.map((tab) => {
-                const isActive = selectedRole === tab.value;
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                fontSize: 11,
+                fontWeight: 800,
+                color: "#0f8c76",
+                background: "#e6f8f4",
+                padding: "3px 9px",
+                borderRadius: 999,
+                border: "1px solid #bcebe1",
+              }}
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: "50%",
+                  background: "#12b89a",
+                }}
+              />
+              {activeRole.modeText}
+            </span>
+          </div>
+
+          {/* 4-ROLE SEGMENTED PILL BAR */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(4, 1fr)",
+              gap: 6,
+              background: "#f1efe7",
+              padding: 5,
+              borderRadius: 14,
+              border: "1px solid #e3dfd2",
+              marginBottom: 20,
+            }}
+          >
+            {(["owner", "admin", "teacher", "student"] as AccountRole[]).map(
+              (item) => {
+                const isSelected = role === item;
                 return (
                   <button
-                    key={tab.value}
+                    key={item}
                     type="button"
-                    className={`role-button ${isActive ? "active" : ""}`}
-                    style={isActive ? { background: tab.gradient } : undefined}
                     onClick={() => {
-                      setSelectedRole(tab.value);
-                      setError("");
-                      setUsername("");
-                      setPassword("");
+                      setRole(item);
+                      setErrorMsg(null);
+                    }}
+                    style={{
+                      padding: "9px 6px",
+                      borderRadius: 10,
+                      border: 0,
+                      background: isSelected
+                        ? "linear-gradient(135deg, #4f63ac 0%, #374a8f 100%)"
+                        : "transparent",
+                      color: isSelected ? "#ffffff" : "#515b75",
+                      fontSize: 12.5,
+                      fontWeight: isSelected ? 800 : 700,
+                      cursor: "pointer",
+                      boxShadow: isSelected
+                        ? "0 4px 12px rgba(55, 74, 143, 0.28)"
+                        : "none",
+                      transition: "all 0.16s ease",
                     }}
                   >
-                    {tab.label}
+                    {ROLE_CONFIG[item].label}
                   </button>
                 );
-              })}
+              }
+            )}
+          </div>
+
+          {/* ERROR ALERT */}
+          {errorMsg && (
+            <div
+              style={{
+                padding: "10px 13px",
+                borderRadius: 12,
+                background: "#fff1f3",
+                border: "1px solid #fecdd6",
+                color: "#be123c",
+                fontSize: 12.5,
+                fontWeight: 700,
+                marginBottom: 16,
+              }}
+            >
+              {errorMsg}
             </div>
+          )}
 
-            <div className="field">
-              <label htmlFor="username">
-                {selectedRole === "platform_owner"
-                  ? "Platform Owner Email"
-                  : selectedRole === "admin"
-                  ? "Admin Username or Email"
-                  : "Assigned Username"}
+          {/* LOGIN FORM */}
+          <form onSubmit={handleSignIn}>
+            {/* IDENTIFIER FIELD */}
+            <div style={{ marginBottom: 15 }}>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#2b3654",
+                  marginBottom: 6,
+                }}
+              >
+                {activeRole.identifierLabel}
               </label>
-
-              <div className="input-wrap">
-                <span className="input-icon" aria-hidden="true">
-                  <svg
-                    width="17"
-                    height="17"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                    <circle cx="12" cy="7" r="4" />
-                  </svg>
+              <div
+                style={{
+                  position: "relative",
+                  display: "flex",
+                  alignItems: "center",
+                }}
+              >
+                <span
+                  style={{
+                    position: "absolute",
+                    left: 13,
+                    color: "#6b7794",
+                    display: "grid",
+                    placeItems: "center",
+                  }}
+                >
+                  {role === "student" ? (
+                    <GraduationCap size={17} />
+                  ) : role === "teacher" ? (
+                    <BookOpen size={17} />
+                  ) : (
+                    <User size={17} />
+                  )}
                 </span>
-
                 <input
-                  id="username"
-                  type={selectedRole === "platform_owner" ? "email" : "text"}
-                  placeholder={
-                    selectedRole === "platform_owner"
-                      ? "Enter platform owner email"
-                      : selectedRole === "admin"
-                      ? "Enter admin username or email"
-                      : "Enter your assigned username"
-                  }
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  type="text"
                   autoComplete="username"
                   required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder={activeRole.identifierPlaceholder}
+                  style={{
+                    width: "100%",
+                    padding: "12px 14px 12px 40px",
+                    borderRadius: 12,
+                    border: "1.5px solid #dcd8cc",
+                    background: "#faf8f2",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    color: "#141f3d",
+                    outline: "none",
+                  }}
                 />
               </div>
             </div>
 
-            <div className="field">
-              <label htmlFor="password">
-                {selectedRole === "admin"
-                  ? "Admin Access Code / Password"
-                  : "Password"}
+            {/* PASSWORD FIELD */}
+            <div style={{ marginBottom: 20 }}>
+              <label
+                style={{
+                  display: "block",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#2b3654",
+                  marginBottom: 6,
+                }}
+              >
+                {activeRole.passwordLabel}
               </label>
-
-              <div className="input-wrap">
-                <span className="input-icon" aria-hidden="true">
-                  <svg
-                    width="17"
-                    height="17"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
+              <div
+                style={{
+                  position: "relative",
+                  display: "flex",
+                  alignItems: "center",
+                }}
+              >
+                <span
+                  style={{
+                    position: "absolute",
+                    left: 13,
+                    color: "#6b7794",
+                    display: "grid",
+                    placeItems: "center",
+                  }}
+                >
+                  <Lock size={16} />
                 </span>
-
                 <input
-                  id="password"
-                  className="password-input"
                   type={showPassword ? "text" : "password"}
-                  placeholder={
-                    selectedRole === "admin"
-                      ? "Enter admin access code"
-                      : "Enter your password"
-                  }
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
                   required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••"
+                  style={{
+                    width: "100%",
+                    padding: "12px 66px 12px 40px",
+                    borderRadius: 12,
+                    border: "1.5px solid #dcd8cc",
+                    background: "#faf8f2",
+                    fontSize: 13.5,
+                    fontWeight: 600,
+                    color: "#141f3d",
+                    outline: "none",
+                  }}
                 />
-
                 <button
                   type="button"
-                  className="show-password"
-                  onClick={() => setShowPassword(!showPassword)}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  style={{
+                    position: "absolute",
+                    right: 10,
+                    border: 0,
+                    background: "#ece9df",
+                    color: "#3d496b",
+                    borderRadius: 8,
+                    padding: "4px 8px",
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    letterSpacing: "0.06em",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    cursor: "pointer",
+                  }}
                 >
+                  {showPassword ? <EyeOff size={12} /> : <Eye size={12} />}
                   {showPassword ? "HIDE" : "SHOW"}
                 </button>
               </div>
             </div>
 
-            {error && (
-              <div className="error-message" role="alert">
-                {error}
-              </div>
-            )}
-
+            {/* SIGN IN CTA BUTTON */}
             <button
               type="submit"
-              className="login-button"
-              style={{ background: activeTheme.gradient }}
               disabled={loading}
+              style={{
+                width: "100%",
+                padding: "13.5px 18px",
+                borderRadius: 14,
+                border: 0,
+                background: loading
+                  ? "#8b98c7"
+                  : "linear-gradient(135deg, #213673 0%, #485ca8 100%)",
+                color: "#ffffff",
+                fontSize: 13.5,
+                fontWeight: 800,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                cursor: loading ? "not-allowed" : "pointer",
+                boxShadow: "0 12px 24px -8px rgba(33, 54, 115, 0.45)",
+              }}
             >
-              <span>{loading ? "SIGNING IN..." : "SIGN IN"}</span>
-              {!loading && <span aria-hidden="true">→</span>}
+              {loading ? (
+                <>
+                  <Loader2 size={17} className="animate-spin" /> Authenticating...
+                </>
+              ) : (
+                <>
+                  Sign In to {activeRole.label} Portal{" "}
+                  <ArrowRight size={17} />
+                </>
+              )}
             </button>
           </form>
 
-          <div className="help-box">
-            Having trouble signing in? Contact your{" "}
-            <strong>ZAMORA administrator</strong>.
-          </div>
-
-          <div className="footer">
-            <span className="security-dot" />
-            <span>© 2026 ZAMORA · Encrypted Campus Access</span>
+          {/* FOOTER SECURITY & BRAND BADGE */}
+          <div
+            style={{
+              marginTop: 20,
+              paddingTop: 14,
+              borderTop: "1px dashed #e2ded2",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              fontSize: 11,
+              color: "#737d96",
+            }}
+          >
+            <span
+              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
+            >
+              <ShieldCheck size={14} color="#12b89a" />
+              256-Bit Encrypted Session
+            </span>
+            <span
+              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+            >
+              <Sparkles size={13} color="#4f63ac" />
+              ZAMORA Cloud ERP
+            </span>
           </div>
         </div>
-      </section>
-    </main>
+      </div>
+    </div>
   );
 }
