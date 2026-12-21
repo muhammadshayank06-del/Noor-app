@@ -7,11 +7,16 @@ import "./globals.css";
 const SIDEBAR_HOME_ROUTES = new Set([
   "/",
   "/login",
+  "/owner",
   "/teacher-dashboard",
   "/student-dashboard",
 ]);
 
 const GLOBAL_BACK_CSS = `
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
   html, body {
     max-width: 100vw;
     overflow-x: hidden;
@@ -101,7 +106,11 @@ export default function RootLayout({
     if (typeof window !== "undefined") {
       window.sessionStorage.setItem("zamora_open_sidebar", "1");
 
-      const role = window.localStorage.getItem("zamora_role");
+      const role = (window.localStorage.getItem("zamora_role") || "").toLowerCase();
+      if (role === "owner" || role === "platform_owner") {
+        router.push("/owner");
+        return;
+      }
       if (role === "teacher") {
         router.push("/teacher-dashboard");
         return;
