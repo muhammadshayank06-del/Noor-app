@@ -57,89 +57,6 @@ const ROLE_TABS: {
   },
 ];
 
-function ZamoraCrestLogo() {
-  return (
-    <svg
-      width="86"
-      height="86"
-      viewBox="0 0 120 120"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      role="img"
-      aria-label="ZAMORA Academic Crest Logo"
-      style={{ display: "block", margin: "0 auto" }}
-    >
-      <defs>
-        <linearGradient id="zamoraGoldFrame" x1="12" y1="8" x2="108" y2="112" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFF0B8" />
-          <stop offset="35%" stopColor="#E6BE67" />
-          <stop offset="70%" stopColor="#B88428" />
-          <stop offset="100%" stopColor="#F6DC94" />
-        </linearGradient>
-
-        <linearGradient id="zamoraRoyalCore" x1="20" y1="14" x2="100" y2="106" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1F1042" />
-          <stop offset="52%" stopColor="#3F2373" />
-          <stop offset="100%" stopColor="#653B9E" />
-        </linearGradient>
-
-        <linearGradient id="zamoraLetterGold" x1="36" y1="36" x2="84" y2="82" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFF4CC" />
-          <stop offset="48%" stopColor="#F1CD78" />
-          <stop offset="100%" stopColor="#C99636" />
-        </linearGradient>
-
-        <radialGradient id="zamoraHalo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(60 44) rotate(90) scale(48)">
-          <stop offset="0%" stopColor="#F7DC94" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="#F7DC94" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-
-      {/* Outer Metallic Gold Octagonal Academic Crest */}
-      <path
-        d="M60 6L96 18C101.5 19.8 105 25 105 30.8V62.5C105 84.8 87.2 103.8 63.4 113.2C61.2 114.1 58.8 114.1 56.6 113.2C32.8 103.8 15 84.8 15 62.5V30.8C15 25 18.5 19.8 24 18L60 6Z"
-        fill="url(#zamoraGoldFrame)"
-      />
-
-      {/* Inner Royal Indigo Shield */}
-      <path
-        d="M60 11.5L92.2 22.2C96.3 23.6 99 27.4 99 31.7V61.8C99 81.3 83.4 98.1 62.5 106.5C60.9 107.1 59.1 107.1 57.5 106.5C36.6 98.1 21 81.3 21 61.8V31.7C21 27.4 23.7 23.6 27.8 22.2L60 11.5Z"
-        fill="url(#zamoraRoyalCore)"
-      />
-
-      {/* Subtle Inner Gold Hairline Border */}
-      <path
-        d="M60 16.5L88.6 26C91.5 27 93.5 29.7 93.5 32.8V61.2C93.5 78.3 79.9 93 61.6 100.4C60.6 100.8 59.4 100.8 58.4 100.4C40.1 93 26.5 78.3 26.5 61.2V32.8C26.5 29.7 28.5 27 31.4 26L60 16.5Z"
-        stroke="url(#zamoraGoldFrame)"
-        strokeOpacity="0.45"
-        strokeWidth="1.2"
-      />
-
-      {/* Ambient Crown Glow */}
-      <circle cx="60" cy="54" r="36" fill="url(#zamoraHalo)" />
-
-      {/* Top North-Star / Torch Emblem */}
-      <path
-        d="M60 22L62.2 27.8L68 30L62.2 32.2L60 38L57.8 32.2L52 30L57.8 27.8L60 22Z"
-        fill="url(#zamoraLetterGold)"
-      />
-
-      {/* Sculpted Geometric Z Monogram */}
-      <path
-        d="M40 42.5H80V49.2L52.8 72.5H80.5V80H39.5V73.3L66.7 50H40V42.5Z"
-        fill="url(#zamoraLetterGold)"
-      />
-
-      {/* Stylized Open Book Foundation Under the Z */}
-      <path
-        d="M38 86.5C44.5 84.2 52.5 85 60 88.8C67.5 85 75.5 84.2 82 86.5V91.5C75.2 89.4 67.4 90.2 60 94C52.6 90.2 44.8 89.4 38 91.5V86.5Z"
-        fill="url(#zamoraLetterGold)"
-        fillOpacity="0.92"
-      />
-    </svg>
-  );
-}
-
 export default function LoginPage() {
   const router = useRouter();
 
@@ -419,15 +336,16 @@ export default function LoginPage() {
           overflow: hidden;
         }
 
+        /* Deep Royal Purple Crest Banner matching your attached crest */
         .hero-header {
           position: relative;
-          padding: 28px 28px 24px;
+          padding: 18px 20px 16px;
           text-align: center;
-          background: linear-gradient(
-            135deg,
-            #261449 0%,
-            #462778 54%,
-            #643B99 100%
+          background: radial-gradient(
+            circle at 50% 48%,
+            #351c63 0%,
+            #261348 58%,
+            #1d0e38 100%
           );
           color: #ffffff;
           overflow: hidden;
@@ -436,64 +354,41 @@ export default function LoginPage() {
         .hero-header::before {
           content: "";
           position: absolute;
-          top: -45px;
-          right: -35px;
-          width: 165px;
-          height: 165px;
-          border-radius: 50%;
+          inset: 0;
           background: radial-gradient(
-            circle,
-            rgba(243, 211, 130, 0.3) 0%,
-            transparent 70%
+            circle at 50% 50%,
+            rgba(243, 211, 130, 0.14) 0%,
+            transparent 65%
           );
           pointer-events: none;
         }
 
-        .hero-header::after {
-          content: "";
-          position: absolute;
-          bottom: -55px;
-          left: -30px;
-          width: 165px;
-          height: 165px;
-          border-radius: 50%;
-          background: radial-gradient(
-            circle,
-            rgba(167, 139, 250, 0.25) 0%,
-            transparent 70%
+        .crest-image-wrap {
+          position: relative;
+          width: 100%;
+          max-width: 310px;
+          margin: 0 auto;
+          border-radius: 18px;
+          overflow: hidden;
+          -webkit-mask-image: radial-gradient(
+            ellipse 86% 88% at 50% 50%,
+            #000 72%,
+            transparent 100%
           );
-          pointer-events: none;
+          mask-image: radial-gradient(
+            ellipse 86% 88% at 50% 50%,
+            #000 72%,
+            transparent 100%
+          );
         }
 
-        .crest-wrap {
-          position: relative;
-          margin: 0 auto 12px;
-          filter: drop-shadow(0 12px 22px rgba(15, 7, 34, 0.38));
-        }
-
-        .brand-title {
-          position: relative;
-          margin: 0;
-          font-size: 29px;
-          font-weight: 900;
-          letter-spacing: 4.5px;
-          color: #ffffff;
-        }
-
-        .tagline-pill {
-          position: relative;
-          display: inline-flex;
-          align-items: center;
-          gap: 8px;
-          margin-top: 9px;
-          padding: 5px 14px;
-          border-radius: 999px;
-          background: rgba(255, 255, 255, 0.11);
-          border: 1px solid rgba(243, 211, 130, 0.42);
-          color: #f8dfa0;
-          font-size: 10.5px;
-          font-weight: 800;
-          letter-spacing: 2.4px;
+        .crest-image {
+          display: block;
+          width: 100%;
+          height: auto;
+          object-fit: contain;
+          transform: scale(1.18);
+          filter: drop-shadow(0 10px 24px rgba(12, 5, 28, 0.55));
         }
 
         .gold-accent-bar {
@@ -509,7 +404,7 @@ export default function LoginPage() {
         }
 
         .card-body {
-          padding: 26px 28px 30px;
+          padding: 24px 28px 30px;
         }
 
         .welcome {
@@ -745,15 +640,15 @@ export default function LoginPage() {
           }
 
           .hero-header {
-            padding: 24px 20px 21px;
+            padding: 14px 14px 12px;
+          }
+
+          .crest-image-wrap {
+            max-width: 270px;
           }
 
           .card-body {
-            padding: 22px 20px 24px;
-          }
-
-          .brand-title {
-            font-size: 26px;
+            padding: 20px 20px 24px;
           }
 
           .welcome h2 {
@@ -772,18 +667,14 @@ export default function LoginPage() {
       <div className="ambient-orb-2" />
 
       <section className="login-card">
-        {/* Royal Purple & Gold Academic Crest Banner */}
+        {/* Bespoke ZAMORA Crest Banner */}
         <div className="hero-header">
-          <div className="crest-wrap">
-            <ZamoraCrestLogo />
-          </div>
-          <h1 className="brand-title">ZAMORA</h1>
-          <div className="tagline-pill">
-            <span>LEARN</span>
-            <span>•</span>
-            <span>GROW</span>
-            <span>•</span>
-            <span>SUCCEED</span>
+          <div className="crest-image-wrap">
+            <img
+              src="/zamora-crest.png"
+              alt="ZAMORA — Learn • Grow • Succeed"
+              className="crest-image"
+            />
           </div>
         </div>
 
