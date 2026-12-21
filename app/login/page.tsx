@@ -47,14 +47,14 @@ const ROLE_CONFIG: Record<
     label: "Teacher",
     modeText: "Faculty Mode",
     identifierLabel: "Teacher Portal Username",
-    identifierPlaceholder: "teacher01",
+    identifierPlaceholder: "sardar1122",
     passwordLabel: "Faculty Password",
   },
   student: {
     label: "Student",
     modeText: "Student Mode",
     identifierLabel: "Student Portal Username",
-    identifierPlaceholder: "shayan12345",
+    identifierPlaceholder: "shayan1234",
     passwordLabel: "Student Portal Password",
   },
 };
@@ -166,43 +166,34 @@ export default function ZamoraLoginPage() {
 
   const activeRole = ROLE_CONFIG[role];
 
-  async function finalizeSessionAndRedirect(
+  function saveSessionAndGo(
     targetRole: AccountRole,
-    opts?: {
-      userId?: string | null;
-      institutionId?: string | null;
-      recordId?: string | null;
-      fullName?: string | null;
-    }
+    record?: Record<string, unknown> | null
   ) {
     localStorage.setItem("zamora_role", targetRole);
     localStorage.setItem("role", targetRole);
 
-    if (opts?.institutionId) {
-      localStorage.setItem("zamora_institution_id", opts.institutionId);
-      localStorage.setItem("institution_id", opts.institutionId);
-    }
+    if (record) {
+      localStorage.setItem("zamora_user", JSON.stringify(record));
 
-    if (targetRole === "student" && opts?.recordId) {
-      localStorage.setItem("zamora_student_id", opts.recordId);
-      localStorage.setItem("student_id", opts.recordId);
-    }
+      const instId =
+        targetRole === "admin" || targetRole === "owner"
+          ? record.institution_id ?? record.id
+          : record.institution_id;
 
-    if (targetRole === "teacher" && opts?.recordId) {
-      localStorage.setItem("zamora_teacher_id", opts.recordId);
-      localStorage.setItem("teacher_id", opts.recordId);
-    }
+      if (instId) {
+        localStorage.setItem("zamora_institution_id", String(instId));
+        localStorage.setItem("institution_id", String(instId));
+      }
 
-    if (opts?.userId && supabase) {
-      const { data: prof } = await supabase
-        .from("profiles")
-        .select("institution_id, role")
-        .eq("id", opts.userId)
-        .maybeSingle();
+      if (targetRole === "student" && record.id) {
+        localStorage.setItem("zamora_student_id", String(record.id));
+        localStorage.setItem("student_id", String(record.id));
+      }
 
-      if (prof?.institution_id) {
-        localStorage.setItem("zamora_institution_id", prof.institution_id);
-        localStorage.setItem("institution_id", prof.institution_id);
+      if (targetRole === "teacher" && record.id) {
+        localStorage.setItem("zamora_teacher_id", String(record.id));
+        localStorage.setItem("teacher_id", String(record.id));
       }
     }
 
@@ -229,212 +220,59 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
-      // 1. Direct email login via Supabase Auth
+      // 1. Direct email login via Supabase Auth (Owner / Admin email)
       if (cleanId.includes("@")) {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanId,
           password: cleanPass,
         });
-        if (error) {
-          throw new Error(error.message || "Invalid email or password.");
-        }
-        await finalizeSessionAndRedirect(role, { userId: data.user?.id });
-        return;
-      }
-
-      // 2. Student Portal Username + Portal Password
-      if (role === "student") {
-        const { data, error } = await supabase
-          .from("students")
-          .select("*")
-          .eq("username", cleanId)
-          .maybeSingle();
-
-        if (!error && data) {
-          const row = data as Record<string, unknown>;
-          const storedPass = String(
-            row.portal_password ?? row.password ?? row.access_code ?? ""
-          );
-          if (storedPass === cleanPass) {
-            await finalizeSessionAndRedirect("student", {
-              recordId: String(row.id),
-              institutionId: row.institution_id
-                ? String(row.institution_id)
-                : null,
-            });
-            return;
-          }
-        }
-      }
-
-      // 3. Teacher Portal Username + Faculty Password
-      if (role === "teacher") {
-        const { data, error } = await supabase
-          .from("teachers")
-          .select("*")
-          .eq("username", cleanId)
-          .maybeSingle();
-
-        if (!error && data) {
-          const row = data as Record<string, unknown>;
-          const storedPass = String(
-            row.portal_password ?? row.password ?? row.access_code ?? ""
-          );
-          if (storedPass === cleanPass) {
-            await finalizeSessionAndRedirect("teacher", {
-              recordId: String(row.id),
-              institutionId: row.institution_id
-                ? String(row.institution_id)
-                : null,
-            });
-            return;
-          }
-        }
-      }
-
-      // 4. Check `institutions` table (for Admin / Owner access codes & usernames)
-      const { data: instRows } = await supabase
-        .from("institutions")
-        .select("*")
-        .limit(50);
-
-      if (instRows && instRows.length > 0) {
-        for (const raw of instRows as Array<Record<string, unknown>>) {
-          const candidateUsers = [
-            raw.admin_username,
-            raw.owner_username,
-            raw.username,
-            raw.login_username,
-            raw.admin_email,
-            raw.owner_email,
-            raw.email,
-          ]
-            .filter(Boolean)
-            .map((v) => String(v).trim().toLowerCase());
-
-          if (candidateUsers.includes(cleanId.toLowerCase())) {
-            const candidatePasses = [
-              raw.admin_password,
-              raw.owner_password,
-              raw.access_code,
-              raw.password,
-              raw.portal_password,
-            ]
-              .filter(Boolean)
-              .map((v) => String(v).trim());
-
-            if (candidatePasses.includes(cleanPass)) {
-              await finalizeSessionAndRedirect(role, {
-                institutionId: raw.id ? String(raw.id) : null,
-              });
-              return;
-            }
-
-            // If institution row stores an email for Supabase Auth, try signing in with it
-            const linkedEmail = String(
-              raw.admin_email || raw.owner_email || raw.email || ""
-            ).trim();
-            if (linkedEmail.includes("@")) {
-              const { data: authData, error: authErr } =
-                await supabase.auth.signInWithPassword({
-                  email: linkedEmail,
-                  password: cleanPass,
-                });
-              if (!authErr && authData.user) {
-                await finalizeSessionAndRedirect(role, {
-                  userId: authData.user.id,
-                  institutionId: raw.id ? String(raw.id) : null,
-                });
-                return;
-              }
-            }
-          }
-        }
-      }
-
-      // 5. Check `profiles` table by username / login_id
-      const { data: profileRows } = await supabase
-        .from("profiles")
-        .select("*")
-        .limit(100);
-
-      if (profileRows && profileRows.length > 0) {
-        const matchedProfile = (
-          profileRows as Array<Record<string, unknown>>
-        ).find((p) => {
-          const u = String(p.username ?? p.login_id ?? "")
-            .trim()
-            .toLowerCase();
-          return u === cleanId.toLowerCase();
-        });
-
-        if (matchedProfile) {
-          const directPass = String(
-            matchedProfile.portal_password ??
-              matchedProfile.access_code ??
-              matchedProfile.password ??
-              ""
-          ).trim();
-
-          if (directPass && directPass === cleanPass) {
-            await finalizeSessionAndRedirect(role, {
-              userId: matchedProfile.id ? String(matchedProfile.id) : null,
-              institutionId: matchedProfile.institution_id
-                ? String(matchedProfile.institution_id)
-                : null,
-            });
-            return;
-          }
-
-          const profEmail = String(matchedProfile.email ?? "").trim();
-          if (profEmail.includes("@")) {
-            const { data: authData, error: authErr } =
-              await supabase.auth.signInWithPassword({
-                email: profEmail,
-                password: cleanPass,
-              });
-            if (!authErr && authData.user) {
-              await finalizeSessionAndRedirect(role, {
-                userId: authData.user.id,
-                institutionId: matchedProfile.institution_id
-                  ? String(matchedProfile.institution_id)
-                  : null,
-              });
-              return;
-            }
-          }
-        }
-      }
-
-      // 6. Try synthetic Supabase Auth email domains (including noor & zamora domains)
-      const lowerId = cleanId.toLowerCase();
-      const candidateDomains = [
-        "zamora.local",
-        "zamora.app",
-        "zamora.com",
-        "zamora.edu.pk",
-        "noor.local",
-        "noor.app",
-        "noor.com",
-        "noor-edu.local",
-        "school.local",
-        "admin.local",
-        "erp.local",
-      ];
-
-      for (const domain of candidateDomains) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: `${lowerId}@${domain}`,
-          password: cleanPass,
-        });
         if (!error && data.user) {
-          await finalizeSessionAndRedirect(role, { userId: data.user.id });
+          saveSessionAndGo(role, { id: data.user.id, email: data.user.email });
           return;
         }
       }
 
+      // 2. Call SECURITY DEFINER RPC `zamora_portal_login` (bypasses RLS safely)
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc(
+        "zamora_portal_login",
+        {
+          p_role: role,
+          p_identifier: cleanId,
+          p_password: cleanPass,
+        }
+      );
+
+      if (!rpcErr && rpcRes && rpcRes.ok) {
+        saveSessionAndGo(role, rpcRes.record as Record<string, unknown>);
+        return;
+      }
+
+      // 3. Fallback: try existing `/api/login` or `/api/auth/login` route if your project has one
+      for (const apiPath of ["/api/login", "/api/auth/login"]) {
+        try {
+          const res = await fetch(apiPath, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              role,
+              username: cleanId,
+              identifier: cleanId,
+              email: cleanId,
+              password: cleanPass,
+            }),
+          });
+          if (res.ok) {
+            const payload = await res.json();
+            saveSessionAndGo(role, payload?.user ?? payload?.record ?? null);
+            return;
+          }
+        } catch {
+          // ignore if route doesn't exist
+        }
+      }
+
       throw new Error(
-        `Could not verify "${cleanId}". Tip: If you created this Admin with an email address, enter that full email above.`
+        `Invalid ${activeRole.label} username or password. Please verify your credentials.`
       );
     } catch (err: unknown) {
       const msg =
@@ -462,7 +300,6 @@ export default function ZamoraLoginPage() {
         color: "#18223c",
       }}
     >
-      {/* MAIN AUTH CARD */}
       <div
         style={{
           width: "100%",
@@ -635,7 +472,6 @@ export default function ZamoraLoginPage() {
             </span>
           </div>
 
-          {/* COMPACT 4-ROLE PILL BAR (WORKS ON DESKTOP & MOBILE) */}
           <div
             style={{
               display: "flex",
