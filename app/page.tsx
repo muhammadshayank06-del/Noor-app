@@ -1,1468 +1,3325 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { supabase } from "../lib/supabase";
-import {
-  Search,
-  Users,
-  GraduationCap,
-  Briefcase,
-  Wallet,
-  ShieldCheck,
-  Loader2,
-  ArrowUpRight,
-  Building2,
-  LayoutDashboard,
-  CalendarCheck,
-  CreditCard,
-  FileSpreadsheet,
-  Megaphone,
-  UserPlus,
-  LogOut,
-  Plus,
-  CheckCircle2,
-  Clock,
-} from "lucide-react";
 import StudentMasterRecordModal, {
-  MasterStudentProfile,
+  type MasterStudentProfile,
 } from "./components/StudentMasterRecordModal";
 import TeacherMasterSalaryModal, {
-  MasterTeacherProfile,
+  type MasterTeacherProfile,
 } from "./components/TeacherMasterSalaryModal";
+import {
+  LayoutDashboard,
+  Users,
+  GraduationCap,
+  BookOpen,
+  CalendarCheck,
+  Wallet,
+  ClipboardList,
+  Bell,
+  Settings,
+  Search,
+  Menu,
+  ChevronDown,
+  ArrowUpRight,
+  MoreHorizontal,
+  Plus,
+  Download,
+  X,
+  FileText,
+  MessageSquare,
+  UserCog,
+  CalendarDays,
+  Grid2X2,
+  Home as HomeIcon,
+  FileCheck2,
+  Eye,
+} from "lucide-react";
 
-type ActiveTab =
-  | "overview"
-  | "students"
-  | "teachers"
-  | "fees"
-  | "salaries"
-  | "attendance"
-  | "exams"
-  | "announcements";
+type NavItem = {
+  label: string;
+  icon: typeof LayoutDashboard;
+  href?: string;
+};
 
-export default function ZamoraFullAdminDashboard() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
-  const [activeInstitutionId, setActiveInstitutionId] = useState<string>("");
-  const [activeInstitutionName, setActiveInstitutionName] = useState<string>(
-    "ZAMORA School & College"
+type AttendanceDay = {
+  day: string;
+  present: number;
+  other: number;
+};
+
+type RecentActivity = {
+  title: string;
+  detail: string;
+  time: string;
+  tag: string;
+  color: string;
+  createdAt: string;
+};
+
+const nav: NavItem[] = [
+  { label: "Overview", icon: LayoutDashboard },
+  { label: "Students", icon: GraduationCap, href: "/students" },
+  {
+    label: "Student Applications",
+    icon: FileCheck2,
+    href: "/admin/applications",
+  },
+  { label: "Teachers", icon: Users, href: "/teachers" },
+  { label: "Login Accounts", icon: UserCog, href: "/login-accounts" },
+  { label: "Classes & Subjects", icon: BookOpen, href: "/classes" },
+  { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
+  { label: "Fees", icon: Wallet, href: "/fees" },
+  { label: "Fee Reports", icon: FileText, href: "/fees/reports" },
+  { label: "Examinations", icon: ClipboardList, href: "/examinations" },
+  { label: "Exam Results", icon: ClipboardList, href: "/results" },
+  { label: "Announcements", icon: Bell, href: "/announcements" },
+  { label: "Homework", icon: FileText, href: "/homework" },
+  { label: "Timetable", icon: CalendarCheck, href: "/timetable" },
+  { label: "Messages", icon: MessageSquare, href: "/messages" },
+];
+
+const ZAMORA_DASHBOARD_CSS = `
+  .zamora-shell {
+    min-height: 100vh;
+    width: 100%;
+    overflow-x: hidden;
+    display: flex;
+    background: #f8f5ee;
+    color: #30344b;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .zamora-shell *,
+  .zamora-shell *::before,
+  .zamora-shell *::after {
+    box-sizing: border-box;
+  }
+
+  /* Sidebar */
+  .zamora-shell .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 60;
+    width: 274px;
+    max-width: 84vw;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 16px;
+    border-right: 1px solid #e6dccb;
+    background: linear-gradient(180deg, #fffdf9 0%, #f8f2e7 100%);
+    box-shadow: 12px 0 36px rgba(69, 55, 29, 0.14);
+    transform: translateX(-105%);
+    transition: transform 0.24s ease;
+    overflow-y: auto;
+  }
+
+  .zamora-shell .sidebar.open {
+    transform: translateX(0);
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      transform: none;
+      box-shadow: none;
+    }
+  }
+
+  .zamora-shell .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    border: 0;
+    background: rgba(34, 30, 46, 0.42);
+    backdrop-filter: blur(2px);
+    cursor: pointer;
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .scrim {
+      display: none;
+    }
+  }
+
+  .zamora-shell .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding-bottom: 14px;
+  }
+
+  .zamora-shell .brand-mark {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    overflow: hidden;
+    border: 1px solid #dfc99f;
+    border-radius: 13px;
+    background: #fffdf7;
+    display: grid;
+    place-items: center;
+  }
+
+  .zamora-shell .brand-logo-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .zamora-shell .brand-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .brand-title {
+    display: block;
+    color: #454258;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+  }
+
+  .zamora-shell .brand-copy small {
+    display: block;
+    margin-top: 2px;
+    color: #9e7b3f;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 1px;
+  }
+
+  .zamora-shell .close-menu {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e6dccb;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #5c576b;
+    cursor: pointer;
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .close-menu {
+      display: none;
+    }
+  }
+
+  .zamora-shell .school-switch {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    border: 1px solid #e6dccb;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #454258;
+  }
+
+  .zamora-shell .school-avatar {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .school-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .school-copy b {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #3d3a4f;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .school-copy small {
+    display: block;
+    font-size: 11px;
+    color: #85899b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .nav-caption {
+    margin: 0 0 8px 8px;
+    color: #9b97a6;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+  }
+
+  .zamora-shell nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .zamora-shell .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: transparent;
+    color: #5c576b;
+    font-size: 13.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+
+  .zamora-shell .nav-item:hover {
+    background: #f5eee0;
+    color: #3d3a4f;
+  }
+
+  .zamora-shell .nav-item.selected {
+    border-color: #dfc99f;
+    background: linear-gradient(135deg, #f8ecd1, #efe0be);
+    color: #6b4f26;
+    font-weight: 800;
+  }
+
+  .zamora-shell .nav-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .nav-item i {
+    font-style: normal;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #be4b68;
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .nav-item i.gold-pill {
+    background: #b99250;
+    color: #fffdf7;
+  }
+
+  .zamora-shell .sidebar-bottom {
+    margin-top: auto;
+    padding-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .zamora-shell .help-card {
+    padding: 14px;
+    border: 1px solid #dfc99f;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #fffdf7, #f6ebd4);
+  }
+
+  .zamora-shell .help-icon {
+    width: 30px;
+    height: 30px;
+    margin-bottom: 8px;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: #f1dfbb;
+    color: #8f6d34;
+  }
+
+  .zamora-shell .help-card b {
+    display: block;
+    color: #454258;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .help-card p {
+    margin: 4px 0 8px;
+    color: #7d798a;
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+
+  .zamora-shell .help-card a {
+    color: #8f6d34;
+    font-size: 12px;
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  .zamora-shell .profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid #e6dccb;
+    border-radius: 14px;
+    background: #ffffff;
+  }
+
+  .zamora-shell .profile-avatar {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .profile-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .profile-copy b {
+    display: block;
+    color: #3d3a4f;
+    font-size: 12.5px;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .profile-copy small {
+    display: block;
+    color: #85899b;
+    font-size: 11px;
+  }
+
+  /* Main Area & Topbar */
+  .zamora-shell .main-area {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 84px;
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .main-area {
+      padding-bottom: 32px;
+    }
+  }
+
+  .zamora-shell .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid #ebe2d2;
+    background: rgba(255, 253, 248, 0.92);
+    backdrop-filter: blur(8px);
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .topbar {
+      padding: 14px 26px;
+    }
+  }
+
+  .zamora-shell .top-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .zamora-shell .menu-button {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 11px;
+    background: #fffdf7;
+    color: #5c576b;
+    cursor: pointer;
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .menu-button {
+      display: none;
+    }
+  }
+
+  .zamora-shell .crumb {
+    color: #85899b;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .zamora-shell .crumb span {
+    margin: 0 5px;
+    color: #c5b9a3;
+  }
+
+  .zamora-shell .crumb b {
+    color: #454258;
+    font-weight: 800;
+  }
+
+  .zamora-shell .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .zamora-shell .searchbox {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    width: 260px;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid #dfc99f;
+    border-radius: 11px;
+    background: #ffffff;
+    color: #8f6922;
+  }
+
+  @media (min-width: 720px) {
+    .zamora-shell .searchbox {
+      display: flex;
+    }
+  }
+
+  .zamora-shell .searchbox input {
+    width: 100%;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: #30344b;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .zamora-shell .icon-button {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #e6dccb;
+    border-radius: 11px;
+    background: #ffffff;
+    color: #5c576b;
+    cursor: pointer;
+  }
+
+  .zamora-shell .icon-button.notification i {
+    position: absolute;
+    top: 8px;
+    right: 9px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #be4b68;
+  }
+
+  .zamora-shell .top-user {
+    display: none;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 10px 4px 4px;
+    border: 1px solid #e6dccb;
+    border-radius: 999px;
+    background: #ffffff;
+  }
+
+  @media (min-width: 860px) {
+    .zamora-shell .top-user {
+      display: flex;
+    }
+  }
+
+  .zamora-shell .top-user b {
+    display: block;
+    font-size: 12px;
+    font-weight: 800;
+    color: #3d3a4f;
+    line-height: 1.1;
+  }
+
+  .zamora-shell .top-user small {
+    display: block;
+    font-size: 10.5px;
+    color: #85899b;
+  }
+
+  /* Content Container */
+  .zamora-shell .content {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 18px 16px 28px;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .content {
+      padding: 24px 26px 36px;
+    }
+  }
+
+  /* Universal Student & Teacher Search Box in Main Menu */
+  .zamora-universal-search-card {
+    position: relative;
+    padding: 18px 20px;
+    margin-bottom: 20px;
+    border: 2px solid #c59b43;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #fffdf8 0%, #f8efd9 100%);
+    box-shadow: 0 10px 28px rgba(143, 105, 34, 0.11);
+  }
+
+  .zamora-universal-search-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    background: #ffffff;
+    border: 1.5px solid #b68d40;
+    border-radius: 13px;
+    padding: 4px 12px;
+    min-height: 50px;
+  }
+
+  .zamora-universal-search-input-wrap input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    padding: 8px 10px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #2b2115;
+  }
+
+  .zamora-search-results-grid {
+    margin-top: 12px;
+    display: grid;
+    gap: 8px;
+  }
+
+  .zamora-search-result-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid #e4d7be;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .zamora-search-result-row:hover {
+    border-color: #b68d40;
+    transform: translateY(-1px);
+  }
+
+  .zamora-search-result-row.teacher-row {
+    background: #f5fbf8;
+    border-color: #bfe3cf;
+  }
+
+  .zamora-search-result-row.teacher-row:hover {
+    border-color: #32866a;
+  }
+
+  .zamora-teacher-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 13px;
+    border: 1px solid #276e56;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #439c7d, #2d7c61);
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 5px 14px rgba(45, 124, 97, 0.24);
+  }
+
+  /* Welcome Hero Card */
+  .zamora-shell .hero-banner {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 24px 22px;
+    margin-bottom: 22px;
+    border: 1px solid #dfc99f;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse at 90% 15%, #f0deb8 0%, transparent 46%),
+      radial-gradient(ellipse at 12% 95%, #ebe8f4 0%, transparent 48%),
+      linear-gradient(125deg, #fffdf8 0%, #f6efe1 58%, #f4ede8 100%);
+    box-shadow: 0 10px 28px rgba(128, 107, 66, 0.08), inset 0 1px 0 #ffffff;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .hero-banner {
+      padding: 30px 34px;
+    }
+  }
+
+  .zamora-shell .hero-decoration {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+
+  .zamora-shell .hero-decoration-one {
+    top: -50px;
+    right: -30px;
+    width: 210px;
+    height: 210px;
+    border: 1px solid rgba(197, 160, 93, 0.24);
+  }
+
+  .zamora-shell .hero-decoration-two {
+    bottom: -70px;
+    right: 60px;
+    width: 170px;
+    height: 170px;
+    border: 1px solid rgba(197, 160, 93, 0.18);
+  }
+
+  .zamora-shell .hero-content {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .hero-script {
+    margin: 0;
+    color: #9e7b3f;
+    font-family: Georgia, "Times New Roman", serif;
+    font-style: italic;
+    font-size: 21px;
+    font-weight: 700;
+  }
+
+  .zamora-shell .hero-name {
+    margin: 4px 0 10px;
+    color: #3d3a4f;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .hero-name {
+      font-size: 27px;
+    }
+  }
+
+  .zamora-shell .hero-role {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid #dfc99f;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.88);
+    color: #6b4f26;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .zamora-shell .hero-tagline {
+    margin: 12px 0 3px;
+    color: #7d798a;
+    font-size: 13px;
+  }
+
+  .zamora-shell .hero-date {
+    margin: 0;
+    color: #9b97a6;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  .zamora-shell .hero-emblem {
+    position: relative;
+    z-index: 1;
+    flex-shrink: 0;
+    width: 82px;
+    height: 82px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 50%;
+    background: rgba(255, 253, 247, 0.72);
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .hero-emblem {
+      width: 102px;
+      height: 102px;
+    }
+  }
+
+  .zamora-shell .hero-emblem-inner {
+    width: 64px;
+    height: 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #c9a768;
+    border-radius: 50%;
+    background: #fffdf7;
+    color: #9e7b3f;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .hero-emblem-inner {
+      width: 80px;
+      height: 80px;
+    }
+  }
+
+  .zamora-shell .hero-emblem-inner span {
+    margin-top: -2px;
+    font-family: Georgia, serif;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  /* Overview Header & Action Buttons */
+  .zamora-shell .welcome-row {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 760px) {
+    .zamora-shell .welcome-row {
+      flex-direction: row;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+  }
+
+  .zamora-shell .eyebrow {
+    margin: 0 0 6px;
+    color: #92713f;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+  }
+
+  .zamora-shell .welcome-row h1 {
+    margin: 0;
+    color: #454258;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .welcome-row h1 {
+      font-size: 28px;
+    }
+  }
+
+  .zamora-shell .subheading {
+    margin: 5px 0 0;
+    color: #7d798a;
+    font-size: 13.5px;
+  }
+
+  .zamora-shell .welcome-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .zamora-shell .outline-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 15px;
+    border: 1px solid #dfc99f;
+    border-radius: 12px;
+    background: #fffdf8;
+    color: #454258;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease;
+  }
+
+  .zamora-shell .outline-btn:hover {
+    background: #faf3e4;
+    border-color: #c5a05d;
+  }
+
+  .zamora-shell .logout-btn {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+
+  .zamora-shell .primary-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 17px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 5px 14px rgba(167, 134, 75, 0.24);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zamora-shell .primary-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 7px 18px rgba(167, 134, 75, 0.34);
+  }
+
+  .zamora-shell .notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #dfc99f;
+    border-radius: 13px;
+    background: #fdf8ee;
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .zamora-shell .notice button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+
+  /* KPI Stats Grid */
+  .zamora-shell .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 960px) {
+    .zamora-shell .stats-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zamora-shell .stat-card {
+    position: relative;
+    overflow: hidden;
+    padding: 16px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .stat-card {
+      padding: 18px 20px;
+    }
+  }
+
+  .zamora-shell .stat-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .zamora-shell .stat-card.green::before {
+    background: linear-gradient(90deg, #70b99a, #31866a);
+  }
+
+  .zamora-shell .stat-card.gold::before {
+    background: linear-gradient(90deg, #efd18f, #bf934c);
+  }
+
+  .zamora-shell .stat-card.blue::before {
+    background: linear-gradient(90deg, #8aaee6, #4b74b8);
+  }
+
+  .zamora-shell .stat-card.rose::before {
+    background: linear-gradient(90deg, #e59ab0, #be4b68);
+  }
+
+  .zamora-shell .stat-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: #5c576b;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .zamora-shell .stat-icon {
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+  }
+
+  .zamora-shell .stat-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .zamora-shell .stat-icon.green {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  .zamora-shell .stat-icon.gold {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zamora-shell .stat-icon.blue {
+    background: #e4ecfa;
+    color: #4b74b8;
+  }
+
+  .zamora-shell .stat-icon.rose {
+    background: #f8e4ea;
+    color: #be4b68;
+  }
+
+  .zamora-shell .stat-value {
+    margin: 12px 0 6px;
+    color: #3d3a4f;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .stat-value {
+      font-size: 25px;
+    }
+  }
+
+  .zamora-shell .stat-foot {
+    color: #85899b;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  /* Panels & Charts */
+  .zamora-shell .dashboard-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+
+  @media (min-width: 960px) {
+    .zamora-shell .dashboard-grid {
+      grid-template-columns: 1.35fr 1fr;
+      gap: 20px;
+    }
+  }
+
+  .zamora-shell .panel {
+    padding: 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    box-shadow: 0 8px 24px rgba(89, 72, 39, 0.06);
+  }
+
+  .zamora-shell .panel-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .zamora-shell .panel-head h2 {
+    margin: 0;
+    color: #454258;
+    font-size: 17px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .panel-head p {
+    margin: 4px 0 0;
+    color: #85899b;
+    font-size: 12.5px;
+  }
+
+  .zamora-shell .panel-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 11px;
+    border: 1px solid #dfc99f;
+    border-radius: 999px;
+    background: #fffdf7;
+    color: #7c5e2c;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  .zamora-shell .chart-legend {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 14px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #5c576b;
+  }
+
+  .zamora-shell .chart-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .zamora-shell .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .zamora-shell .dot.present {
+    background: #32866a;
+  }
+
+  .zamora-shell .dot.absent {
+    background: #d9bd83;
+  }
+
+  .zamora-shell .chart {
+    display: flex;
+    gap: 10px;
+    height: 190px;
+  }
+
+  .zamora-shell .y-labels {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding-bottom: 22px;
+    color: #9b97a6;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .zamora-shell .chart-main {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .zamora-shell .grid-lines {
+    position: absolute;
+    inset: 0 0 22px 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+
+  .zamora-shell .grid-lines i {
+    display: block;
+    border-top: 1px dashed #e6dccb;
+  }
+
+  .zamora-shell .bars {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+    align-items: end;
+  }
+
+  .zamora-shell .bar-group {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .zamora-shell .bar-stack {
+    width: 100%;
+    max-width: 24px;
+    height: calc(100% - 22px);
+    display: flex;
+    flex-direction: column-reverse;
+    overflow: hidden;
+    border-radius: 8px;
+    background: #f2ece0;
+  }
+
+  .zamora-shell .bar-stack i:first-child {
+    display: block;
+    width: 100%;
+    background: linear-gradient(180deg, #54a889, #32866a);
+  }
+
+  .zamora-shell .bar-stack i:last-child {
+    display: block;
+    width: 100%;
+    background: #e5c98b;
+  }
+
+  .zamora-shell .bar-group small {
+    color: #7d798a;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* Quick Actions Grid */
+  .zamora-shell .quick-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .zamora-shell .quick-action {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    min-height: 92px;
+    padding: 14px;
+    border: 1px solid #e8dfd0;
+    border-radius: 16px;
+    background: #ffffff;
+    color: #3d3a4f;
+    text-align: left;
+    cursor: pointer;
+    transition: transform 0.16s ease, border-color 0.16s ease;
+  }
+
+  .zamora-shell .quick-action:hover {
+    transform: translateY(-2px);
+    border-color: #c5a05d;
+  }
+
+  .zamora-shell .quick-action span {
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+  }
+
+  .zamora-shell .quick-action.mint span {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  .zamora-shell .quick-action.blue span {
+    background: #e4ecfa;
+    color: #4b74b8;
+  }
+
+  .zamora-shell .quick-action.gold span {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zamora-shell .quick-action.rose span {
+    background: #f8e4ea;
+    color: #be4b68;
+  }
+
+  .zamora-shell .quick-action b {
+    margin-top: 12px;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .quick-action > svg {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    color: #9b97a6;
+  }
+
+  /* Recent Activity */
+  .zamora-shell .activity-panel {
+    margin-bottom: 18px;
+  }
+
+  .zamora-shell .text-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    color: #92713f;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .zamora-shell .activity-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .zamora-shell .activity-empty {
+    padding: 20px 0;
+    text-align: center;
+    color: #85899b;
+    font-size: 13px;
+  }
+
+  .zamora-shell .activity-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 0;
+    border-bottom: 1px solid #efe7d8;
+  }
+
+  .zamora-shell .activity-row:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .zamora-shell .activity-icon {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+  }
+
+  .zamora-shell .activity-icon.mint {
+    background: #dff0e7;
+    color: #32866a;
+  }
+
+  .zamora-shell .activity-icon.blue {
+    background: #e4ecfa;
+    color: #4b74b8;
+  }
+
+  .zamora-shell .activity-icon.gold {
+    background: #f8ecd1;
+    color: #b88a43;
+  }
+
+  .zamora-shell .activity-copy {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .zamora-shell .activity-copy b {
+    display: block;
+    color: #3d3a4f;
+    font-size: 13.5px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .activity-copy small {
+    display: block;
+    margin-top: 2px;
+    color: #85899b;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zamora-shell .tag {
+    display: none;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .tag {
+      display: inline-flex;
+    }
+  }
+
+  .zamora-shell .tag.mint {
+    background: #dff0e7;
+    color: #276e56;
+  }
+
+  .zamora-shell .tag.blue {
+    background: #e4ecfa;
+    color: #3b5f9c;
+  }
+
+  .zamora-shell .tag.gold {
+    background: #f8ecd1;
+    color: #7c5e2c;
+  }
+
+  .zamora-shell .activity-row time {
+    flex-shrink: 0;
+    max-width: 82px;
+    color: #85899b;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: right;
+    white-space: normal;
+  }
+
+  @media (min-width: 640px) {
+    .zamora-shell .activity-row time {
+      max-width: none;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+  }
+
+  .zamora-shell .muted {
+    display: none;
+    color: #b0abb8;
+  }
+
+  @media (min-width: 760px) {
+    .zamora-shell .muted {
+      display: block;
+    }
+  }
+
+  /* Footer Brand Card */
+  .zamora-shell .dashboard-footer-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 26px 20px;
+    border: 1px solid #e8dfd0;
+    border-radius: 18px;
+    background: linear-gradient(145deg, #fffefa, #fbf8f1);
+    text-align: center;
+  }
+
+  .zamora-shell .footer-mark {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 12px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 50%;
+    background: #faf3e4;
+    color: #9e7b3f;
+  }
+
+  .zamora-shell .dashboard-footer-card b {
+    color: #8f6d34;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 2.2px;
+  }
+
+  .zamora-shell .dashboard-footer-card p {
+    margin: 6px 0 0;
+    color: #85899b;
+    font-size: 12px;
+  }
+
+  /* Empty State */
+  .zamora-shell .empty-state {
+    padding: 40px 20px;
+    text-align: center;
+  }
+
+  .zamora-shell .empty-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 14px;
+    display: grid;
+    place-items: center;
+    border: 1px solid #dfc99f;
+    border-radius: 16px;
+    background: #f8ecd1;
+    color: #9e7b3f;
+  }
+
+  .zamora-shell .empty-state h2 {
+    margin: 0 0 8px;
+    color: #454258;
+    font-size: 20px;
+    font-weight: 800;
+  }
+
+  .zamora-shell .empty-state p {
+    margin: 0 auto 20px;
+    max-width: 380px;
+    color: #7d798a;
+    font-size: 13.5px;
+  }
+
+  /* Fixed Mobile Bottom Nav */
+  .zamora-shell .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid #e6dccb;
+    background: rgba(255, 253, 248, 0.96);
+    backdrop-filter: blur(8px);
+  }
+
+  @media (min-width: 1024px) {
+    .zamora-shell .mobile-bottom-nav {
+      display: none;
+    }
+  }
+
+  .zamora-shell .bottom-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 7px 4px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #7d798a;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zamora-shell .bottom-nav-item.active {
+    background: #f8ecd1;
+    color: #7c5e2c;
+    font-weight: 800;
+  }
+
+  .zamora-shell .bottom-message-icon {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .zamora-shell .bottom-message-icon i {
+    position: absolute;
+    top: -5px;
+    right: -8px;
+    font-style: normal;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: #be4b68;
+    color: #ffffff;
+    font-size: 9.5px;
+    font-weight: 800;
+  }
+`;
+
+function getDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getWeekDays(date: Date) {
+  const monday = new Date(date);
+  monday.setHours(0, 0, 0, 0);
+
+  const day = monday.getDay();
+  monday.setDate(monday.getDate() - (day === 0 ? 6 : day - 1));
+
+  return Array.from({ length: 7 }, (_, index) => {
+    const current = new Date(monday);
+    current.setDate(monday.getDate() + index);
+    return current;
+  });
+}
+
+function formatActivityTime(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "Recently";
+
+  return date.toLocaleString("en-PK", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+export default function Home() {
+  const router = useRouter();
+
+  const [authChecking, setAuthChecking] = useState(true);
+  const [active, setActive] = useState("Overview");
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [studentQuery, setStudentQuery] = useState("");
+  const [userName, setUserName] = useState("ZAMORA Admin");
+  const [institutionId, setInstitutionId] = useState("");
+  const [institutionName, setInstitutionName] = useState("ZAMORA Workspace");
+  const [institutionSubtitle, setInstitutionSubtitle] = useState(
+    "Institution Portal"
   );
-  const [adminEmail, setAdminEmail] = useState<string>("");
-  const [bootLoading, setBootLoading] = useState<boolean>(true);
 
-  // Live Overview KPI Stats
-  const [stats, setStats] = useState({
-    totalStudents: 0,
-    totalTeachers: 0,
-    totalFeeCollected: 0,
-    pendingFeeCount: 0,
-    totalSalaryPaid: 0,
-    pendingSalaryCount: 0,
-  });
-
-  // Directory Lists for Tabs
-  const [studentsList, setStudentsList] = useState<MasterStudentProfile[]>([]);
-  const [teachersList, setTeachersList] = useState<MasterTeacherProfile[]>([]);
-  const [announcements, setAnnouncements] = useState<
-    Array<{ id: string; title: string; body: string; created_at: string }>
-  >([]);
-  const [newAnnouncement, setNewAnnouncement] = useState({
-    title: "",
-    body: "",
-  });
-
-  // Universal Search State (Students + Teachers)
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [searching, setSearching] = useState<boolean>(false);
-  const [matchingStudents, setMatchingStudents] = useState<
-    MasterStudentProfile[]
-  >([]);
-  const [matchingTeachers, setMatchingTeachers] = useState<
-    MasterTeacherProfile[]
-  >([]);
-
-  // Master Modals
-  const [selectedStudentModal, setSelectedStudentModal] =
+  // Universal Student & Teacher Search Directory & Selected Master Modals
+  const [allStudents, setAllStudents] = useState<MasterStudentProfile[]>([]);
+  const [allTeachers, setAllTeachers] = useState<MasterTeacherProfile[]>([]);
+  const [selectedMasterStudent, setSelectedMasterStudent] =
     useState<MasterStudentProfile | null>(null);
-  const [selectedTeacherModal, setSelectedTeacherModal] =
+  const [selectedMasterTeacher, setSelectedMasterTeacher] =
     useState<MasterTeacherProfile | null>(null);
 
-  const loadDashboardData = useCallback(async (instId: string) => {
-    const sb = supabase;
-    if (!sb || !instId) return;
+  // Institution Admin metrics (scoped to single institution_id)
+  const [totalStudents, setTotalStudents] = useState<number | null>(null);
+  const [totalTeachers, setTotalTeachers] = useState<number | null>(null);
+  const [attendanceToday, setAttendanceToday] = useState("Loading...");
+  const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
+  const [feesCollected, setFeesCollected] = useState("Loading...");
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
+  const [pendingApplications, setPendingApplications] = useState<number>(0);
+  const [recentActivities, setRecentActivities] = useState<RecentActivity[]>(
+    []
+  );
+  const [activityLoading, setActivityLoading] = useState(true);
 
-    const [
-      stuRes,
-      tchRes,
-      profTchRes,
-      feeRes,
-      salRes,
-      annRes,
-    ] = await Promise.all([
-      sb
-        .from("students")
-        .select("*")
-        .eq("institution_id", instId)
-        .order("created_at", { ascending: false })
-        .limit(200),
-      sb
-        .from("teachers")
-        .select("*")
-        .eq("institution_id", instId)
-        .order("created_at", { ascending: false })
-        .limit(200),
-      sb
-        .from("profiles")
-        .select("*")
-        .eq("institution_id", instId)
-        .in("role", ["teacher", "Teacher", "staff", "Staff"])
-        .limit(200),
-      sb.from("fee_records").select("*").eq("institution_id", instId).limit(500),
-      sb
-        .from("teacher_salaries")
-        .select("*")
-        .eq("institution_id", instId)
-        .limit(500),
-      sb
-        .from("announcements")
-        .select("*")
-        .eq("institution_id", instId)
-        .order("created_at", { ascending: false })
-        .limit(20),
-    ]);
-
-    const students = (stuRes.data as MasterStudentProfile[]) || [];
-    setStudentsList(students);
-
-    // Merge teachers + linked profiles safely
-    const profileMap = new Map<string, Record<string, unknown>>();
-    (profTchRes.data || []).forEach((p: Record<string, unknown>) => {
-      if (p.id) profileMap.set(String(p.id), p);
-    });
-
-    const rawTeachers = (tchRes.data || []) as Array<Record<string, unknown>>;
-    const normalizedTeachers: MasterTeacherProfile[] =
-      rawTeachers.length > 0
-        ? rawTeachers.map((t) => {
-            const linked = t.profile_id
-              ? profileMap.get(String(t.profile_id))
-              : undefined;
-            return {
-              ...linked,
-              ...t,
-              id: String(t.id),
-              full_name: String(
-                t.full_name ||
-                  t.name ||
-                  linked?.full_name ||
-                  linked?.name ||
-                  "Teacher"
-              ),
-              father_name: (t.father_name ||
-                linked?.father_name ||
-                null) as string | null,
-              employee_id: (t.employee_id ||
-                t.staff_id ||
-                null) as string | null,
-              designation: (t.designation ||
-                t.role_title ||
-                null) as string | null,
-              subject: (t.subject || t.department || null) as string | null,
-              monthly_salary: Number(t.monthly_salary ?? t.salary ?? 0),
-              phone: (t.phone || linked?.phone || null) as string | null,
-              username: (t.username || linked?.username || null) as
-                | string
-                | null,
-            };
-          })
-        : ((profTchRes.data || []) as Array<Record<string, unknown>>).map(
-            (p) => ({
-              id: String(p.id),
-              profile_id: String(p.id),
-              full_name: String(p.full_name || p.name || "Teacher"),
-              father_name: (p.father_name || null) as string | null,
-              designation: (p.designation || "Faculty") as string | null,
-              subject: (p.subject || null) as string | null,
-              monthly_salary: Number(p.monthly_salary ?? p.salary ?? 0),
-              phone: (p.phone || null) as string | null,
-              username: (p.username || null) as string | null,
-            })
-          );
-
-    setTeachersList(normalizedTeachers);
-
-    // Fee KPIs
-    let totalFeeCollected = 0;
-    let pendingFeeCount = 0;
-    ((feeRes.data || []) as Array<Record<string, unknown>>).forEach((f) => {
-      const amt = Number(f.amount || 0);
-      const status = String(f.status || "").toLowerCase();
-      const paid =
-        f.paid_amount != null
-          ? Number(f.paid_amount)
-          : status === "paid"
-          ? amt
-          : 0;
-      totalFeeCollected += paid;
-      if (status !== "paid" && status !== "advance" && amt > paid) {
-        pendingFeeCount += 1;
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      if (window.sessionStorage.getItem("zamora_open_sidebar") === "1") {
+        window.sessionStorage.removeItem("zamora_open_sidebar");
+        setMobileOpen(true);
       }
-    });
-
-    // Salary KPIs
-    let totalSalaryPaid = 0;
-    let pendingSalaryCount = 0;
-    ((salRes.data || []) as Array<Record<string, unknown>>).forEach((s) => {
-      const amt = Number(s.amount || 0) + Number(s.bonus || 0) - Number(s.deduction || 0);
-      const status = String(s.status || "").toLowerCase();
-      const paid =
-        s.paid_amount != null
-          ? Number(s.paid_amount)
-          : status === "paid" || status === "advance"
-          ? amt
-          : 0;
-      totalSalaryPaid += paid;
-      if (status !== "paid" && status !== "advance" && amt > paid) {
-        pendingSalaryCount += 1;
-      }
-    });
-
-    setStats({
-      totalStudents: students.length,
-      totalTeachers: normalizedTeachers.length,
-      totalFeeCollected,
-      pendingFeeCount,
-      totalSalaryPaid,
-      pendingSalaryCount,
-    });
-
-    if (!annRes.error && annRes.data) {
-      setAnnouncements(
-        (annRes.data as Array<Record<string, unknown>>).map((a) => ({
-          id: String(a.id),
-          title: String(a.title || "Notice"),
-          body: String(a.body || a.content || ""),
-          created_at: String(a.created_at || new Date().toISOString()),
-        }))
-      );
     }
   }, []);
 
-  // Boot Institution & User Session
   useEffect(() => {
-    let active = true;
+    if (!mobileOpen) return;
 
-    async function init() {
-      const sb = supabase;
-      if (!sb) {
-        if (active) setBootLoading(false);
+    const scrollY = window.scrollY;
+    const body = document.body;
+    const html = document.documentElement;
+
+    const previousBodyStyles = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    };
+
+    const previousHtmlOverflow = html.style.overflow;
+
+    body.style.position = "fixed";
+    body.style.top = `-${scrollY}px`;
+    body.style.left = "0";
+    body.style.right = "0";
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+    html.style.overflow = "hidden";
+
+    return () => {
+      body.style.position = previousBodyStyles.position;
+      body.style.top = previousBodyStyles.top;
+      body.style.left = previousBodyStyles.left;
+      body.style.right = previousBodyStyles.right;
+      body.style.width = previousBodyStyles.width;
+      body.style.overflow = previousBodyStyles.overflow;
+      html.style.overflow = previousHtmlOverflow;
+      window.scrollTo(0, scrollY);
+    };
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    let activeRequest = true;
+
+    async function loadDashboardData() {
+      if (!supabase) {
+        router.replace("/login");
         return;
       }
 
-      try {
-        const {
-          data: { user },
-        } = await sb.auth.getUser();
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
 
-        if (user?.email && active) {
-          setAdminEmail(user.email);
-        }
-
-        let instId = "";
-        let instName = "ZAMORA School & College";
-
-        if (user) {
-          const { data: profile } = await sb
-            .from("profiles")
-            .select("institution_id")
-            .eq("id", user.id)
-            .maybeSingle();
-
-          if (profile?.institution_id) {
-            instId = String(profile.institution_id);
-          }
-        }
-
-        if (!instId) {
-          const { data: instList } = await sb
-            .from("institutions")
-            .select("id, name")
-            .limit(1);
-
-          if (instList && instList.length > 0) {
-            instId = String(instList[0].id);
-            if (instList[0].name) instName = String(instList[0].name);
-          }
-        } else {
-          const { data: instRow } = await sb
-            .from("institutions")
-            .select("name")
-            .eq("id", instId)
-            .maybeSingle();
-
-          if (instRow?.name) instName = String(instRow.name);
-        }
-
-        if (!active) return;
-        setActiveInstitutionId(instId);
-        setActiveInstitutionName(instName);
-
-        if (instId) {
-          await loadDashboardData(instId);
-        }
-      } catch (err) {
-        console.error("Init error:", err);
-      } finally {
-        if (active) setBootLoading(false);
+      if (authError || !user) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
       }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role, full_name, institution_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (profileError || !profile) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      if (profile.role === "platform_owner") {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("zamora_role", "platform_owner");
+        }
+        router.replace("/owner");
+        return;
+      }
+
+      if (profile.role === "student") {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("zamora_role", "student");
+        }
+        router.replace("/student-dashboard");
+        return;
+      }
+
+      if (profile.role === "teacher") {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("zamora_role", "teacher");
+        }
+        router.replace("/teacher-dashboard");
+        return;
+      }
+
+      if (profile.role !== "admin") {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      if (!activeRequest) return;
+
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("zamora_role", "admin");
+      }
+
+      setUserName(profile.full_name || "Institution Admin");
+
+      const scopedInstitutionId = profile.institution_id;
+
+      if (!scopedInstitutionId) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      setInstitutionId(scopedInstitutionId);
+
+      const { data: instRow } = await supabase
+        .from("institutions")
+        .select("name, code, status")
+        .eq("id", scopedInstitutionId)
+        .maybeSingle();
+
+      if (instRow?.status === "suspended") {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      if (!activeRequest) return;
+
+      setAuthChecking(false);
+
+      if (instRow) {
+        setInstitutionName(instRow.name || "ZAMORA Institution");
+        setInstitutionSubtitle(instRow.code || "School Management");
+      }
+
+      const today = new Date();
+      const todayKey = getDateKey(today);
+      const weekDays = getWeekDays(today);
+
+      const startDate = getDateKey(weekDays[0]);
+      const endDate = getDateKey(weekDays[6]);
+
+      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+      const nextMonthStart = new Date(
+        today.getFullYear(),
+        today.getMonth() + 1,
+        1
+      );
+
+      const [
+        studentsDirectoryResult,
+        classesDirectoryResult,
+        studentProfilesResult,
+        teachersDirectoryResult,
+        teacherProfilesResult,
+        attendanceResult,
+        feesResult,
+        unreadResult,
+        pendingAppsResult,
+        recentStudents,
+        recentTeachers,
+        recentAttendance,
+        recentFees,
+        recentApplications,
+      ] = await Promise.all([
+        supabase
+          .from("students")
+          .select("*")
+          .eq("institution_id", scopedInstitutionId)
+          .order("full_name", { ascending: true }),
+        supabase
+          .from("classes")
+          .select("id, name, section")
+          .eq("institution_id", scopedInstitutionId),
+        supabase
+          .from("profiles")
+          .select("id, username, email")
+          .eq("role", "student")
+          .eq("institution_id", scopedInstitutionId),
+        supabase
+          .from("teachers")
+          .select("*")
+          .eq("institution_id", scopedInstitutionId)
+          .order("full_name", { ascending: true }),
+        supabase
+          .from("profiles")
+          .select("*")
+          .eq("institution_id", scopedInstitutionId)
+          .in("role", ["teacher", "Teacher", "staff", "Staff"]),
+        supabase
+          .from("attendance")
+          .select("attendance_date, status, institution_id")
+          .eq("institution_id", scopedInstitutionId)
+          .gte("attendance_date", startDate)
+          .lte("attendance_date", endDate),
+        supabase
+          .from("fee_records")
+          .select("amount, institution_id")
+          .eq("institution_id", scopedInstitutionId)
+          .eq("status", "paid")
+          .gte("paid_at", monthStart.toISOString())
+          .lt("paid_at", nextMonthStart.toISOString()),
+        supabase
+          .from("messages")
+          .select("*", { count: "exact", head: true })
+          .eq("receiver_id", user.id)
+          .eq("is_read", false),
+        supabase
+          .from("student_applications")
+          .select("*", { count: "exact", head: true })
+          .eq("institution_id", scopedInstitutionId)
+          .eq("status", "Pending"),
+        supabase
+          .from("students")
+          .select("full_name, created_at")
+          .eq("institution_id", scopedInstitutionId)
+          .order("created_at", { ascending: false })
+          .limit(5),
+        supabase
+          .from("teachers")
+          .select("full_name, created_at")
+          .eq("institution_id", scopedInstitutionId)
+          .order("created_at", { ascending: false })
+          .limit(5),
+        supabase
+          .from("attendance")
+          .select("attendance_date, status, created_at")
+          .eq("institution_id", scopedInstitutionId)
+          .order("created_at", { ascending: false })
+          .limit(5),
+        supabase
+          .from("fee_records")
+          .select("amount, status, created_at")
+          .eq("institution_id", scopedInstitutionId)
+          .order("created_at", { ascending: false })
+          .limit(5),
+        supabase
+          .from("student_applications")
+          .select("student_name, application_type, created_at")
+          .eq("institution_id", scopedInstitutionId)
+          .order("created_at", { ascending: false })
+          .limit(4),
+      ]);
+
+      if (!activeRequest) return;
+
+      // Build Universal Student Search Directory
+      if (!studentsDirectoryResult.error) {
+        const classMap = new Map<string, string>();
+        (
+          (classesDirectoryResult.data ?? []) as Array<{
+            id: string;
+            name: string;
+            section?: string | null;
+          }>
+        ).forEach((c) => {
+          classMap.set(c.id, `${c.name}${c.section ? ` - ${c.section}` : ""}`);
+        });
+
+        const profMap = new Map<
+          string,
+          { username?: string | null; email?: string | null }
+        >();
+        (
+          (studentProfilesResult.data ?? []) as Array<{
+            id: string;
+            username?: string | null;
+            email?: string | null;
+          }>
+        ).forEach((p) => {
+          profMap.set(p.id, p);
+        });
+
+        const rawStudentRows = (studentsDirectoryResult.data ?? []) as Array<
+          Record<string, unknown>
+        >;
+        const normalizedMasterStudents: MasterStudentProfile[] =
+          rawStudentRows.map((row) => {
+            const profId =
+              row.profile_id != null ? String(row.profile_id) : null;
+            const linkedProf = profId ? profMap.get(profId) : undefined;
+            const resolvedUsername =
+              (row.username != null && String(row.username).trim()
+                ? String(row.username).trim()
+                : null) ||
+              linkedProf?.username ||
+              (linkedProf?.email ? linkedProf.email.split("@")[0] : null) ||
+              (row.admission_no
+                ? String(row.admission_no).trim().toLowerCase()
+                : null);
+
+            const cId = row.class_id != null ? String(row.class_id) : null;
+
+            return {
+              id: String(row.id ?? ""),
+              profile_id: profId,
+              admission_no: String(row.admission_no ?? ""),
+              full_name: row.full_name != null ? String(row.full_name) : null,
+              father_name:
+                row.father_name != null
+                  ? String(row.father_name)
+                  : row.guardian_name != null
+                  ? String(row.guardian_name)
+                  : null,
+              guardian_name:
+                row.guardian_name != null ? String(row.guardian_name) : null,
+              date_of_birth:
+                row.date_of_birth != null ? String(row.date_of_birth) : null,
+              admission_date:
+                row.admission_date != null ? String(row.admission_date) : null,
+              gender: row.gender != null ? String(row.gender) : null,
+              class_id: cId,
+              class_name: cId ? classMap.get(cId) || "Unassigned" : "Unassigned",
+              roll_no: row.roll_no != null ? String(row.roll_no) : null,
+              phone: row.phone != null ? String(row.phone) : null,
+              guardian_phone:
+                row.guardian_phone != null ? String(row.guardian_phone) : null,
+              email:
+                row.email != null
+                  ? String(row.email)
+                  : linkedProf?.email ?? null,
+              username: resolvedUsername,
+              portal_password:
+                row.portal_password != null
+                  ? String(row.portal_password)
+                  : null,
+              cnic_bform:
+                row.cnic_bform != null ? String(row.cnic_bform) : null,
+              blood_group:
+                row.blood_group != null ? String(row.blood_group) : null,
+              address: row.address != null ? String(row.address) : null,
+              status: row.status != null ? String(row.status) : "active",
+            };
+          });
+
+        setAllStudents(normalizedMasterStudents);
+        setTotalStudents(normalizedMasterStudents.length);
+      }
+
+      // Build Universal Teacher Search Directory
+      const teacherProfMap = new Map<string, Record<string, unknown>>();
+      (
+        (teacherProfilesResult.data ?? []) as Array<Record<string, unknown>>
+      ).forEach((p) => {
+        if (p.id) teacherProfMap.set(String(p.id), p);
+      });
+
+      const rawTeacherRows = (teachersDirectoryResult.data ?? []) as Array<
+        Record<string, unknown>
+      >;
+
+      const normalizedMasterTeachers: MasterTeacherProfile[] =
+        rawTeacherRows.length > 0
+          ? rawTeacherRows.map((row) => {
+              const profId =
+                row.profile_id != null ? String(row.profile_id) : null;
+              const linkedProf = profId
+                ? teacherProfMap.get(profId)
+                : undefined;
+
+              return {
+                ...linkedProf,
+                ...row,
+                id: String(row.id ?? ""),
+                profile_id: profId,
+                full_name: String(
+                  row.full_name ||
+                    row.name ||
+                    linkedProf?.full_name ||
+                    linkedProf?.name ||
+                    "Teacher"
+                ),
+                father_name:
+                  row.father_name != null
+                    ? String(row.father_name)
+                    : linkedProf?.father_name != null
+                    ? String(linkedProf.father_name)
+                    : null,
+                employee_id:
+                  row.employee_id != null
+                    ? String(row.employee_id)
+                    : row.staff_id != null
+                    ? String(row.staff_id)
+                    : null,
+                designation:
+                  row.designation != null
+                    ? String(row.designation)
+                    : row.role_title != null
+                    ? String(row.role_title)
+                    : null,
+                subject:
+                  row.subject != null
+                    ? String(row.subject)
+                    : row.department != null
+                    ? String(row.department)
+                    : null,
+                monthly_salary: Number(row.monthly_salary ?? row.salary ?? 0),
+                phone:
+                  row.phone != null
+                    ? String(row.phone)
+                    : linkedProf?.phone != null
+                    ? String(linkedProf.phone)
+                    : null,
+                username:
+                  row.username != null
+                    ? String(row.username)
+                    : linkedProf?.username != null
+                    ? String(linkedProf.username)
+                    : null,
+              };
+            })
+          : (
+              (teacherProfilesResult.data ?? []) as Array<
+                Record<string, unknown>
+              >
+            ).map((p) => ({
+              id: String(p.id ?? ""),
+              profile_id: String(p.id ?? ""),
+              full_name: String(p.full_name || p.name || "Teacher"),
+              father_name: p.father_name != null ? String(p.father_name) : null,
+              designation:
+                p.designation != null ? String(p.designation) : "Faculty",
+              subject: p.subject != null ? String(p.subject) : null,
+              monthly_salary: Number(p.monthly_salary ?? p.salary ?? 0),
+              phone: p.phone != null ? String(p.phone) : null,
+              username: p.username != null ? String(p.username) : null,
+            }));
+
+      setAllTeachers(normalizedMasterTeachers);
+      if (!teachersDirectoryResult.error) {
+        setTotalTeachers(normalizedMasterTeachers.length);
+      }
+
+      if (!unreadResult.error) {
+        setUnreadMessages(unreadResult.count ?? 0);
+      }
+
+      if (!pendingAppsResult.error) {
+        setPendingApplications(pendingAppsResult.count ?? 0);
+      }
+
+      if (feesResult.error) {
+        setFeesCollected("Unavailable");
+      } else {
+        const totalFees = (feesResult.data ?? []).reduce(
+          (total, record) => total + Number(record.amount || 0),
+          0
+        );
+
+        setFeesCollected(`Rs. ${totalFees.toLocaleString("en-PK")}`);
+      }
+
+      if (attendanceResult.error) {
+        setAttendanceToday("Unavailable");
+      } else {
+        const records = attendanceResult.data ?? [];
+        const validStatuses = ["present", "absent", "late", "leave"];
+
+        const todayRecords = records.filter(
+          (record) =>
+            record.attendance_date === todayKey &&
+            validStatuses.includes(record.status?.toLowerCase())
+        );
+
+        const todayPresent = todayRecords.filter(
+          (record) => record.status?.toLowerCase() === "present"
+        ).length;
+
+        setAttendanceToday(
+          todayRecords.length === 0
+            ? "No data"
+            : `${Math.round((todayPresent / todayRecords.length) * 100)}%`
+        );
+
+        const days = weekDays.map((date) => {
+          const dateKey = getDateKey(date);
+
+          const dayRecords = records.filter(
+            (record) =>
+              record.attendance_date === dateKey &&
+              validStatuses.includes(record.status?.toLowerCase())
+          );
+
+          const presentCount = dayRecords.filter(
+            (record) => record.status?.toLowerCase() === "present"
+          ).length;
+
+          const percentage =
+            dayRecords.length > 0
+              ? Math.round((presentCount / dayRecords.length) * 100)
+              : 0;
+
+          return {
+            day: date.toLocaleDateString("en-US", { weekday: "short" }),
+            present: percentage,
+            other: dayRecords.length > 0 ? 100 - percentage : 0,
+          };
+        });
+
+        setWeeklyAttendance(days);
+      }
+
+      const combinedActivities: RecentActivity[] = [];
+
+      if (!recentStudents.error) {
+        (recentStudents.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "New student admission",
+            detail: record.full_name || "Student record added",
+            time: formatActivityTime(record.created_at),
+            tag: "Admission",
+            color: "mint",
+            createdAt: record.created_at,
+          });
+        });
+      }
+
+      if (!recentApplications.error) {
+        (recentApplications.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "Student application received",
+            detail: `${record.student_name || "Student"} · ${
+              record.application_type || "Request"
+            }`,
+            time: formatActivityTime(record.created_at),
+            tag: "Application",
+            color: "gold",
+            createdAt: record.created_at,
+          });
+        });
+      }
+
+      if (!recentTeachers.error) {
+        (recentTeachers.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "Teacher record added",
+            detail: record.full_name || "Teacher record added",
+            time: formatActivityTime(record.created_at),
+            tag: "Teacher",
+            color: "blue",
+            createdAt: record.created_at,
+          });
+        });
+      }
+
+      if (!recentAttendance.error) {
+        (recentAttendance.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "Attendance submitted",
+            detail: `${record.attendance_date} · ${record.status}`,
+            time: formatActivityTime(record.created_at),
+            tag: "Attendance",
+            color: "blue",
+            createdAt: record.created_at,
+          });
+        });
+      }
+
+      if (!recentFees.error) {
+        (recentFees.data ?? []).forEach((record) => {
+          if (!record.created_at) return;
+
+          combinedActivities.push({
+            title: "Fee record added",
+            detail: `Rs. ${Number(record.amount || 0).toLocaleString(
+              "en-PK"
+            )} · ${record.status}`,
+            time: formatActivityTime(record.created_at),
+            tag: "Fees",
+            color: "gold",
+            createdAt: record.created_at,
+          });
+        });
+      }
+
+      combinedActivities.sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+
+      setRecentActivities(combinedActivities.slice(0, 6));
+      setActivityLoading(false);
     }
 
-    init();
+    loadDashboardData();
+
     return () => {
-      active = false;
+      activeRequest = false;
     };
-  }, [loadDashboardData]);
+  }, [router]);
 
-  // Dual Universal Search (Students + Teachers)
-  useEffect(() => {
-    const q = searchQuery.trim();
-    const sb = supabase;
-
-    if (!q || !activeInstitutionId || !sb) {
-      setMatchingStudents([]);
-      setMatchingTeachers([]);
-      setSearching(false);
+  async function handleLogout() {
+    if (!supabase) {
+      setNotice("Supabase is not configured.");
       return;
     }
 
-    let cancelled = false;
-    setSearching(true);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("zamora_role");
+    }
 
-    const timer = setTimeout(async () => {
-      try {
-        const term = q.toLowerCase();
+    const { error } = await supabase.auth.signOut();
 
-        const stuMatches = studentsList
-          .filter((s) =>
-            [
-              s.full_name,
-              s.father_name,
-              s.admission_no,
-              s.roll_no,
-              s.class_name,
-              s.username,
-              s.phone,
-            ]
-              .filter(Boolean)
-              .join(" ")
-              .toLowerCase()
-              .includes(term)
-          )
-          .slice(0, 8);
+    if (error) {
+      setNotice(error.message);
+      return;
+    }
 
-        const tchMatches = teachersList
-          .filter((t) =>
-            [
-              t.full_name,
-              t.father_name,
-              t.employee_id,
-              t.designation,
-              t.subject,
-              t.username,
-              t.phone,
-            ]
-              .filter(Boolean)
-              .join(" ")
-              .toLowerCase()
-              .includes(term)
-          )
-          .slice(0, 8);
-
-        if (!cancelled) {
-          setMatchingStudents(stuMatches);
-          setMatchingTeachers(tchMatches);
-        }
-      } finally {
-        if (!cancelled) setSearching(false);
-      }
-    }, 120);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [searchQuery, activeInstitutionId, studentsList, teachersList]);
-
-  async function handleSignOut() {
-    const sb = supabase;
-    if (!sb) return;
-    await sb.auth.signOut();
-    window.location.reload();
+    window.location.href = "/login";
   }
 
-  async function handlePostAnnouncement(e: React.FormEvent) {
-    e.preventDefault();
-    const sb = supabase;
-    if (!sb || !activeInstitutionId || !newAnnouncement.title.trim()) return;
-
-    await sb.from("announcements").insert({
-      institution_id: activeInstitutionId,
-      title: newAnnouncement.title.trim(),
-      body: newAnnouncement.body.trim(),
-    });
-
-    setNewAnnouncement({ title: "", body: "" });
-    await loadDashboardData(activeInstitutionId);
-  }
-
-  const navItems: Array<{ id: ActiveTab; label: string; icon: React.ReactNode }> =
-    [
-      { id: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
-      { id: "students", label: "Students & Admissions", icon: <GraduationCap size={17} /> },
-      { id: "teachers", label: "Teachers & Faculty", icon: <Briefcase size={17} /> },
-      { id: "fees", label: "Student Fee Ledger", icon: <CreditCard size={17} /> },
-      { id: "salaries", label: "Teacher Payroll", icon: <Wallet size={17} /> },
-      { id: "attendance", label: "Attendance", icon: <CalendarCheck size={17} /> },
-      { id: "exams", label: "Exams & Results", icon: <FileSpreadsheet size={17} /> },
-      { id: "announcements", label: "Announcements", icon: <Megaphone size={17} /> },
+  function handleExportReport() {
+    const rows = [
+      ["Metric", "Value"],
+      ["Institution", institutionName],
+      ["Administrator", userName],
+      ["Total Students", String(totalStudents ?? 0)],
+      ["Pending Student Applications", String(pendingApplications)],
+      ["Teaching Staff", String(totalTeachers ?? 0)],
+      ["Attendance Today", attendanceToday],
+      ["Fees Collected (This Month)", feesCollected],
+      [],
+      ["Recent Activity", "Details", "Category", "Timestamp"],
+      ...recentActivities.map((a) => [a.title, a.detail, a.tag, a.time]),
     ];
 
-  const hasSearchResults =
-    matchingStudents.length > 0 || matchingTeachers.length > 0;
+    const csv = rows
+      .map((row) =>
+        row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")
+      )
+      .join("\n");
 
-  return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        flexWrap: "wrap",
-        background: "#f7f2e7",
-        color: "#2b2115",
-        fontFamily:
-          'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-      }}
-    >
-      {/* LEFT SIDEBAR NAVIGATION */}
-      <aside
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `zamora-dashboard-report-${getDateKey(new Date())}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setNotice("Summary report exported.");
+  }
+
+  function select(label: string) {
+    setActive(label);
+    setMobileOpen(false);
+
+    const destination = nav.find((item) => item.label === label)?.href;
+
+    if (destination) {
+      router.push(destination);
+    } else if (label !== "Overview") {
+      setNotice(`${label} module is not connected yet.`);
+    } else {
+      setNotice("");
+    }
+  }
+
+  if (authChecking) {
+    return (
+      <main
         style={{
-          width: 260,
-          flexShrink: 0,
-          background: "#231a10",
-          color: "#f8f1e3",
-          padding: "20px 14px",
+          minHeight: "100vh",
+          background: "linear-gradient(180deg, #faf8f3 0%, #f3ede0 100%)",
+          color: "#2b2115",
           display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          gap: 20,
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "24px 16px",
+          fontFamily:
+            'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
         }}
       >
-        <div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              padding: "6px 10px 18px",
-              borderBottom: "1px solid rgba(255,255,255,0.1)",
-              marginBottom: 14,
-            }}
-          >
-            <div
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 11,
-                background: "#d9a441",
-                color: "#231a10",
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
-              <Building2 size={20} />
-            </div>
-            <div>
-              <div
-                style={{
-                  fontSize: 10,
-                  fontWeight: 800,
-                  letterSpacing: "0.14em",
-                  color: "#e6be6a",
-                }}
-              >
-                ZAMORA ERP
-              </div>
-              <div style={{ fontSize: 14, fontWeight: 800 }}>
-                {activeInstitutionName}
-              </div>
-            </div>
-          </div>
-
-          <nav style={{ display: "grid", gap: 4 }}>
-            {navItems.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 10,
-                    width: "100%",
-                    padding: "10px 12px",
-                    borderRadius: 11,
-                    border: 0,
-                    background: isActive ? "#d9a441" : "transparent",
-                    color: isActive ? "#231a10" : "#e8decb",
-                    fontSize: 13.5,
-                    fontWeight: isActive ? 800 : 600,
-                    textAlign: "left",
-                    cursor: "pointer",
-                  }}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
         <div
           style={{
-            paddingTop: 14,
-            borderTop: "1px solid rgba(255,255,255,0.1)",
+            width: "100%",
+            maxWidth: 360,
+            background: "#fffdf9",
+            border: "1px solid #e6dcc8",
+            borderRadius: 22,
+            padding: "28px 22px",
+            textAlign: "center",
+            boxShadow: "0 12px 32px rgba(84, 63, 30, 0.06)",
           }}
         >
-          {adminEmail && (
-            <div
-              style={{
-                fontSize: 11.5,
-                color: "#c7b99e",
-                marginBottom: 8,
-                padding: "0 8px",
-                wordBreak: "break-all",
-              }}
-            >
-              Signed in: {adminEmail}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={handleSignOut}
+          <div
             style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              width: "100%",
-              padding: "9px 12px",
-              borderRadius: 10,
-              border: "1px solid rgba(255,255,255,0.15)",
-              background: "transparent",
-              color: "#f8decb",
-              fontSize: 12.5,
-              fontWeight: 700,
-              cursor: "pointer",
+              width: 64,
+              height: 64,
+              margin: "0 auto 14px",
+              borderRadius: 16,
+              overflow: "hidden",
+              border: "1px solid #dfc99f",
+              background: "#fffdf7",
             }}
           >
-            <LogOut size={15} /> Sign Out
+            <Image
+              src="/IMG_20261221_082200.jpg"
+              alt="ZAMORA Crest"
+              width={64}
+              height={64}
+              priority
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          </div>
+          <div
+            style={{
+              fontSize: 12,
+              fontWeight: 800,
+              letterSpacing: "0.14em",
+              textTransform: "uppercase",
+              color: "#8f6922",
+              marginBottom: 6,
+            }}
+          >
+            ZAMORA
+          </div>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 13.5,
+              fontWeight: 600,
+              color: "#6d5c46",
+            }}
+          >
+            Verifying portal access...
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  // Instant Universal Student Search
+  const matchingStudents = studentQuery.trim()
+    ? allStudents
+        .filter((st) => {
+          const q = studentQuery.trim().toLowerCase();
+          const haystack = [
+            st.full_name,
+            st.father_name,
+            st.guardian_name,
+            st.admission_no,
+            st.roll_no,
+            st.username,
+            st.class_name,
+            st.guardian_phone,
+            st.phone,
+            st.cnic_bform,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return haystack.includes(q);
+        })
+        .slice(0, 6)
+    : [];
+
+  // Instant Universal Teacher Search
+  const matchingTeachers = studentQuery.trim()
+    ? allTeachers
+        .filter((tch) => {
+          const q = studentQuery.trim().toLowerCase();
+          const haystack = [
+            tch.full_name,
+            tch.father_name,
+            tch.employee_id,
+            tch.designation,
+            tch.subject,
+            tch.username,
+            tch.phone,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return haystack.includes(q);
+        })
+        .slice(0, 6)
+    : [];
+
+  const todayLabel = new Date().toLocaleDateString("en-PK", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
+  const firstName = userName.trim().split(/\s+/)[0] || "Admin";
+  const roleLabel = `${institutionName} • Administrator`;
+
+  return (
+    <main className="shell zamora-shell">
+      <style dangerouslySetInnerHTML={{ __html: ZAMORA_DASHBOARD_CSS }} />
+
+      <aside className={`sidebar ${mobileOpen ? "open" : ""}`}>
+        <div className="brand">
+          <div className="brand-mark">
+            <Image
+              src="/IMG_20261221_082200.jpg"
+              alt="ZAMORA logo"
+              width={48}
+              height={48}
+              priority
+              className="brand-logo-image"
+            />
+          </div>
+
+          <div className="brand-copy">
+            <strong className="brand-title">ZAMORA</strong>
+            <small>LEARN • GROW • SUCCEED</small>
+          </div>
+
+          <button
+            className="close-menu"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close menu"
+          >
+            <X size={20} />
           </button>
+        </div>
+
+        <div className="school-switch">
+          <div className="school-avatar">
+            {institutionName.slice(0, 1).toUpperCase()}
+          </div>
+          <div className="school-copy">
+            <b>{institutionName}</b>
+            <small>{institutionSubtitle}</small>
+          </div>
+          <ChevronDown size={16} />
+        </div>
+
+        <p className="nav-caption">MAIN WORKSPACE</p>
+
+        <nav>
+          {nav.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <button
+                key={item.label}
+                className={`nav-item ${
+                  active === item.label ? "selected" : ""
+                }`}
+                onClick={() => select(item.label)}
+              >
+                <Icon size={18} />
+                <span className="nav-title">{item.label}</span>
+                {item.label === "Student Applications" &&
+                  pendingApplications > 0 && (
+                    <i className="gold-pill">{pendingApplications}</i>
+                  )}
+                {item.label === "Messages" && unreadMessages > 0 && (
+                  <i>{unreadMessages}</i>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <button
+            className={`nav-item ${active === "Settings" ? "selected" : ""}`}
+            onClick={() => {
+              setMobileOpen(false);
+              router.push("/settings");
+            }}
+          >
+            <Settings size={18} />
+            <span className="nav-title">Settings</span>
+          </button>
+
+          <div className="help-card">
+            <div className="help-icon">
+              <Bell size={17} />
+            </div>
+            <b>Need help?</b>
+            <p>Contact your ZAMORA administrator for support.</p>
+            <a href="mailto:muhammadshayank06@gmail.com">Get support ↗</a>
+          </div>
+
+          <div className="profile">
+            <div className="profile-avatar">
+              {firstName.slice(0, 1).toUpperCase()}
+            </div>
+            <div className="profile-copy">
+              <b>{userName}</b>
+              <small>Administrator</small>
+            </div>
+            <MoreHorizontal size={19} />
+          </div>
         </div>
       </aside>
 
-      {/* MAIN CONTENT AREA */}
-      <main style={{ flex: 1, minWidth: 300, padding: "22px 24px 60px" }}>
-        {/* TOP HEADER */}
-        <header
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            marginBottom: 20,
-          }}
-        >
-          <div>
-            <h1 style={{ margin: 0, fontSize: 23, fontWeight: 900 }}>
-              {navItems.find((n) => n.id === activeTab)?.label || "Overview"}
-            </h1>
-            <p style={{ margin: "2px 0 0", fontSize: 13, color: "#6d5c46" }}>
-              {activeInstitutionName} • Real-Time Academic, Fee &amp; Payroll Command Center
-            </p>
+      {mobileOpen && (
+        <button
+          className="scrim"
+          onClick={() => setMobileOpen(false)}
+          aria-label="Close navigation"
+        />
+      )}
+
+      <section className="main-area">
+        <header className="topbar">
+          <div className="top-left">
+            <button
+              className="menu-button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open menu"
+            >
+              <Menu size={21} />
+            </button>
+
+            <div className="crumb">
+              {institutionName} <span>/</span> <b>{active}</b>
+            </div>
           </div>
 
-          <div
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              padding: "8px 13px",
-              borderRadius: 12,
-              background: "#ffffff",
-              border: "1px solid #dfc99f",
-              fontSize: 12.5,
-              fontWeight: 700,
-              color: "#1f6b4e",
-            }}
-          >
-            <ShieldCheck size={16} /> Portal Synced
+          <div className="top-actions">
+            <label className="searchbox">
+              <Search size={16} />
+              <input
+                value={studentQuery}
+                onChange={(e) => {
+                  setActive("Overview");
+                  setStudentQuery(e.target.value);
+                }}
+                placeholder="Search student or teacher..."
+              />
+            </label>
+
+            <button
+              className={`icon-button ${
+                pendingApplications > 0 ? "notification" : ""
+              }`}
+              onClick={() => router.push("/admin/applications")}
+              title="Student Applications Inbox"
+              aria-label="Student Applications Inbox"
+            >
+              <FileCheck2 size={18} />
+              {pendingApplications > 0 && <i />}
+            </button>
+
+            <button
+              className="icon-button notification"
+              onClick={() => router.push("/announcements")}
+              aria-label="Notifications"
+            >
+              <Bell size={18} />
+              <i />
+            </button>
+
+            <button className="outline-btn logout-btn" onClick={handleLogout}>
+              Logout
+            </button>
+
+            <div className="top-user">
+              <div className="profile-avatar">
+                {firstName.slice(0, 1).toUpperCase()}
+              </div>
+              <div>
+                <b>{firstName}</b>
+                <small>Admin</small>
+              </div>
+              <ChevronDown size={15} />
+            </div>
           </div>
         </header>
 
-        {/* UNIVERSAL STUDENT & TEACHER SEARCH BAR (ALWAYS ACCESSIBLE AT TOP) */}
-        <section
-          style={{
-            background: "#ffffff",
-            border: "1.5px solid #dfc99f",
-            borderRadius: 18,
-            padding: "16px 18px",
-            marginBottom: 20,
-            boxShadow: "0 8px 24px rgba(43, 33, 21, 0.05)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              marginBottom: 10,
-            }}
-          >
-            <span style={{ fontSize: 13.5, fontWeight: 800 }}>
-              Instant Student Fee &amp; Teacher Salary Search
-            </span>
-            <div style={{ display: "flex", gap: 6, fontSize: 11, fontWeight: 800 }}>
-              <span
-                style={{
-                  padding: "3px 9px",
-                  borderRadius: 999,
-                  background: "#f8ecd1",
-                  color: "#8f6922",
-                }}
-              >
-                Students ({stats.totalStudents})
-              </span>
-              <span
-                style={{
-                  padding: "3px 9px",
-                  borderRadius: 999,
-                  background: "#dff0e7",
-                  color: "#1f6b4e",
-                }}
-              >
-                Teachers ({stats.totalTeachers})
-              </span>
-            </div>
-          </div>
-
-          <div style={{ position: "relative" }}>
-            <Search
-              size={18}
-              color="#8f6922"
-              style={{
-                position: "absolute",
-                left: 14,
-                top: "50%",
-                transform: "translateY(-50%)",
-              }}
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search student or teacher by name, father name, roll/staff ID, phone, or username..."
-              style={{
-                width: "100%",
-                padding: "12px 40px 12px 42px",
-                borderRadius: 12,
-                border: "1.5px solid #dfc99f",
-                background: "#fffdf9",
-                fontSize: 14,
-                fontWeight: 600,
-                outline: "none",
-                boxSizing: "border-box",
-              }}
-            />
-            {searching && (
-              <Loader2
-                size={17}
-                className="animate-spin"
-                style={{
-                  position: "absolute",
-                  right: 14,
-                  top: "50%",
-                  transform: "translateY(-50%)",
-                }}
-              />
-            )}
-          </div>
-
-          {searchQuery.trim() !== "" && (
-            <div style={{ marginTop: 12 }}>
-              {!searching && !hasSearchResults ? (
+        <div className="content">
+          {active === "Overview" ? (
+            <>
+              {/* UNIVERSAL STUDENT & TEACHER LOOKUP & FEE / SALARY SLIP SEARCH BAR */}
+              <section className="zamora-universal-search-card">
                 <div
-                  style={{
-                    padding: "12px",
-                    borderRadius: 10,
-                    background: "#faf6ee",
-                    fontSize: 13,
-                    color: "#6d5c46",
-                  }}
-                >
-                  No matching student or teacher found for &ldquo;
-                  <strong>{searchQuery}</strong>&rdquo;.
-                </div>
-              ) : (
-                <div style={{ display: "grid", gap: 8 }}>
-                  {matchingStudents.map((stu) => (
-                    <div
-                      key={`search-stu-${stu.id}`}
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        padding: "10px 14px",
-                        borderRadius: 12,
-                        background: "#fffaf0",
-                        border: "1px solid #e6d3ad",
-                      }}
-                    >
-                      <div>
-                        <span
-                          style={{
-                            fontSize: 10,
-                            fontWeight: 800,
-                            padding: "2px 7px",
-                            borderRadius: 999,
-                            background: "#f8ecd1",
-                            color: "#8f6922",
-                            marginRight: 8,
-                          }}
-                        >
-                          STUDENT
-                        </span>
-                        <strong>{stu.full_name}</strong>
-                        <span
-                          style={{
-                            fontSize: 12,
-                            color: "#6d5c46",
-                            marginLeft: 8,
-                          }}
-                        >
-                          • Father: {stu.father_name || "—"} • Class:{" "}
-                          {stu.class_name || "—"}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setSelectedStudentModal(stu)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          padding: "7px 12px",
-                          borderRadius: 9,
-                          border: 0,
-                          background: "#8f6922",
-                          color: "#ffffff",
-                          fontSize: 12,
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <Users size={14} /> Fee &amp; Advance Ledger{" "}
-                        <ArrowUpRight size={13} />
-                      </button>
-                    </div>
-                  ))}
-
-                  {matchingTeachers.map((tch) => (
-                    <div
-                      key={`search-tch-${tch.id}`}
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        padding: "10px 14px",
-                        borderRadius: 12,
-                        background: "#f1faf5",
-                        border: "1px solid #bfe3cf",
-                      }}
-                    >
-                      <div>
-                        <span
-                          style={{
-                            fontSize: 10,
-                            fontWeight: 800,
-                            padding: "2px 7px",
-                            borderRadius: 999,
-                            background: "#dff0e7",
-                            color: "#1f6b4e",
-                            marginRight: 8,
-                          }}
-                        >
-                          TEACHER
-                        </span>
-                        <strong>{tch.full_name}</strong>
-                        <span
-                          style={{
-                            fontSize: 12,
-                            color: "#4e6b5d",
-                            marginLeft: 8,
-                          }}
-                        >
-                          • {tch.designation || tch.subject || "Faculty"} •
-                          Salary: Rs.{" "}
-                          {Number(tch.monthly_salary || 0).toLocaleString(
-                            "en-PK"
-                          )}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTeacherModal(tch)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          padding: "7px 12px",
-                          borderRadius: 9,
-                          border: 0,
-                          background: "#32866a",
-                          color: "#ffffff",
-                          fontSize: 12,
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <Wallet size={14} /> Salary &amp; Advance{" "}
-                        <ArrowUpRight size={13} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* OVERVIEW KPI CARDS & QUICK DIRECTORY */}
-        {activeTab === "overview" && (
-          <>
-            <section
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-                gap: 14,
-                marginBottom: 22,
-              }}
-            >
-              <div
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #e4d6bc",
-                  borderRadius: 16,
-                  padding: "16px 18px",
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#7d705e" }}>
-                  Total Students
-                </div>
-                <div style={{ fontSize: 25, fontWeight: 900, marginTop: 4 }}>
-                  {bootLoading ? "—" : stats.totalStudents.toLocaleString("en-PK")}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #bfe3cf",
-                  borderRadius: 16,
-                  padding: "16px 18px",
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#276e56" }}>
-                  Total Teachers
-                </div>
-                <div
-                  style={{
-                    fontSize: 25,
-                    fontWeight: 900,
-                    color: "#1f6b4e",
-                    marginTop: 4,
-                  }}
-                >
-                  {bootLoading ? "—" : stats.totalTeachers.toLocaleString("en-PK")}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #e4d6bc",
-                  borderRadius: 16,
-                  padding: "16px 18px",
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#8f6922" }}>
-                  Student Fees Collected
-                </div>
-                <div
-                  style={{
-                    fontSize: 23,
-                    fontWeight: 900,
-                    color: "#8f6922",
-                    marginTop: 4,
-                  }}
-                >
-                  Rs. {stats.totalFeeCollected.toLocaleString("en-PK")}
-                </div>
-              </div>
-
-              <div
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #bfe3cf",
-                  borderRadius: 16,
-                  padding: "16px 18px",
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#276e56" }}>
-                  Teacher Salaries Disbursed
-                </div>
-                <div
-                  style={{
-                    fontSize: 23,
-                    fontWeight: 900,
-                    color: "#1f6b4e",
-                    marginTop: 4,
-                  }}
-                >
-                  Rs. {stats.totalSalaryPaid.toLocaleString("en-PK")}
-                </div>
-              </div>
-            </section>
-
-            {/* QUICK ACCESS CARDS FOR ALL STUDENTS & TEACHERS */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
-                gap: 16,
-              }}
-            >
-              {/* STUDENTS QUICK LIST */}
-              <div
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #e4d6bc",
-                  borderRadius: 18,
-                  padding: "18px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    marginBottom: 12,
-                  }}
-                >
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
-                    Students Directory
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("students")}
-                    style={{
-                      border: 0,
-                      background: "transparent",
-                      color: "#8f6922",
-                      fontSize: 12.5,
-                      fontWeight: 800,
-                      cursor: "pointer",
-                    }}
-                  >
-                    View All →
-                  </button>
-                </div>
-
-                {studentsList.length === 0 ? (
-                  <p style={{ fontSize: 13, color: "#7d705e" }}>
-                    No students enrolled yet.
-                  </p>
-                ) : (
-                  <div style={{ display: "grid", gap: 8 }}>
-                    {studentsList.slice(0, 6).map((stu) => (
-                      <div
-                        key={stu.id}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          padding: "9px 12px",
-                          borderRadius: 11,
-                          background: "#fffaf0",
-                          border: "1px solid #efe1c6",
-                        }}
-                      >
-                        <div>
-                          <strong style={{ fontSize: 13.5 }}>
-                            {stu.full_name}
-                          </strong>
-                          <div style={{ fontSize: 11.5, color: "#7d705e" }}>
-                            Class {stu.class_name || "—"} •{" "}
-                            {stu.father_name || "—"}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedStudentModal(stu)}
-                          style={{
-                            padding: "6px 10px",
-                            borderRadius: 8,
-                            border: 0,
-                            background: "#8f6922",
-                            color: "#fff",
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Open Ledger
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* TEACHERS QUICK LIST */}
-              <div
-                style={{
-                  background: "#ffffff",
-                  border: "1px solid #bfe3cf",
-                  borderRadius: 18,
-                  padding: "18px",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    marginBottom: 12,
-                  }}
-                >
-                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
-                    Teachers &amp; Payroll Directory
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("teachers")}
-                    style={{
-                      border: 0,
-                      background: "transparent",
-                      color: "#1f6b4e",
-                      fontSize: 12.5,
-                      fontWeight: 800,
-                      cursor: "pointer",
-                    }}
-                  >
-                    View All →
-                  </button>
-                </div>
-
-                {teachersList.length === 0 ? (
-                  <p style={{ fontSize: 13, color: "#7d705e" }}>
-                    No teachers added yet.
-                  </p>
-                ) : (
-                  <div style={{ display: "grid", gap: 8 }}>
-                    {teachersList.slice(0, 6).map((tch) => (
-                      <div
-                        key={tch.id}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          padding: "9px 12px",
-                          borderRadius: 11,
-                          background: "#f1faf5",
-                          border: "1px solid #cde9da",
-                        }}
-                      >
-                        <div>
-                          <strong style={{ fontSize: 13.5 }}>
-                            {tch.full_name}
-                          </strong>
-                          <div style={{ fontSize: 11.5, color: "#4e6b5d" }}>
-                            {tch.designation || tch.subject || "Teacher"} • Rs.{" "}
-                            {Number(tch.monthly_salary || 0).toLocaleString(
-                              "en-PK"
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedTeacherModal(tch)}
-                          style={{
-                            padding: "6px 10px",
-                            borderRadius: 8,
-                            border: 0,
-                            background: "#32866a",
-                            color: "#fff",
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Open Salary
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* STUDENTS & FEE LEDGER TAB */}
-        {(activeTab === "students" || activeTab === "fees") && (
-          <section
-            style={{
-              background: "#ffffff",
-              border: "1px solid #e4d6bc",
-              borderRadius: 18,
-              padding: "20px",
-            }}
-          >
-            <h2 style={{ margin: "0 0 14px", fontSize: 17, fontWeight: 800 }}>
-              All Enrolled Students ({studentsList.length})
-            </h2>
-            <div style={{ display: "grid", gap: 8 }}>
-              {studentsList.map((stu) => (
-                <div
-                  key={stu.id}
                   style={{
                     display: "flex",
                     flexWrap: "wrap",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: 10,
-                    padding: "11px 14px",
-                    borderRadius: 12,
-                    background: "#fffaf0",
-                    border: "1px solid #efe1c6",
+                    gap: 8,
+                    marginBottom: 8,
                   }}
                 >
                   <div>
-                    <strong>{stu.full_name}</strong>
-                    <div style={{ fontSize: 12, color: "#6d5c46" }}>
-                      Father: {stu.father_name || "—"} • Class:{" "}
-                      {stu.class_name || "—"} • Roll:{" "}
-                      {stu.roll_no || stu.admission_no || "—"}
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 800,
+                        color: "#8f6922",
+                        letterSpacing: 0.9,
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      SEARCH STUDENT FEE RECORD &amp; TEACHER SALARY SLIP
                     </div>
+                    <p
+                      style={{
+                        margin: "2px 0 0",
+                        fontSize: 13,
+                        color: "#5c4d3c",
+                      }}
+                    >
+                      Type any{" "}
+                      <strong>
+                        Student or Teacher Name, Father Name, Admission/Staff ID,
+                        Roll No, or Username
+                      </strong>{" "}
+                      to open and print their complete ledger &amp; advance slip.
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedStudentModal(stu)}
-                    style={{
-                      padding: "8px 14px",
-                      borderRadius: 9,
-                      border: 0,
-                      background: "#8f6922",
-                      color: "#fff",
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Manage Fee &amp; Advance
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
 
-        {/* TEACHERS & SALARY PAYROLL TAB */}
-        {(activeTab === "teachers" || activeTab === "salaries") && (
-          <section
-            style={{
-              background: "#ffffff",
-              border: "1px solid #bfe3cf",
-              borderRadius: 18,
-              padding: "20px",
-            }}
-          >
-            <h2 style={{ margin: "0 0 14px", fontSize: 17, fontWeight: 800 }}>
-              All Faculty &amp; Teachers ({teachersList.length})
-            </h2>
-            <div style={{ display: "grid", gap: 8 }}>
-              {teachersList.map((tch) => (
-                <div
-                  key={tch.id}
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    padding: "11px 14px",
-                    borderRadius: 12,
-                    background: "#f1faf5",
-                    border: "1px solid #cde9da",
-                  }}
-                >
-                  <div>
-                    <strong>{tch.full_name}</strong>
-                    <div style={{ fontSize: 12, color: "#4e6b5d" }}>
-                      {tch.designation || tch.subject || "Faculty"} • Monthly
-                      Salary: Rs.{" "}
-                      {Number(tch.monthly_salary || 0).toLocaleString("en-PK")}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTeacherModal(tch)}
-                    style={{
-                      padding: "8px 14px",
-                      borderRadius: 9,
-                      border: 0,
-                      background: "#32866a",
-                      color: "#fff",
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Manage Salary &amp; Advance
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* ATTENDANCE & EXAMS INFO TABS */}
-        {(activeTab === "attendance" || activeTab === "exams") && (
-          <section
-            style={{
-              background: "#ffffff",
-              border: "1px solid #e4d6bc",
-              borderRadius: 18,
-              padding: "22px",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <CheckCircle2 size={20} color="#32866a" />
-              <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800 }}>
-                {activeTab === "attendance"
-                  ? "Student Attendance & Academic Records"
-                  : "Exam Results & Report Cards"}
-              </h2>
-            </div>
-            <p style={{ fontSize: 13.5, color: "#6d5c46", marginTop: 8 }}>
-              Select any student below (or search by name at the top) to view
-              and print their complete attendance record, exam results, and
-              fee statement on a single page.
-            </p>
-            <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
-              {studentsList.map((stu) => (
-                <div
-                  key={`att-${stu.id}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: "10px 14px",
-                    borderRadius: 11,
-                    background: "#fffaf0",
-                    border: "1px solid #efe1c6",
-                  }}
-                >
-                  <div>
-                    <strong>{stu.full_name}</strong> — Class{" "}
-                    {stu.class_name || "—"}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedStudentModal(stu)}
-                    style={{
-                      padding: "7px 12px",
-                      borderRadius: 8,
-                      border: 0,
-                      background: "#8f6922",
-                      color: "#fff",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Open Full Record
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* ANNOUNCEMENTS TAB */}
-        {activeTab === "announcements" && (
-          <section
-            style={{
-              background: "#ffffff",
-              border: "1px solid #e4d6bc",
-              borderRadius: 18,
-              padding: "22px",
-            }}
-          >
-            <h2 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 800 }}>
-              Campus Announcements &amp; Notices
-            </h2>
-
-            <form
-              onSubmit={handlePostAnnouncement}
-              style={{
-                display: "grid",
-                gap: 10,
-                marginBottom: 18,
-                padding: "14px",
-                borderRadius: 12,
-                background: "#faf6ee",
-                border: "1px solid #e6d7b9",
-              }}
-            >
-              <input
-                type="text"
-                required
-                placeholder="Notice title..."
-                value={newAnnouncement.title}
-                onChange={(e) =>
-                  setNewAnnouncement({
-                    ...newAnnouncement,
-                    title: e.target.value,
-                  })
-                }
-                style={{
-                  padding: "9px 12px",
-                  borderRadius: 9,
-                  border: "1px solid #dfc99f",
-                  fontSize: 13.5,
-                }}
-              />
-              <textarea
-                rows={2}
-                placeholder="Announcement message for students & teachers..."
-                value={newAnnouncement.body}
-                onChange={(e) =>
-                  setNewAnnouncement({
-                    ...newAnnouncement,
-                    body: e.target.value,
-                  })
-                }
-                style={{
-                  padding: "9px 12px",
-                  borderRadius: 9,
-                  border: "1px solid #dfc99f",
-                  fontSize: 13.5,
-                }}
-              />
-              <button
-                type="submit"
-                style={{
-                  justifySelf: "start",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "8px 15px",
-                  borderRadius: 9,
-                  border: 0,
-                  background: "#8f6922",
-                  color: "#fff",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Plus size={15} /> Publish Notice
-              </button>
-            </form>
-
-            <div style={{ display: "grid", gap: 10 }}>
-              {announcements.length === 0 ? (
-                <p style={{ fontSize: 13, color: "#7d705e" }}>
-                  No announcements published yet.
-                </p>
-              ) : (
-                announcements.map((a) => (
-                  <div
-                    key={a.id}
-                    style={{
-                      padding: "12px 14px",
-                      borderRadius: 12,
-                      border: "1px solid #e6d7b9",
-                      background: "#fffdf9",
-                    }}
-                  >
-                    <strong>{a.title}</strong>
-                    <p style={{ margin: "4px 0", fontSize: 13 }}>{a.body}</p>
+                  <div style={{ display: "flex", gap: 6, fontSize: 11, fontWeight: 800 }}>
                     <span
                       style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        fontSize: 11,
-                        color: "#7d705e",
+                        padding: "3px 9px",
+                        borderRadius: 999,
+                        background: "#f8ecd1",
+                        color: "#8f6922",
                       }}
                     >
-                      <Clock size={12} />{" "}
-                      {new Date(a.created_at).toLocaleDateString("en-PK")}
+                      Students ({allStudents.length})
+                    </span>
+                    <span
+                      style={{
+                        padding: "3px 9px",
+                        borderRadius: 999,
+                        background: "#dff0e7",
+                        color: "#1f6b4e",
+                      }}
+                    >
+                      Teachers ({allTeachers.length})
                     </span>
                   </div>
-                ))
+                </div>
+
+                <div className="zamora-universal-search-input-wrap">
+                  <Search size={19} color="#8f6922" />
+                  <input
+                    type="search"
+                    value={studentQuery}
+                    onChange={(e) => setStudentQuery(e.target.value)}
+                    placeholder="Search Student or Teacher Name, Father Name, ID, or Username..."
+                  />
+                  {studentQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setStudentQuery("")}
+                      style={{
+                        border: 0,
+                        background: "transparent",
+                        color: "#7a6850",
+                        cursor: "pointer",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                      aria-label="Clear search"
+                    >
+                      <X size={18} />
+                    </button>
+                  )}
+                </div>
+
+                {studentQuery.trim() && (
+                  <div className="zamora-search-results-grid">
+                    {matchingStudents.length === 0 &&
+                    matchingTeachers.length === 0 ? (
+                      <div
+                        style={{
+                          padding: "10px 12px",
+                          fontSize: 13,
+                          color: "#7a6850",
+                        }}
+                      >
+                        No student or teacher found matching &ldquo;
+                        {studentQuery}&rdquo;.
+                      </div>
+                    ) : (
+                      <>
+                        {matchingStudents.map((st) => (
+                          <div
+                            key={`stu-${st.id}`}
+                            className="zamora-search-result-row"
+                            onClick={() => setSelectedMasterStudent(st)}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div
+                                style={{
+                                  fontSize: 14.5,
+                                  fontWeight: 800,
+                                  color: "#2b2115",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 800,
+                                    padding: "2px 7px",
+                                    borderRadius: 999,
+                                    background: "#f8ecd1",
+                                    color: "#8f6922",
+                                    marginRight: 8,
+                                  }}
+                                >
+                                  STUDENT
+                                </span>
+                                {st.full_name || "Unnamed Student"}{" "}
+                                <span
+                                  style={{
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    color: "#8f6922",
+                                  }}
+                                >
+                                  ({st.admission_no})
+                                </span>
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 12.5,
+                                  color: "#5c4d3c",
+                                  marginTop: 2,
+                                }}
+                              >
+                                Father:{" "}
+                                <strong>
+                                  {st.father_name || st.guardian_name || "—"}
+                                </strong>{" "}
+                                • Class:{" "}
+                                <strong>{st.class_name || "Unassigned"}</strong>{" "}
+                                • Username:{" "}
+                                <strong style={{ color: "#1e5b3f" }}>
+                                  {st.username || "—"}
+                                </strong>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              className="primary-btn"
+                              style={{
+                                minHeight: 36,
+                                padding: "0 13px",
+                                fontSize: 12.5,
+                              }}
+                            >
+                              <Eye size={15} /> Open Record &amp; Fee Slip
+                            </button>
+                          </div>
+                        ))}
+
+                        {matchingTeachers.map((tch) => (
+                          <div
+                            key={`tch-${tch.id}`}
+                            className="zamora-search-result-row teacher-row"
+                            onClick={() => setSelectedMasterTeacher(tch)}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div
+                                style={{
+                                  fontSize: 14.5,
+                                  fontWeight: 800,
+                                  color: "#1b3d2f",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 800,
+                                    padding: "2px 7px",
+                                    borderRadius: 999,
+                                    background: "#dff0e7",
+                                    color: "#1f6b4e",
+                                    marginRight: 8,
+                                  }}
+                                >
+                                  TEACHER
+                                </span>
+                                {tch.full_name}
+                                {tch.employee_id ? (
+                                  <span
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      color: "#276e56",
+                                      marginLeft: 6,
+                                    }}
+                                  >
+                                    ({tch.employee_id})
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: 12.5,
+                                  color: "#3d5e50",
+                                  marginTop: 2,
+                                }}
+                              >
+                                {tch.designation || tch.subject || "Faculty"} •
+                                Monthly Salary:{" "}
+                                <strong>
+                                  Rs.{" "}
+                                  {Number(
+                                    tch.monthly_salary || 0
+                                  ).toLocaleString("en-PK")}
+                                </strong>{" "}
+                                • Phone: <strong>{tch.phone || "—"}</strong>
+                              </div>
+                            </div>
+
+                            <button type="button" className="zamora-teacher-btn">
+                              <Wallet size={15} /> Open Salary &amp; Advance
+                            </button>
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <section className="hero-banner">
+                <div className="hero-decoration hero-decoration-one" />
+                <div className="hero-decoration hero-decoration-two" />
+
+                <div className="hero-content">
+                  <p className="hero-script">Welcome Back!</p>
+                  <p className="hero-name">{userName}</p>
+                  <span className="hero-role">
+                    <UserCog size={14} /> {roleLabel}
+                  </span>
+                  <p className="hero-tagline">
+                    Together for a brighter future...
+                  </p>
+                  <p className="hero-date">{todayLabel}</p>
+                </div>
+
+                <div className="hero-emblem">
+                  <div className="hero-emblem-inner">
+                    <GraduationCap size={36} />
+                    <span>Z</span>
+                  </div>
+                </div>
+              </section>
+
+              <div className="welcome-row">
+                <div>
+                  <p className="eyebrow">
+                    {institutionName.toUpperCase()} AT A GLANCE
+                  </p>
+                  <h1>Dashboard Overview</h1>
+                  <p className="subheading">
+                    Here&apos;s what&apos;s happening in {institutionName} today.
+                  </p>
+                </div>
+
+                <div className="welcome-buttons">
+                  <button
+                    className="outline-btn"
+                    onClick={handleExportReport}
+                  >
+                    <Download size={16} /> Export report
+                  </button>
+
+                  <button
+                    className="primary-btn"
+                    onClick={() => router.push("/students")}
+                  >
+                    <Plus size={17} /> Add student
+                  </button>
+                </div>
+              </div>
+
+              {notice && (
+                <div className="notice">
+                  <span>{notice}</span>
+                  <button onClick={() => setNotice("")} aria-label="Dismiss">
+                    <X size={16} />
+                  </button>
+                </div>
               )}
-            </div>
-          </section>
-        )}
-      </main>
 
-      {/* STUDENT MASTER FEE & ADVANCE MODAL */}
-      {selectedStudentModal && (
+              <div className="stats-grid">
+                <Stat
+                  title="Total students"
+                  value={
+                    totalStudents === null
+                      ? "Loading..."
+                      : totalStudents.toLocaleString()
+                  }
+                  note="Registered students"
+                  icon={<Users />}
+                  tone="green"
+                />
+
+                <Stat
+                  title="Teaching staff"
+                  value={
+                    totalTeachers === null
+                      ? "Loading..."
+                      : totalTeachers.toLocaleString()
+                  }
+                  note="Registered teachers"
+                  icon={<GraduationCap />}
+                  tone="gold"
+                />
+
+                <Stat
+                  title="Attendance today"
+                  value={attendanceToday}
+                  note="Today's recorded attendance"
+                  icon={<CalendarCheck />}
+                  tone="blue"
+                />
+
+                <Stat
+                  title="Fees collected"
+                  value={feesCollected}
+                  note="Paid fees this month"
+                  icon={<Wallet />}
+                  tone="rose"
+                />
+              </div>
+
+              <div className="dashboard-grid">
+                <section className="panel attendance-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Attendance overview</h2>
+                      <p>Student attendance · This week</p>
+                    </div>
+
+                    <span className="panel-pill">
+                      <CalendarDays size={13} /> This week
+                    </span>
+                  </div>
+
+                  <div className="chart-legend">
+                    <span>
+                      <i className="dot present" /> Present
+                    </span>
+                    <span>
+                      <i className="dot absent" /> Other
+                    </span>
+                  </div>
+
+                  <div className="chart">
+                    <div className="y-labels">
+                      <span>100%</span>
+                      <span>75%</span>
+                      <span>50%</span>
+                      <span>25%</span>
+                      <span>0%</span>
+                    </div>
+
+                    <div className="chart-main">
+                      <div className="grid-lines">
+                        <i />
+                        <i />
+                        <i />
+                        <i />
+                        <i />
+                      </div>
+
+                      <div className="bars">
+                        {weeklyAttendance.map((item) => (
+                          <div className="bar-group" key={item.day}>
+                            <div className="bar-stack">
+                              <i style={{ height: `${item.present}%` }} />
+                              <i style={{ height: `${item.other}%` }} />
+                            </div>
+                            <small>{item.day}</small>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="panel quick-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Quick actions</h2>
+                      <p>Your frequently used modules</p>
+                    </div>
+                  </div>
+
+                  <div className="quick-grid">
+                    <Quick
+                      icon={<Users />}
+                      label="Add student"
+                      onClick={() => router.push("/students")}
+                      tone="mint"
+                    />
+
+                    <Quick
+                      icon={<FileCheck2 />}
+                      label={
+                        pendingApplications > 0
+                          ? `Applications (${pendingApplications})`
+                          : "Applications"
+                      }
+                      onClick={() => router.push("/admin/applications")}
+                      tone="gold"
+                    />
+
+                    <Quick
+                      icon={<CalendarCheck />}
+                      label="Attendance"
+                      onClick={() => router.push("/attendance")}
+                      tone="blue"
+                    />
+
+                    <Quick
+                      icon={<Wallet />}
+                      label="Record fee"
+                      onClick={() => router.push("/fees")}
+                      tone="rose"
+                    />
+                  </div>
+                </section>
+              </div>
+
+              <section className="panel activity-panel">
+                <div className="panel-head">
+                  <div>
+                    <h2>Recent activity</h2>
+                    <p>Latest updates from {institutionName}</p>
+                  </div>
+
+                  <button
+                    className="text-btn"
+                    onClick={() => router.refresh()}
+                  >
+                    Refresh <ArrowUpRight size={15} />
+                  </button>
+                </div>
+
+                <div className="activity-list">
+                  {activityLoading ? (
+                    <p className="activity-empty">
+                      Loading recent records...
+                    </p>
+                  ) : recentActivities.length === 0 ? (
+                    <p className="activity-empty">
+                      No recent activities found.
+                    </p>
+                  ) : (
+                    recentActivities.map((activity, index) => (
+                      <div
+                        className="activity-row"
+                        key={`${activity.tag}-${activity.createdAt}-${index}`}
+                      >
+                        <div className={`activity-icon ${activity.color}`}>
+                          {activity.tag === "Admission" ? (
+                            <GraduationCap size={18} />
+                          ) : activity.tag === "Application" ? (
+                            <FileCheck2 size={18} />
+                          ) : activity.tag === "Teacher" ? (
+                            <Users size={18} />
+                          ) : activity.tag === "Attendance" ? (
+                            <CalendarCheck size={18} />
+                          ) : (
+                            <Wallet size={18} />
+                          )}
+                        </div>
+
+                        <div className="activity-copy">
+                          <b>{activity.title}</b>
+                          <small>{activity.detail}</small>
+                        </div>
+
+                        <span className={`tag ${activity.color}`}>
+                          {activity.tag}
+                        </span>
+
+                        <time>{activity.time}</time>
+                        <MoreHorizontal size={18} className="muted" />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+
+              <section className="dashboard-footer-card">
+                <div className="footer-mark">
+                  <GraduationCap size={25} />
+                </div>
+                <b>LEARN • GROW • SUCCEED</b>
+                <p>© 2026 ZAMORA · School &amp; College Management</p>
+              </section>
+            </>
+          ) : (
+            <section className="panel module-panel">
+              <div className="empty-state">
+                <div className="empty-icon">
+                  <BookOpen size={28} />
+                </div>
+
+                <h2>{active} management</h2>
+
+                <p>
+                  Open this module using the navigation menu to manage your
+                  records.
+                </p>
+
+                <button
+                  className="primary-btn"
+                  onClick={() => setActive("Overview")}
+                >
+                  <LayoutDashboard size={16} /> Back to overview
+                </button>
+              </div>
+            </section>
+          )}
+        </div>
+
+        <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+          <button
+            className="bottom-nav-item active"
+            onClick={() => {
+              setActive("Overview");
+              setMobileOpen(false);
+              router.push("/");
+            }}
+          >
+            <HomeIcon size={21} />
+            <span>Home</span>
+          </button>
+
+          <button
+            className="bottom-nav-item"
+            onClick={() => setMobileOpen(true)}
+          >
+            <Grid2X2 size={21} />
+            <span>Modules</span>
+          </button>
+
+          <button
+            className="bottom-nav-item"
+            onClick={() => router.push("/admin/applications")}
+          >
+            <span className="bottom-message-icon">
+              <FileCheck2 size={21} />
+              {pendingApplications > 0 && <i>{pendingApplications}</i>}
+            </span>
+            <span>Applications</span>
+          </button>
+
+          <button
+            className="bottom-nav-item"
+            onClick={() => router.push("/settings")}
+          >
+            <Settings size={21} />
+            <span>Settings</span>
+          </button>
+        </nav>
+      </section>
+
+      {/* MASTER STUDENT RECORD & FEE STATEMENT MODAL */}
+      {selectedMasterStudent && institutionId && (
         <StudentMasterRecordModal
-          student={selectedStudentModal}
-          institutionId={activeInstitutionId}
-          institutionName={activeInstitutionName}
-          onClose={() => {
-            setSelectedStudentModal(null);
-            if (activeInstitutionId) loadDashboardData(activeInstitutionId);
-          }}
+          student={selectedMasterStudent}
+          institutionId={institutionId}
+          institutionName={institutionName}
+          onClose={() => setSelectedMasterStudent(null)}
         />
       )}
 
-      {/* TEACHER MASTER SALARY & ADVANCE MODAL */}
-      {selectedTeacherModal && (
+      {/* MASTER TEACHER SALARY & ADVANCE MODAL */}
+      {selectedMasterTeacher && institutionId && (
         <TeacherMasterSalaryModal
-          teacher={selectedTeacherModal}
-          institutionId={activeInstitutionId}
-          institutionName={activeInstitutionName}
-          onClose={() => {
-            setSelectedTeacherModal(null);
-            if (activeInstitutionId) loadDashboardData(activeInstitutionId);
-          }}
+          teacher={selectedMasterTeacher}
+          institutionId={institutionId}
+          institutionName={institutionName}
+          onClose={() => setSelectedMasterTeacher(null)}
         />
       )}
+    </main>
+  );
+}
+
+function Stat({
+  title,
+  value,
+  note,
+  icon,
+  tone,
+}: {
+  title: string;
+  value: string;
+  note: string;
+  icon: React.ReactNode;
+  tone: string;
+}) {
+  return (
+    <div className={`stat-card ${tone}`}>
+      <div className="stat-top">
+        <span>{title}</span>
+        <div className={`stat-icon ${tone}`}>{icon}</div>
+      </div>
+
+      <div className="stat-value">{value}</div>
+
+      <div className="stat-foot">
+        <span>{note}</span>
+      </div>
     </div>
+  );
+}
+
+function Quick({
+  icon,
+  label,
+  onClick,
+  tone,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  tone: string;
+}) {
+  return (
+    <button className={`quick-action ${tone}`} onClick={onClick}>
+      <span>{icon}</span>
+      <b>{label}</b>
+      <ArrowUpRight size={15} />
+    </button>
   );
 }
