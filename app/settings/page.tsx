@@ -12,11 +12,6 @@ type Profile = {
   institution_id: string | null;
 };
 
-type Institution = {
-  id: string;
-  name: string;
-};
-
 type AssetKind = "logo" | "stamp" | "signature";
 type AssetState = Record<AssetKind, string | null>;
 type FileState = Record<AssetKind, File | null>;
@@ -508,7 +503,6 @@ const ZAMORA_SETTINGS_CSS = `
     font-weight: 600;
   }
 
-  /* Strictly bounded image box so large logos never overflow */
   .zs-preview-frame {
     width: 100%;
     height: 156px;
@@ -605,7 +599,7 @@ const ZAMORA_SETTINGS_CSS = `
     }
   }
 
-  /* Platform Configuration Tiles */
+  /* Governance Shortcuts Grid */
   .zs-config-grid {
     display: grid;
     grid-template-columns: 1fr;
@@ -613,12 +607,6 @@ const ZAMORA_SETTINGS_CSS = `
   }
 
   @media (min-width: 640px) {
-    .zs-config-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (min-width: 960px) {
     .zs-config-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
@@ -647,19 +635,6 @@ const ZAMORA_SETTINGS_CSS = `
     font-size: 13px;
     line-height: 1.45;
   }
-
-  .zs-status-pill {
-    align-self: flex-start;
-    display: inline-flex;
-    align-items: center;
-    padding: 4px 11px;
-    border: 1px solid #dfc99f;
-    border-radius: 999px;
-    background: #f8ecd1;
-    color: #7c5e2c;
-    font-size: 11px;
-    font-weight: 800;
-  }
 `;
 
 export default function SettingsPage() {
@@ -681,7 +656,6 @@ export default function SettingsPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [selectedInstitutionId, setSelectedInstitutionId] = useState("");
   const [institutionName, setInstitutionName] = useState("");
 
@@ -813,54 +787,35 @@ export default function SettingsPage() {
       setProfileName(loadedProfile.full_name || "");
       setProfileEmail(user.email || loadedProfile.email || "");
 
-      let institutionId = "";
-
+      // Platform Owners manage their own platform credentials only (strictly isolated from school receipt files)
       if (loadedProfile.role === "platform_owner") {
-        const { data: institutionData, error: institutionError } =
-          await client.from("institutions").select("id, name").order("name");
-
-        if (!active) return;
-
-        if (institutionError) {
-          setError(institutionError.message);
-        } else {
-          const list = (institutionData ?? []) as Institution[];
-          setInstitutions(list);
-
-          if (list.length > 0) {
-            institutionId = list[0].id;
-            setSelectedInstitutionId(institutionId);
-            setInstitutionName(list[0].name);
-          }
-        }
-      } else {
-        if (!loadedProfile.institution_id) {
-          setError(
-            "Your administrator account has no institution assigned."
-          );
-          setLoading(false);
-          return;
-        }
-
-        const { data: institution, error: institutionError } = await client
-          .from("institutions")
-          .select("id, name")
-          .eq("id", loadedProfile.institution_id)
-          .maybeSingle();
-
-        if (!active) return;
-
-        if (institutionError || !institution) {
-          setError("Unable to load your institution.");
-        } else {
-          institutionId = institution.id;
-          setSelectedInstitutionId(institution.id);
-          setInstitutionName(institution.name);
-        }
+        setInstitutionName("ZAMORA SaaS Platform");
+        if (active) setLoading(false);
+        return;
       }
 
-      if (institutionId) {
-        await loadReceiptAssets(institutionId);
+      if (!loadedProfile.institution_id) {
+        setError(
+          "Your administrator account has no institution assigned."
+        );
+        setLoading(false);
+        return;
+      }
+
+      const { data: institution, error: institutionError } = await client
+        .from("institutions")
+        .select("id, name")
+        .eq("id", loadedProfile.institution_id)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (institutionError || !institution) {
+        setError("Unable to load your institution.");
+      } else {
+        setSelectedInstitutionId(institution.id);
+        setInstitutionName(institution.name);
+        await loadReceiptAssets(institution.id);
       }
 
       if (active) setLoading(false);
@@ -964,29 +919,6 @@ export default function SettingsPage() {
     }
   }
 
-  async function changeInstitution(institutionId: string) {
-    setSelectedInstitutionId(institutionId);
-
-    const institution = institutions.find(
-      (item) => item.id === institutionId
-    );
-
-    setInstitutionName(institution?.name || "");
-    setMessage("");
-    setError("");
-
-    if (!institutionId) {
-      setAssetPaths(EMPTY_PATHS);
-      setAssetUrls(EMPTY_URLS);
-      setAssetFiles(EMPTY_FILES);
-      setAssetPreviews(EMPTY_URLS);
-      setRemoveAssets(EMPTY_REMOVE);
-      return;
-    }
-
-    await loadReceiptAssets(institutionId);
-  }
-
   function validateImage(file: File): string | null {
     const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
 
@@ -1084,7 +1016,7 @@ export default function SettingsPage() {
     const client = supabase;
 
     if (!client || !selectedInstitutionId) {
-      setError("Please select an institution.");
+      setError("Institution not found.");
       return;
     }
 
@@ -1288,6 +1220,8 @@ export default function SettingsPage() {
     }
   }
 
+  const isOwner = profile?.role === "platform_owner";
+
   if (loading) {
     return (
       <main className="zamora-settings-page">
@@ -1300,13 +1234,61 @@ export default function SettingsPage() {
             </div>
             <h1 className="zs-title">Settings</h1>
             <p className="zs-subtitle">
-              Loading your account and platform configuration...
+              Loading your account and security configuration...
             </p>
           </div>
         </section>
       </main>
     );
   }
+
+  const governanceShortcuts = isOwner
+    ? [
+        {
+          title: "Institutions & Access Codes",
+          description:
+            "Register new schools or colleges, issue Admin Access Codes, and activate or suspend tenants.",
+          cta: "Open Owner Console",
+          href: "/owner",
+        },
+        {
+          title: "Institution Admin Accounts",
+          description:
+            "Manage top-level Institution Admin logins issued to onboarded schools and colleges.",
+          cta: "Manage Admin Accounts",
+          href: "/users",
+        },
+        {
+          title: "Tenant Data Isolation",
+          description:
+            "All internal student, teacher, attendance, and fee records remain strictly isolated per school.",
+          cta: "Return to Console",
+          href: "/owner",
+        },
+      ]
+    : [
+        {
+          title: "Classes & Subjects",
+          description:
+            "Configure academic grades, sections, and assigned subjects for your institution.",
+          cta: "Manage Classes",
+          href: "/classes",
+        },
+        {
+          title: "Staff & Student Logins",
+          description:
+            "Issue and reset portal login credentials for your teachers and enrolled students.",
+          cta: "Manage Login Accounts",
+          href: "/login-accounts",
+        },
+        {
+          title: "Fee & Financial Reports",
+          description:
+            "Review tuition collection summaries, pending balances, and official receipt exports.",
+          cta: "Open Fee Reports",
+          href: "/fees/reports",
+        },
+      ];
 
   return (
     <main className="zamora-settings-page">
@@ -1321,8 +1303,9 @@ export default function SettingsPage() {
           </div>
           <h1 className="zs-title">Settings</h1>
           <p className="zs-subtitle">
-            Manage your personal account details, receipt branding assets,
-            security credentials, and platform configuration.
+            {isOwner
+              ? "Manage your Platform Owner profile, login email, security credentials, and tenant governance."
+              : "Manage your personal account details, receipt branding assets, security credentials, and workspace controls."}
           </p>
         </div>
 
@@ -1396,12 +1379,12 @@ export default function SettingsPage() {
             </div>
 
             <div className="zs-meta-tile">
-              <p className="zs-meta-label">Institution</p>
+              <p className="zs-meta-label">Workspace Scope</p>
               <p className="zs-meta-value">
                 {institutionName ||
                   (profile?.institution_id
                     ? "Institution assigned"
-                    : "Platform account")}
+                    : "Platform Onboarding Only")}
               </p>
             </div>
           </div>
@@ -1467,58 +1450,36 @@ export default function SettingsPage() {
           </div>
         </section>
 
-        {/* RECEIPT AUTHORIZATION AND BRANDING */}
-        <section className="zs-card">
-          <div className="zs-card-head">
-            <div className="zs-card-icon">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                aria-hidden="true"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <polyline points="21 15 16 10 5 21" />
-              </svg>
+        {/* RECEIPT AUTHORIZATION AND BRANDING (INSTITUTION ADMINS ONLY) */}
+        {!isOwner && selectedInstitutionId && (
+          <section className="zs-card">
+            <div className="zs-card-head">
+              <div className="zs-card-icon">
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <polyline points="21 15 16 10 5 21" />
+                </svg>
+              </div>
+              <div>
+                <h2 className="zs-card-title">
+                  Receipt Authorization &amp; Branding
+                </h2>
+                <p className="zs-card-desc">
+                  Manage your institution&apos;s logo, official stamp, and
+                  optional authorized signature for computerized fee receipts.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="zs-card-title">
-                Receipt Authorization & Branding
-              </h2>
-              <p className="zs-card-desc">
-                Manage your institution&apos;s logo, official stamp, and
-                optional authorized signature for computerized fee receipts.
-              </p>
-            </div>
-          </div>
 
-          {profile?.role === "platform_owner" && (
-            <div style={{ marginBottom: 18 }}>
-              <label className="zs-label">Select Institution</label>
-              <select
-                value={selectedInstitutionId}
-                onChange={(event) =>
-                  void changeInstitution(event.target.value)
-                }
-                disabled={assetsLoading || assetsSaving}
-                className="zs-control"
-              >
-                <option value="">Select institution</option>
-
-                {institutions.map((institution) => (
-                  <option key={institution.id} value={institution.id}>
-                    {institution.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {selectedInstitutionId && (
             <form onSubmit={saveReceiptAssets}>
               <div className="zs-inst-banner">
                 <span className="zs-meta-label">Current Institution</span>
@@ -1560,6 +1521,7 @@ export default function SettingsPage() {
 
                             {preview ? (
                               <div className="zs-preview-frame">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                   src={preview}
                                   alt={asset.alt}
@@ -1673,15 +1635,8 @@ export default function SettingsPage() {
                 </>
               )}
             </form>
-          )}
-
-          {!selectedInstitutionId &&
-            profile?.role === "platform_owner" && (
-              <p className="zs-helper-text">
-                Select an institution to manage its logo and receipt images.
-              </p>
-            )}
-        </section>
+          </section>
+        )}
 
         {/* CHANGE PASSWORD */}
         <section className="zs-card">
@@ -1762,7 +1717,7 @@ export default function SettingsPage() {
           </form>
         </section>
 
-        {/* PLATFORM CONFIGURATION */}
+        {/* WORKSPACE & GOVERNANCE CONTROLS */}
         <section className="zs-card">
           <div className="zs-card-head">
             <div className="zs-card-icon">
@@ -1780,48 +1735,33 @@ export default function SettingsPage() {
               </svg>
             </div>
             <div>
-              <h2 className="zs-card-title">Platform Configuration</h2>
+              <h2 className="zs-card-title">
+                {isOwner ? "Platform Governance" : "Workspace Configuration"}
+              </h2>
               <p className="zs-card-desc">
-                System-wide governance modules and upcoming administrative
-                controls.
+                {isOwner
+                  ? "Direct shortcuts to institution onboarding and admin access controls."
+                  : "Quick access to your institution's operational setup modules."}
               </p>
             </div>
           </div>
 
           <div className="zs-config-grid">
-            {[
-              {
-                title: "Institution Settings",
-                description: "Manage registered institutions.",
-              },
-              {
-                title: "User & Role Management",
-                description: "Manage administrators and user roles.",
-              },
-              {
-                title: "Notifications",
-                description: "Configure platform notifications.",
-              },
-              {
-                title: "Academic Configuration",
-                description: "Manage academic sessions and settings.",
-              },
-              {
-                title: "Security & Permissions",
-                description: "Manage platform security controls.",
-              },
-              {
-                title: "Audit Logs",
-                description: "Review platform activity records.",
-              },
-            ].map((item) => (
+            {governanceShortcuts.map((item) => (
               <div key={item.title} className="zs-config-tile">
                 <div>
                   <h3 className="zs-config-title">{item.title}</h3>
                   <p className="zs-config-desc">{item.description}</p>
                 </div>
 
-                <span className="zs-status-pill">Configuration pending</span>
+                <button
+                  type="button"
+                  onClick={() => router.push(item.href)}
+                  className="zs-btn-pearl-sm"
+                  style={{ alignSelf: "flex-start" }}
+                >
+                  {item.cta} →
+                </button>
               </div>
             ))}
           </div>
