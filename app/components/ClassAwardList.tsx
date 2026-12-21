@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Award, Download, FileDown, Printer, Trophy, X } from "lucide-react";
-import { supabase } from "../lib/supabase";
+import { supabase } from "../../lib/supabase";
 
 type SchoolClass = {
   id: string;
@@ -247,7 +247,6 @@ export default function ClassAwardList({
       };
     });
 
-    // Sort by Total Obtained DESC, then Percentage DESC, then Name ASC
     computed.sort((a, b) => {
       if (a.hasMarks !== b.hasMarks) return a.hasMarks ? -1 : 1;
       if (b.totalObtained !== a.totalObtained) return b.totalObtained - a.totalObtained;
@@ -255,7 +254,6 @@ export default function ClassAwardList({
       return (a.student.full_name || "").localeCompare(b.student.full_name || "");
     });
 
-    // Assign dense/standard competition ranks for students with marks
     let currentRank = 1;
     for (let i = 0; i < computed.length; i++) {
       if (!computed[i].hasMarks) {
