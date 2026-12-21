@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import {
   User,
+  Mail,
   Lock,
   Eye,
   EyeOff,
@@ -27,35 +28,40 @@ const ROLE_CONFIG: Record<
     identifierLabel: string;
     identifierPlaceholder: string;
     passwordLabel: string;
+    isEmail: boolean;
   }
 > = {
   owner: {
     label: "Owner",
     modeText: "Owner Mode",
-    identifierLabel: "Owner Email or Username",
+    identifierLabel: "Owner Email Address",
     identifierPlaceholder: "owner@zamora.edu.pk",
-    passwordLabel: "Owner Master Password",
+    passwordLabel: "Owner Password",
+    isEmail: true,
   },
   admin: {
     label: "Admin",
     modeText: "Admin Mode",
-    identifierLabel: "Admin Username or Email",
+    identifierLabel: "Admin Username",
     identifierPlaceholder: "admin01",
-    passwordLabel: "Admin Access Code / Password",
+    passwordLabel: "Admin Password",
+    isEmail: false,
   },
   teacher: {
     label: "Teacher",
     modeText: "Faculty Mode",
-    identifierLabel: "Teacher Portal Username",
+    identifierLabel: "Teacher Username",
     identifierPlaceholder: "sardar1122",
-    passwordLabel: "Faculty Password",
+    passwordLabel: "Teacher Password",
+    isEmail: false,
   },
   student: {
     label: "Student",
     modeText: "Student Mode",
-    identifierLabel: "Student Portal Username",
+    identifierLabel: "Student Username",
     identifierPlaceholder: "shayan1234",
-    passwordLabel: "Student Portal Password",
+    passwordLabel: "Student Password",
+    isEmail: false,
   },
 };
 
@@ -166,9 +172,10 @@ export default function ZamoraLoginPage() {
 
   const activeRole = ROLE_CONFIG[role];
 
-  function saveSessionAndGo(
+  async function saveSessionAndGo(
     targetRole: AccountRole,
-    record?: Record<string, unknown> | null
+    record?: Record<string, unknown> | null,
+    authUserId?: string | null
   ) {
     localStorage.setItem("zamora_role", targetRole);
     localStorage.setItem("role", targetRole);
@@ -197,6 +204,19 @@ export default function ZamoraLoginPage() {
       }
     }
 
+    if (authUserId && supabase) {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("institution_id, role")
+        .eq("id", authUserId)
+        .maybeSingle();
+
+      if (prof?.institution_id) {
+        localStorage.setItem("zamora_institution_id", prof.institution_id);
+        localStorage.setItem("institution_id", prof.institution_id);
+      }
+    }
+
     router.push("/");
   }
 
@@ -208,7 +228,11 @@ export default function ZamoraLoginPage() {
     const cleanPass = password.trim();
 
     if (!cleanId || !cleanPass) {
-      setErrorMsg("Please enter both your username/email and access code.");
+      setErrorMsg(
+        activeRole.isEmail
+          ? "Please enter your Owner email and password."
+          : `Please enter your ${activeRole.label} username and password.`
+      );
       return;
     }
 
@@ -220,19 +244,30 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
-      // 1. Direct email login via Supabase Auth (Owner / Admin email)
-      if (cleanId.includes("@")) {
+      // 1. OWNER: Sign in strictly with Email + Password via Supabase Auth
+      if (role === "owner") {
+        if (!cleanId.includes("@")) {
+          throw new Error("Owner login requires a valid email address.");
+        }
+
         const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanId,
           password: cleanPass,
         });
-        if (!error && data.user) {
-          saveSessionAndGo(role, { id: data.user.id, email: data.user.email });
-          return;
+
+        if (error || !data.user) {
+          throw new Error(error?.message || "Invalid Owner email or password.");
         }
+
+        await saveSessionAndGo(
+          "owner",
+          { id: data.user.id, email: data.user.email },
+          data.user.id
+        );
+        return;
       }
 
-      // 2. Call SECURITY DEFINER RPC `zamora_portal_login` (bypasses RLS safely)
+      // 2. ADMIN, TEACHER, STUDENT: Sign in with Username + Password via RPC
       const { data: rpcRes, error: rpcErr } = await supabase.rpc(
         "zamora_portal_login",
         {
@@ -242,37 +277,21 @@ export default function ZamoraLoginPage() {
         }
       );
 
-      if (!rpcErr && rpcRes && rpcRes.ok) {
-        saveSessionAndGo(role, rpcRes.record as Record<string, unknown>);
+      if (rpcErr) {
+        throw new Error(`Login service error: ${rpcErr.message}`);
+      }
+
+      if (rpcRes && rpcRes.ok) {
+        await saveSessionAndGo(
+          role,
+          rpcRes.record as Record<string, unknown>,
+          null
+        );
         return;
       }
 
-      // 3. Fallback: try existing `/api/login` or `/api/auth/login` route if your project has one
-      for (const apiPath of ["/api/login", "/api/auth/login"]) {
-        try {
-          const res = await fetch(apiPath, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              role,
-              username: cleanId,
-              identifier: cleanId,
-              email: cleanId,
-              password: cleanPass,
-            }),
-          });
-          if (res.ok) {
-            const payload = await res.json();
-            saveSessionAndGo(role, payload?.user ?? payload?.record ?? null);
-            return;
-          }
-        } catch {
-          // ignore if route doesn't exist
-        }
-      }
-
       throw new Error(
-        `Invalid ${activeRole.label} username or password. Please verify your credentials.`
+        `Invalid ${activeRole.label} username or password. Please check and try again.`
       );
     } catch (err: unknown) {
       const msg =
@@ -568,7 +587,9 @@ export default function ZamoraLoginPage() {
                     placeItems: "center",
                   }}
                 >
-                  {role === "student" ? (
+                  {activeRole.isEmail ? (
+                    <Mail size={16} />
+                  ) : role === "student" ? (
                     <GraduationCap size={17} />
                   ) : role === "teacher" ? (
                     <BookOpen size={17} />
@@ -577,8 +598,8 @@ export default function ZamoraLoginPage() {
                   )}
                 </span>
                 <input
-                  type="text"
-                  autoComplete="username"
+                  type={activeRole.isEmail ? "email" : "text"}
+                  autoComplete={activeRole.isEmail ? "email" : "username"}
                   required
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
