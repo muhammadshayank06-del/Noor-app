@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -13,7 +14,6 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  Users,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
@@ -37,8 +37,6 @@ export default function PlatformOwnerInstitutionsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
-  const [studentCounts, setStudentCounts] = useState<Record<string, number>>({});
-  const [classCounts, setClassCounts] = useState<Record<string, number>>({});
 
   // New Institution + Admin Form
   const [instName, setInstName] = useState("");
@@ -89,11 +87,11 @@ export default function PlatformOwnerInstitutionsPage() {
     if (!supabase) return;
     setLoading(true);
 
-    const [instRes, stuRes, clsRes] = await Promise.all([
-      supabase.from("institutions").select("*").order("created_at", { ascending: false }),
-      supabase.from("students").select("id, institution_id"),
-      supabase.from("classes").select("id, institution_id"),
-    ]);
+    // Strictly query only the institutions table — zero access to internal student/class/fee records
+    const instRes = await supabase
+      .from("institutions")
+      .select("id, name, code, city, phone, email, admin_username, admin_code, status, created_at")
+      .order("created_at", { ascending: false });
 
     if (instRes.error) {
       setNotice({ type: "err", text: instRes.error.message });
@@ -112,26 +110,6 @@ export default function PlatformOwnerInstitutionsPage() {
       }));
       setInstitutions(normalized);
     }
-
-    const sMap: Record<string, number> = {};
-    if (!stuRes.error && Array.isArray(stuRes.data)) {
-      for (const s of stuRes.data as Array<{ institution_id?: string | null }>) {
-        if (s.institution_id) {
-          sMap[s.institution_id] = (sMap[s.institution_id] || 0) + 1;
-        }
-      }
-    }
-    setStudentCounts(sMap);
-
-    const cMap: Record<string, number> = {};
-    if (!clsRes.error && Array.isArray(clsRes.data)) {
-      for (const c of clsRes.data as Array<{ institution_id?: string | null }>) {
-        if (c.institution_id) {
-          cMap[c.institution_id] = (cMap[c.institution_id] || 0) + 1;
-        }
-      }
-    }
-    setClassCounts(cMap);
 
     setLoading(false);
   }
@@ -300,19 +278,16 @@ export default function PlatformOwnerInstitutionsPage() {
   async function deleteInstitution(inst: Institution) {
     if (!supabase) return;
 
-    const existingClasses = classCounts[inst.id] || 0;
-    const existingStudents = studentCounts[inst.id] || 0;
-
-    if (existingClasses > 0 || existingStudents > 0) {
+    if (inst.status === "active") {
       setNotice({
         type: "err",
-        text: `Cannot delete "${inst.name}" while it still has ${existingClasses} classes and ${existingStudents} students. Clear them first or suspend the campus instead.`,
+        text: `Suspend "${inst.name}" first before deleting to prevent accidental removal of an active campus.`,
       });
       return;
     }
 
     const confirmed = window.confirm(
-      `Delete institution "${inst.name}" (${inst.code || ""})? This action cannot be undone.`
+      `Delete suspended institution "${inst.name}" (${inst.code || ""})? This action cannot be undone.`
     );
     if (!confirmed) return;
 
@@ -342,23 +317,41 @@ export default function PlatformOwnerInstitutionsPage() {
     );
   }
 
+  const activeCount = institutions.filter((i) => i.status === "active").length;
+  const suspendedCount = institutions.filter((i) => i.status !== "active").length;
+  const codesIssuedCount = institutions.filter((i) => Boolean(i.admin_code)).length;
+
   return (
     <div style={pageShell}>
       <div style={containerStyle}>
         {/* PLATFORM OWNER HERO */}
         <header style={headerCard}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
-            <div style={{ flex: "1 1 280px" }}>
-              <div style={eyebrowBadge}>
-                <ShieldCheck size={14} /> ZAMORA PLATFORM OWNER CONSOLE
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 14, flex: "1 1 300px" }}>
+              <div style={crestWrap}>
+                <Image
+                  src="/IMG_20261221_082200.jpg"
+                  alt="ZAMORA Crest"
+                  width={54}
+                  height={54}
+                  priority
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
               </div>
-              <h1 style={titleStyle}>Multi-Institution & Admin Control</h1>
-              <p style={subtitleStyle}>
-                Register new schools & institutions, issue each institution its unique <strong>Admin Username & Admin Code</strong>, and manage tenant status across the entire ZAMORA network.
-              </p>
+              <div>
+                <div style={eyebrowBadge}>
+                  <ShieldCheck size={14} /> ZAMORA PLATFORM OWNER CONSOLE
+                </div>
+                <h1 style={titleStyle}>Institutions &amp; Admin Codes</h1>
+                <p style={subtitleStyle}>
+                  Register new schools &amp; colleges, issue each institution its unique{" "}
+                  <strong>Admin Username &amp; Admin Code</strong>, and manage campus access status.
+                  Internal school records remain strictly private to each institution.
+                </p>
+              </div>
             </div>
             <Link href="/" style={backBtn}>
-              <ArrowLeft size={16} /> Back to Overview
+              <ArrowLeft size={16} /> Back to Dashboard
             </Link>
           </div>
 
@@ -370,19 +363,19 @@ export default function PlatformOwnerInstitutionsPage() {
             <div style={kpiBox}>
               <span style={kpiLabel}>Active Campuses</span>
               <strong style={{ ...kpiValue, color: "#1e5b3f" }}>
-                {loading ? "—" : institutions.filter((i) => i.status === "active").length}
+                {loading ? "—" : activeCount}
               </strong>
             </div>
             <div style={kpiBox}>
-              <span style={kpiLabel}>Total Classes</span>
-              <strong style={kpiValue}>
-                {loading ? "—" : Object.values(classCounts).reduce((a, b) => a + b, 0)}
+              <span style={kpiLabel}>Suspended Campuses</span>
+              <strong style={{ ...kpiValue, color: "#992626" }}>
+                {loading ? "—" : suspendedCount}
               </strong>
             </div>
             <div style={kpiBox}>
-              <span style={kpiLabel}>Total Students</span>
-              <strong style={kpiValue}>
-                {loading ? "—" : Object.values(studentCounts).reduce((a, b) => a + b, 0)}
+              <span style={kpiLabel}>Admin Codes Issued</span>
+              <strong style={{ ...kpiValue, color: "#8f6922" }}>
+                {loading ? "—" : codesIssuedCount}
               </strong>
             </div>
           </div>
@@ -416,10 +409,10 @@ export default function PlatformOwnerInstitutionsPage() {
             <div>
               <h2 style={sectionHeading}>
                 <Building2 size={20} color="#b68d40" />
-                <span>Add New Institution & Issue Admin Code</span>
+                <span>Add New Institution &amp; Issue Admin Code</span>
               </h2>
               <p style={mutedText}>
-                Create a separate school workspace and generate the Admin Username & Admin Code that the school principal/admin will use to manage their own classes, teachers, and students.
+                Create an isolated institution workspace and generate the Admin Username &amp; Admin Code that the school principal/admin will use to manage their own campus.
               </p>
             </div>
             <button type="button" onClick={generateCodes} style={goldOutlineBtn}>
@@ -532,11 +525,11 @@ export default function PlatformOwnerInstitutionsPage() {
         <section style={cardStyle}>
           <div style={{ marginBottom: 14 }}>
             <h2 style={sectionHeading}>
-              <Users size={20} color="#b68d40" />
+              <KeyRound size={20} color="#b68d40" />
               <span>Registered Institutions ({institutions.length})</span>
             </h2>
             <p style={mutedText}>
-              Each institution below operates independently with its own Admin, Teachers, Classes, and Students.
+              Each institution below operates in a strictly isolated tenant workspace with its own Admin, Teachers, Classes, and Students.
             </p>
           </div>
 
@@ -554,8 +547,8 @@ export default function PlatformOwnerInstitutionsPage() {
                     <th style={thStyle}>Code</th>
                     <th style={thStyle}>Institution Name</th>
                     <th style={thStyle}>City / Contact</th>
-                    <th style={thStyle}>Admin Username & Code</th>
-                    <th style={thStyle}>Classes / Students</th>
+                    <th style={thStyle}>Admin Username &amp; Code</th>
+                    <th style={thStyle}>Registered</th>
                     <th style={thStyle}>Status</th>
                     <th style={thStyle}>Owner Controls</th>
                   </tr>
@@ -585,8 +578,13 @@ export default function PlatformOwnerInstitutionsPage() {
                         </div>
                       </td>
                       <td style={tdStyle}>
-                        <strong>{classCounts[inst.id] || 0}</strong> Classes •{" "}
-                        <strong>{studentCounts[inst.id] || 0}</strong> Students
+                        <span style={{ fontSize: 12.5, color: "#6d5c46" }}>
+                          {inst.created_at
+                            ? new Date(inst.created_at).toLocaleDateString("en-PK", {
+                                dateStyle: "medium",
+                              })
+                            : "—"}
+                        </span>
                       </td>
                       <td style={tdStyle}>
                         <span style={inst.status === "active" ? statusActive : statusSuspended}>
@@ -614,7 +612,7 @@ export default function PlatformOwnerInstitutionsPage() {
                             type="button"
                             onClick={() => deleteInstitution(inst)}
                             style={iconDeleteBtn}
-                            title="Delete Institution"
+                            title="Delete Suspended Institution"
                           >
                             <Trash2 size={14} />
                           </button>
@@ -653,6 +651,16 @@ const headerCard: React.CSSProperties = {
   borderRadius: 18,
   padding: "22px 18px",
   boxShadow: "0 10px 30px rgba(84, 63, 30, 0.06)",
+};
+
+const crestWrap: React.CSSProperties = {
+  width: 54,
+  height: 54,
+  flexShrink: 0,
+  borderRadius: 14,
+  overflow: "hidden",
+  border: "1px solid #dfc99f",
+  background: "#fffdf7",
 };
 
 const eyebrowBadge: React.CSSProperties = {
