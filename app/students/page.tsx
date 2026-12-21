@@ -19,12 +19,14 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Trophy,
   Upload,
   UserCheck,
   Users,
   X,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import ClassAwardList from "../components/ClassAwardList";
 
 type SchoolClass = {
   id: string;
@@ -100,11 +102,12 @@ export default function StudentsManagementPage() {
   const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
   const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
 
-  // Filters
+  // Filters & Award List Toggle
   const [selectedClassId, setSelectedClassId] = useState("");
   const [selectedGender, setSelectedGender] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [showAwardList, setShowAwardList] = useState(false);
 
   // Add / Edit Student Form State
   const [showForm, setShowForm] = useState(false);
@@ -356,7 +359,6 @@ export default function StudentsManagementPage() {
         return;
       }
 
-      // Platform Owner: load all institutions for campus switcher
       const { data: instList, error: instError } = await supabase
         .from("institutions")
         .select("id, name, code")
@@ -453,7 +455,11 @@ export default function StudentsManagementPage() {
     setAddress("");
     setStatus("active");
     setShowForm(true);
-    window.scrollTo({ top: 180, behavior: "smooth" });
+    setTimeout(() => {
+      document
+        .getElementById("student-admission-form-section")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
   }
 
   function startEditStudent(st: Student) {
@@ -475,7 +481,11 @@ export default function StudentsManagementPage() {
     setAddress(st.address || "");
     setStatus(st.status || "active");
     setShowForm(true);
-    window.scrollTo({ top: 180, behavior: "smooth" });
+    setTimeout(() => {
+      document
+        .getElementById("student-admission-form-section")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
   }
 
   function resetForm() {
@@ -854,7 +864,6 @@ export default function StudentsManagementPage() {
     return true;
   });
 
-  // --- CLASS-WISE EXCEL CSV DOWNLOAD (INCLUDING LOGIN USERNAME & PASSWORD) ---
   function handleDownloadClassExcel() {
     const clsName = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
@@ -938,11 +947,10 @@ export default function StudentsManagementPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel sheet for "${clsName}" (${rowsToExport.length} student(s)). Edit any details, Login_Username, or Login_Password on your laptop, save, and click "Choose File & Upload" to update directly!`,
+      text: `Downloaded Excel sheet for "${clsName}" (${rowsToExport.length} student(s)). Edit or add student records on your laptop, save, and click "Add Student Records (Excel)" to upload!`,
     });
   }
 
-  // --- DIRECT EXCEL / CSV UPLOAD & AUTO-UPDATE ---
   function parseCsvLine(line: string): string[] {
     const result: string[] = [];
     let current = "";
@@ -1214,7 +1222,7 @@ export default function StudentsManagementPage() {
 
       setNotice({
         type: "ok",
-        text: `Excel upload complete from "${file.name}"! Updated ${updatedCount} existing student(s) and added ${insertedCount} new student(s) directly in the app.`,
+        text: `Student records imported from "${file.name}"! Updated ${updatedCount} existing student(s) and added ${insertedCount} new student(s).`,
       });
       await loadData(activeInstitutionId);
     } catch (err: unknown) {
@@ -1228,7 +1236,6 @@ export default function StudentsManagementPage() {
     }
   }
 
-  // --- HELPER TO ENCODE CANVAS TO EXACT-BORDER PDF ---
   function exportCanvasAsExactPdf(canvas: HTMLCanvasElement, filenameBase: string) {
     const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.96);
     const base64 = jpegDataUrl.split(",")[1];
@@ -1298,12 +1305,11 @@ export default function StudentsManagementPage() {
     URL.revokeObjectURL(url);
   }
 
-  // --- CLASS-WISE LOGIN CREDENTIALS PDF (STUDENT NAME, USERNAME & PASSWORD) ---
   function handleDownloadClassLoginPdf() {
     const clsName = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
       : "All Enrolled Classes";
-    const cleanFilename = `ZAMORA_${clsName}_Student_Login_Credentials`
+    const cleanFilename = `ZAMORA_${clsName}_Student_Usernames_Passwords`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -1344,7 +1350,7 @@ export default function StudentsManagementPage() {
 
     ctx.fillStyle = "#2b2115";
     ctx.font = "800 22px system-ui, -apple-system, sans-serif";
-    ctx.fillText(`CLASS STUDENT LOGIN DIRECTORY — ${clsName.toUpperCase()}`, width / 2, 64);
+    ctx.fillText(`STUDENT USERNAMES & PASSWORDS — ${clsName.toUpperCase()}`, width / 2, 64);
 
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
@@ -1456,7 +1462,6 @@ export default function StudentsManagementPage() {
     });
   }
 
-  // --- CLASS-WISE LANDSCAPE NOMINAL ROLL PDF (CROPPED STRICTLY TO OUTER GOLD BORDER) ---
   function handleDownloadClassLandscapePdf() {
     const clsName = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
@@ -1628,6 +1633,20 @@ export default function StudentsManagementPage() {
     }, 60);
   }
 
+  function handleToggleAwardList() {
+    setShowAwardList((prev) => {
+      const next = !prev;
+      if (next) {
+        setTimeout(() => {
+          document
+            .getElementById("student-award-list-panel")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 80);
+      }
+      return next;
+    });
+  }
+
   const activeCount = students.filter((s) => (s.status || "active") === "active").length;
   const maleCount = students.filter((s) => (s.gender || "").toLowerCase() === "male").length;
   const femaleCount = students.filter((s) => (s.gender || "").toLowerCase() === "female").length;
@@ -1646,11 +1665,27 @@ export default function StudentsManagementPage() {
         .zst-shell, .zst-shell * {
           box-sizing: border-box;
         }
+        .zst-quick-actions {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 10px;
+          margin-top: 16px;
+        }
+        @media (min-width: 640px) {
+          .zst-quick-actions {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+        }
+        @media (min-width: 1024px) {
+          .zst-quick-actions {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+          }
+        }
         .zst-kpi-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 10px;
-          margin-top: 18px;
+          margin-top: 16px;
         }
         @media (min-width: 768px) {
           .zst-kpi-grid {
@@ -1744,8 +1779,17 @@ export default function StudentsManagementPage() {
         }
       `}</style>
 
+      {/* HIDDEN EXCEL / CSV FILE INPUT FOR DIRECT UPLOAD */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".csv,.txt"
+        onChange={handleDirectExcelUpload}
+        style={{ display: "none" }}
+      />
+
       <div style={containerStyle}>
-        {/* LUXURY HERO HEADER */}
+        {/* LUXURY HERO HEADER WITH 4 CLEAR DEDICATED ACTION BUTTONS */}
         <header style={headerCard} className="no-print">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
@@ -1754,22 +1798,89 @@ export default function StudentsManagementPage() {
               </div>
               <h1 style={titleStyle}>Student Directory & Class Rosters</h1>
               <p style={subtitleStyle}>
-                Manage student admissions, Father Name, Date of Birth, Guardian Contacts, Portal Login Credentials, and download class-wise Excel or PDF directories.
+                Use the quick actions below to add a new student, upload student records from Excel, download the Student Award List, or export Usernames & Passwords.
               </p>
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <button
-                type="button"
-                onClick={openNewAdmissionForm}
-                disabled={!selectedInstitutionId}
-                style={goldPrimaryBtn}
-              >
-                <Plus size={16} /> New Student Admission
-              </button>
-              <Link href="/" style={backBtn}>
-                <ArrowLeft size={16} /> Admin Overview
-              </Link>
-            </div>
+            <Link href="/" style={backBtn}>
+              <ArrowLeft size={16} /> Admin Overview
+            </Link>
+          </div>
+
+          {/* 4 DEDICATED PRIMARY ACTION BUTTONS */}
+          <div className="zst-quick-actions">
+            <button
+              type="button"
+              onClick={openNewAdmissionForm}
+              disabled={!selectedInstitutionId}
+              style={actionCardPrimary}
+            >
+              <Plus size={18} />
+              <span>Add New Student</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingExcel || !selectedInstitutionId}
+              style={actionCardExcel}
+            >
+              <Upload size={18} />
+              <span>
+                {uploadingExcel ? "Importing Records..." : "Add Student Records"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleAwardList}
+              disabled={!selectedInstitutionId}
+              style={actionCardGold}
+            >
+              <Trophy size={18} />
+              <span>
+                {showAwardList ? "Hide Student Award List" : "Download Student Award List"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadClassLoginPdf}
+              disabled={!selectedInstitutionId}
+              style={actionCardCredential}
+            >
+              <KeyRound size={18} />
+              <span>Download Username & Password</span>
+            </button>
+          </div>
+
+          {/* HELPER BAR FOR BLANK EXCEL TEMPLATE */}
+          <div
+            style={{
+              marginTop: 12,
+              padding: "9px 12px",
+              borderRadius: 10,
+              background: "#faf6ed",
+              border: "1px dashed #dccfb8",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              fontSize: 12.5,
+              color: "#5c4d3c",
+            }}
+          >
+            <span>
+              Want to prepare or edit student records in Excel first? Download the spreadsheet template, fill it in, and click <strong>Add Student Records</strong> above.
+            </span>
+            <button
+              type="button"
+              onClick={handleDownloadClassExcel}
+              disabled={!selectedInstitutionId}
+              style={miniExcelBtn}
+            >
+              <Download size={14} /> Download Excel Template ({filteredStudents.length})
+            </button>
           </div>
 
           <div className="zst-kpi-grid">
@@ -1843,9 +1954,21 @@ export default function StudentsManagementPage() {
           </div>
         )}
 
+        {/* CLASS-WISE AWARD LIST PANEL */}
+        {showAwardList && selectedInstitutionId && (
+          <div id="student-award-list-panel">
+            <ClassAwardList
+              institutionId={selectedInstitutionId}
+              institutionName={activeInstitutionName()}
+              initialClassId={selectedClassId}
+              onClose={() => setShowAwardList(false)}
+            />
+          </div>
+        )}
+
         {/* ADD / EDIT STUDENT ADMISSION FORM */}
         {showForm && (
-          <section style={cardStyle} className="no-print">
+          <section id="student-admission-form-section" style={cardStyle} className="no-print">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
               <div>
                 <h2 style={sectionHeading}>
@@ -1853,7 +1976,7 @@ export default function StudentsManagementPage() {
                   <span>
                     {editingStudentId
                       ? `Edit Student Profile — ${fullName}`
-                      : "New Student Admission Form"}
+                      : "Add New Student Admission"}
                   </span>
                 </h2>
                 <p style={mutedText}>
@@ -2087,47 +2210,16 @@ export default function StudentsManagementPage() {
           </section>
         )}
 
-        {/* CLASS-WISE FILTER & ROUND-TRIP EXCEL SYNC TOOLBAR */}
+        {/* FILTER & SEARCH TOOLBAR */}
         <section style={cardStyle} className="no-print">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 14 }}>
-            <div style={{ minWidth: 0, flex: "1 1 260px" }}>
-              <h2 style={sectionHeading}>
-                <Users size={20} color="#b68d40" />
-                <span>Class-Wise Excel Sync & Login Credentials Export</span>
-              </h2>
-              <p style={mutedText}>
-                Select a class to download its Excel sheet (edit on laptop & upload back via <strong>Choose File & Upload</strong>) or download the class-wise <strong>Login Credentials PDF</strong> (Student Name, Username & Password).
-              </p>
-            </div>
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              <button
-                type="button"
-                onClick={handleDownloadClassExcel}
-                disabled={!selectedInstitutionId}
-                style={excelBtn}
-              >
-                <Download size={16} />
-                Download Class Excel ({filteredStudents.length})
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingExcel || !selectedInstitutionId}
-                style={goldPrimaryBtn}
-              >
-                <Upload size={16} />
-                {uploadingExcel ? "Updating Students..." : "Choose File & Upload"}
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,.txt"
-                onChange={handleDirectExcelUpload}
-                style={{ display: "none" }}
-              />
-            </div>
+          <div style={{ marginBottom: 14 }}>
+            <h2 style={sectionHeading}>
+              <Users size={20} color="#b68d40" />
+              <span>Filter Class Roster & Search Students</span>
+            </h2>
+            <p style={mutedText}>
+              Choose a specific class below before downloading the <strong>Student Award List</strong>, <strong>Username & Password PDF</strong>, or <strong>Class Excel Sheet</strong>.
+            </p>
           </div>
 
           <div className="zst-filter-grid">
@@ -2214,7 +2306,7 @@ export default function StudentsManagementPage() {
                 onClick={handleDownloadClassLoginPdf}
                 style={loginPdfBtn}
               >
-                <KeyRound size={16} /> Download Class Login PDF
+                <KeyRound size={16} /> Download Username & Password
               </button>
 
               <button
@@ -2242,7 +2334,7 @@ export default function StudentsManagementPage() {
               <FileSpreadsheet size={28} color="#b68d40" style={{ marginBottom: 8 }} />
               <p style={{ margin: 0, fontWeight: 600 }}>No students match the current filter.</p>
               <p style={{ margin: "4px 0 0", fontSize: 13 }}>
-                Click <strong>New Student Admission</strong> above or upload a class roster via <strong>Choose File & Upload</strong>.
+                Click <strong>Add New Student</strong> or <strong>Add Student Records</strong> at the top of the page.
               </p>
             </div>
           ) : (
@@ -2568,6 +2660,85 @@ const headerCard: React.CSSProperties = {
   boxShadow: "0 10px 30px rgba(84, 63, 30, 0.06)",
 };
 
+const actionCardPrimary: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 9,
+  padding: "13px 16px",
+  borderRadius: 12,
+  border: "1px solid #9f782d",
+  background: "linear-gradient(135deg, #c59b43 0%, #9f782d 100%)",
+  color: "#ffffff",
+  fontWeight: 800,
+  fontSize: 13.5,
+  cursor: "pointer",
+  minHeight: 48,
+  boxShadow: "0 4px 12px rgba(159, 120, 45, 0.22)",
+};
+
+const actionCardExcel: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 9,
+  padding: "13px 16px",
+  borderRadius: 12,
+  border: "1.5px solid #2b6e49",
+  background: "#eef8f2",
+  color: "#1f5939",
+  fontWeight: 800,
+  fontSize: 13.5,
+  cursor: "pointer",
+  minHeight: 48,
+};
+
+const actionCardGold: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 9,
+  padding: "13px 16px",
+  borderRadius: 12,
+  border: "1.5px solid #c59b43",
+  background: "#fbf6ea",
+  color: "#7d5b1b",
+  fontWeight: 800,
+  fontSize: 13.5,
+  cursor: "pointer",
+  minHeight: 48,
+};
+
+const actionCardCredential: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 9,
+  padding: "13px 16px",
+  borderRadius: 12,
+  border: "1.5px solid #2c4c7c",
+  background: "#eef3fa",
+  color: "#1e3a63",
+  fontWeight: 800,
+  fontSize: 13.5,
+  cursor: "pointer",
+  minHeight: 48,
+};
+
+const miniExcelBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "6px 12px",
+  borderRadius: 8,
+  border: "1px solid #2b6e49",
+  background: "#ffffff",
+  color: "#1f5939",
+  fontWeight: 700,
+  fontSize: 12,
+  cursor: "pointer",
+};
+
 const tenantBarStyle: React.CSSProperties = {
   width: "100%",
   minWidth: 0,
@@ -2747,22 +2918,6 @@ const goldOutlineBtn: React.CSSProperties = {
   fontSize: 13,
   cursor: "pointer",
   textDecoration: "none",
-  minHeight: 42,
-};
-
-const excelBtn: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 7,
-  padding: "10px 13px",
-  borderRadius: 10,
-  border: "1px solid #2b6e49",
-  background: "#eef8f2",
-  color: "#1f5939",
-  fontWeight: 700,
-  fontSize: 13,
-  cursor: "pointer",
   minHeight: 42,
 };
 
