@@ -54,21 +54,22 @@ export default function ZamoraAdminDashboard() {
     let active = true;
 
     async function initDashboard() {
-      if (!supabase) {
-        setBootLoading(false);
+      const sb = supabase;
+      if (!sb) {
+        if (active) setBootLoading(false);
         return;
       }
 
       try {
         const {
           data: { user },
-        } = await supabase.auth.getUser();
+        } = await sb.auth.getUser();
 
         let instId = "";
         let instName = "ZAMORA School & College";
 
         if (user) {
-          const { data: profile } = await supabase
+          const { data: profile } = await sb
             .from("profiles")
             .select("institution_id")
             .eq("id", user.id)
@@ -81,7 +82,7 @@ export default function ZamoraAdminDashboard() {
 
         // Fallback to first institution if no user session or profile institution_id
         if (!instId) {
-          const { data: instList } = await supabase
+          const { data: instList } = await sb
             .from("institutions")
             .select("id, name")
             .limit(1);
@@ -91,7 +92,7 @@ export default function ZamoraAdminDashboard() {
             if (instList[0].name) instName = String(instList[0].name);
           }
         } else {
-          const { data: instRow } = await supabase
+          const { data: instRow } = await sb
             .from("institutions")
             .select("name")
             .eq("id", instId)
@@ -106,11 +107,11 @@ export default function ZamoraAdminDashboard() {
 
         if (instId) {
           const [stuCountRes, tchCountRes] = await Promise.all([
-            supabase
+            sb
               .from("students")
               .select("id", { count: "exact", head: true })
               .eq("institution_id", instId),
-            supabase
+            sb
               .from("teachers")
               .select("id", { count: "exact", head: true })
               .eq("institution_id", instId),
@@ -135,10 +136,12 @@ export default function ZamoraAdminDashboard() {
     };
   }, []);
 
-  // Dual Student + Teacher Universal Search
+  // Dual Student + Teacher Universal Search (Schema-Safe)
   useEffect(() => {
     const q = searchQuery.trim();
-    if (!q || !activeInstitutionId || !supabase) {
+    const sb = supabase;
+
+    if (!q || !activeInstitutionId || !sb) {
       setMatchingStudents([]);
       setMatchingTeachers([]);
       setSearching(false);
@@ -151,7 +154,7 @@ export default function ZamoraAdminDashboard() {
     const timer = setTimeout(async () => {
       try {
         const [studentRes, teachersRes, teacherProfilesRes] = await Promise.all([
-          supabase
+          sb
             .from("students")
             .select("*")
             .eq("institution_id", activeInstitutionId)
@@ -160,13 +163,13 @@ export default function ZamoraAdminDashboard() {
             )
             .limit(8),
 
-          supabase
+          sb
             .from("teachers")
             .select("*")
             .eq("institution_id", activeInstitutionId)
             .limit(200),
 
-          supabase
+          sb
             .from("profiles")
             .select("*")
             .eq("institution_id", activeInstitutionId)
