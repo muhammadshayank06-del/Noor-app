@@ -5,15 +5,17 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   Building2,
   CheckCircle2,
   Copy,
   KeyRound,
+  LogOut,
   Plus,
+  Settings,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
@@ -36,6 +38,7 @@ export default function PlatformOwnerInstitutionsPage() {
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
 
   // New Institution + Admin Form
@@ -130,6 +133,18 @@ export default function PlatformOwnerInstitutionsPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
+
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      if (supabase) {
+        await supabase.auth.signOut();
+      }
+    } finally {
+      router.replace("/login");
+    }
+  }
 
   function generateCodes() {
     const num = String(institutions.length + 1).padStart(2, "0");
@@ -350,9 +365,23 @@ export default function PlatformOwnerInstitutionsPage() {
                 </p>
               </div>
             </div>
-            <Link href="/" style={backBtn}>
-              <ArrowLeft size={16} /> Back to Dashboard
-            </Link>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <Link href="/users" style={backBtn}>
+                <Users size={15} /> Admin Accounts
+              </Link>
+              <Link href="/settings" style={backBtn}>
+                <Settings size={15} /> Settings
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={signingOut}
+                style={logoutBtn}
+              >
+                <LogOut size={15} /> {signingOut ? "Signing out..." : "Sign Out"}
+              </button>
+            </div>
           </div>
 
           <div style={kpiGrid}>
@@ -819,6 +848,20 @@ const backBtn: React.CSSProperties = {
   fontWeight: 600,
   fontSize: 13,
   textDecoration: "none",
+};
+
+const logoutBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  padding: "9px 14px",
+  borderRadius: 10,
+  border: "1px solid #f0caca",
+  background: "#fff4f4",
+  color: "#a82828",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
 };
 
 const noticeBanner: React.CSSProperties = {
