@@ -336,7 +336,7 @@ export default function LoginPage() {
           overflow: hidden;
         }
 
-        /* Deep Royal Purple Crest Banner matching your attached crest */
+        /* Deep Royal Purple Crest Banner */
         .hero-header {
           position: relative;
           padding: 18px 20px 16px;
@@ -671,10 +671,46 @@ export default function LoginPage() {
         <div className="hero-header">
           <div className="crest-image-wrap">
             <img
-              src="/zamora-crest.png"
+              src="/zamora-crest.jpg"
               alt="ZAMORA — Learn • Grow • Succeed"
               className="crest-image"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.src.endsWith("/zamora-crest.jpg")) {
+                  img.src = "/zamora-crest.png";
+                } else if (img.src.endsWith("/zamora-crest.png")) {
+                  img.src = "/zamora-crest.jpeg";
+                } else {
+                  img.style.display = "none";
+                  const fallback =
+                    img.nextElementSibling as HTMLElement | null;
+                  if (fallback) fallback.style.display = "block";
+                }
+              }}
             />
+            <div style={{ display: "none", padding: "14px 0" }}>
+              <div
+                style={{
+                  fontSize: "26px",
+                  fontWeight: 900,
+                  letterSpacing: "4px",
+                  color: "#F3D382",
+                }}
+              >
+                ZAMORA
+              </div>
+              <div
+                style={{
+                  marginTop: "6px",
+                  fontSize: "10px",
+                  fontWeight: 700,
+                  letterSpacing: "2.5px",
+                  color: "#E8C677",
+                }}
+              >
+                LEARN • GROW • SUCCEED
+              </div>
+            </div>
           </div>
         </div>
 
