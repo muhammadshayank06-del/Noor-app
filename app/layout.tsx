@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, LayoutGrid } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import "./globals.css";
 
 const SIDEBAR_HOME_ROUTES = new Set([
@@ -71,12 +71,21 @@ const GLOBAL_BACK_CSS = `
   .zamora-global-back-brand {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     color: #9e7b3f;
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 1.6px;
     text-transform: uppercase;
+  }
+
+  .zamora-global-back-crest {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    object-fit: cover;
+    border: 1px solid #dfc99f;
+    background: #fffdf7;
   }
 `;
 
@@ -112,13 +121,46 @@ export default function RootLayout({
           name="viewport"
           content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover"
         />
-        <title>ZAMORA | School Management System</title>
+        <title>ZAMORA | Multi-Tenant Academic &amp; Institution Management System</title>
         <meta
           name="description"
-          content="ZAMORA - School and college management portal"
+          content="ZAMORA — Enterprise multi-institution school and college management portal for admissions, academics, attendance, examinations, fees, and campus operations."
         />
-        <link rel="manifest" href="/manifest.json" />
+        <meta name="application-name" content="ZAMORA" />
         <meta name="theme-color" content="#f8f5ee" />
+
+        {/* App Icons & Mobile Home Screen Badges */}
+        <link rel="icon" href="/IMG_20261221_082200.jpg" type="image/jpeg" />
+        <link rel="shortcut icon" href="/IMG_20261221_082200.jpg" />
+        <link rel="apple-touch-icon" href="/IMG_20261221_082200.jpg" />
+        <link rel="manifest" href="/manifest.json" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta name="apple-mobile-web-app-title" content="ZAMORA" />
+
+        {/* Social & Link Preview Metadata */}
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="ZAMORA" />
+        <meta
+          property="og:title"
+          content="ZAMORA | Academic & Institution Management System"
+        />
+        <meta
+          property="og:description"
+          content="Enterprise multi-tenant school and college management portal with isolated campus workspaces."
+        />
+        <meta property="og:image" content="/IMG_20261221_082200.jpg" />
+        <meta name="twitter:card" content="summary" />
+        <meta
+          name="twitter:title"
+          content="ZAMORA | Academic & Institution Management System"
+        />
+        <meta
+          name="twitter:description"
+          content="Enterprise multi-tenant school and college management portal with isolated campus workspaces."
+        />
+        <meta name="twitter:image" content="/IMG_20261221_082200.jpg" />
       </head>
       <body>
         <style dangerouslySetInnerHTML={{ __html: GLOBAL_BACK_CSS }} />
@@ -135,7 +177,12 @@ export default function RootLayout({
             </button>
 
             <span className="zamora-global-back-brand">
-              <LayoutGrid size={13} />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/IMG_20261221_082200.jpg"
+                alt="ZAMORA Crest"
+                className="zamora-global-back-crest"
+              />
               ZAMORA
             </span>
           </div>
