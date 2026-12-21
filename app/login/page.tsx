@@ -89,7 +89,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      // 1. PLATFORM OWNER LOGIN (Email + Password)
+      // 1. PLATFORM OWNER LOGIN (Email + Password -> Isolated /owner Console)
       if (selectedRole === "platform_owner") {
         const { data, error: loginError } =
           await supabase.auth.signInWithPassword({
@@ -112,7 +112,11 @@ export default function LoginPage() {
           throw new Error("This account does not have Platform Owner access.");
         }
 
-        router.replace("/");
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("zamora_role", "platform_owner");
+        }
+
+        router.replace("/owner");
         return;
       }
 
@@ -157,6 +161,10 @@ export default function LoginPage() {
               "This institution is currently suspended. Please contact the Platform Owner."
             );
           }
+        }
+
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("zamora_role", "admin");
         }
 
         router.replace("/");
@@ -218,6 +226,10 @@ export default function LoginPage() {
       if (profileError || !profile || profile.role !== selectedRole) {
         await supabase.auth.signOut();
         throw new Error("Your account does not have the selected login role.");
+      }
+
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("zamora_role", selectedRole);
       }
 
       if (selectedRole === "student") {
@@ -670,6 +682,7 @@ export default function LoginPage() {
         {/* Bespoke ZAMORA Crest Banner */}
         <div className="hero-header">
           <div className="crest-image-wrap">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/IMG_20261221_082200.jpg"
               alt="ZAMORA — Learn • Grow • Succeed"
