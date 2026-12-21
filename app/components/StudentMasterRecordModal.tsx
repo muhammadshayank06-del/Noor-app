@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "../../lib/supabase";
 import {
   X,
@@ -84,9 +84,10 @@ const PAPER_CONFIG: Record<
   PrintPaperSize,
   {
     label: string;
-    pageRule: string;
-    widthCss: string;
-    heightCss: string;
+    pageSizeCss: string;
+    pageMarginCss: string;
+    sheetWidth: string;
+    sheetHeight: string;
     fontSize: string;
     headingSize: string;
     subHeadingSize: string;
@@ -98,9 +99,10 @@ const PAPER_CONFIG: Record<
 > = {
   A4: {
     label: "A4 Page (210 × 297mm)",
-    pageRule: "A4 portrait; margin: 7mm;",
-    widthCss: "196mm",
-    heightCss: "283mm",
+    pageSizeCss: "210mm 297mm",
+    pageMarginCss: "6mm",
+    sheetWidth: "198mm",
+    sheetHeight: "285mm",
     fontSize: "12px",
     headingSize: "20px",
     subHeadingSize: "12.5px",
@@ -111,9 +113,10 @@ const PAPER_CONFIG: Record<
   },
   A5: {
     label: "A5 Slip (148 × 210mm)",
-    pageRule: "A5 portrait; margin: 5mm;",
-    widthCss: "138mm",
-    heightCss: "200mm",
+    pageSizeCss: "148mm 210mm",
+    pageMarginCss: "5mm",
+    sheetWidth: "138mm",
+    sheetHeight: "200mm",
     fontSize: "10.5px",
     headingSize: "16px",
     subHeadingSize: "11px",
@@ -124,40 +127,43 @@ const PAPER_CONFIG: Record<
   },
   A6: {
     label: "A6 Mini (105 × 148mm)",
-    pageRule: "A6 portrait; margin: 4mm;",
-    widthCss: "97mm",
-    heightCss: "140mm",
-    fontSize: "9px",
-    headingSize: "13px",
-    subHeadingSize: "9.5px",
-    rowPadding: "3.5px 4px",
-    padding: "7px 8px",
+    pageSizeCss: "105mm 148mm",
+    pageMarginCss: "3.5mm",
+    sheetWidth: "98mm",
+    sheetHeight: "141mm",
+    fontSize: "8.8px",
+    headingSize: "12.5px",
+    subHeadingSize: "9.2px",
+    rowPadding: "3px 4px",
+    padding: "6px 7px",
     isThermal: false,
     maxRows: 9,
   },
   THERMAL_80: {
     label: "Thermal 80mm POS",
-    pageRule: "80mm auto; margin: 2mm;",
-    widthCss: "75mm",
-    heightCss: "auto",
+    pageSizeCss: "80mm auto",
+    pageMarginCss: "2mm",
+    sheetWidth: "76mm",
+    sheetHeight: "auto",
     fontSize: "9px",
     headingSize: "12.5px",
     subHeadingSize: "9.5px",
     rowPadding: "3px 2px",
-    padding: "6px 6px",
+    padding: "5px 5px",
     isThermal: true,
     maxRows: 12,
   },
   THERMAL_58: {
     label: "Thermal 58mm POS",
-    pageRule: "58mm auto; margin: 1.5mm;",
-    widthCss: "54mm",
-    heightCss: "auto",
+    pageSizeCss: "58mm auto",
+    pageMarginCss: "1.5mm",
+    sheetWidth: "55mm",
+    sheetHeight: "auto",
     fontSize: "8px",
     headingSize: "11px",
     subHeadingSize: "8.5px",
     rowPadding: "2.5px 1px",
-    padding: "5px 5px",
+    padding: "4px 4px",
     isThermal: true,
     maxRows: 10,
   },
@@ -179,6 +185,7 @@ export default function StudentMasterRecordModal({
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [printSize, setPrintSize] = useState<PrintPaperSize>("A4");
+  const printSheetRef = useRef<HTMLDivElement | null>(null);
   const [bannerMsg, setBannerMsg] = useState<{
     type: "success" | "error";
     text: string;
@@ -755,8 +762,112 @@ export default function StudentMasterRecordModal({
     await loadStudentFullData();
   }
 
+  // ISOLATED SINGLE-SHEET PRINT ENGINE (FIXES 3x DUPLICATE COPIES + FITS A4, A5, A6, 80mm, 58mm)
   function handlePrintSlip() {
-    window.print();
+    const sheetEl = printSheetRef.current;
+    if (!sheetEl) {
+      window.print();
+      return;
+    }
+
+    const cfg = PAPER_CONFIG[printSize];
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    iframe.style.opacity = "0";
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (!doc || !iframe.contentWindow) {
+      document.body.removeChild(iframe);
+      window.print();
+      return;
+    }
+
+    const sheetInnerHtml = sheetEl.innerHTML;
+    const fontFamily = cfg.isThermal
+      ? '"Courier New", Courier, monospace'
+      : 'Inter, ui-sans-serif, system-ui, -apple-system, sans-serif';
+
+    doc.open();
+    doc.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${student.full_name || "Student"} - Fee Slip (${printSize})</title>
+  <style>
+    @page {
+      size: ${cfg.pageSizeCss};
+      margin: ${cfg.pageMarginCss};
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: ${cfg.sheetWidth} !important;
+      ${cfg.isThermal ? "" : `height: ${cfg.sheetHeight} !important;`}
+      background: #ffffff !important;
+      color: #000000 !important;
+      font-family: ${fontFamily} !important;
+      font-size: ${cfg.fontSize} !important;
+      line-height: 1.3 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+      overflow: hidden !important;
+    }
+
+    .print-sheet-root {
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-between !important;
+      width: 100% !important;
+      ${
+        cfg.isThermal
+          ? "height: auto !important;"
+          : `height: ${cfg.sheetHeight} !important; min-height: ${cfg.sheetHeight} !important; max-height: ${cfg.sheetHeight} !important;`
+      }
+      padding: ${cfg.padding} !important;
+      border: ${
+        cfg.isThermal ? "1.5px dashed #000000" : "2px solid #1a1a1a"
+      } !important;
+      background: #ffffff !important;
+      overflow: hidden !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="print-sheet-root">
+    ${sheetInnerHtml}
+  </div>
+</body>
+</html>`);
+    doc.close();
+
+    const triggerIframePrint = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } finally {
+        setTimeout(() => {
+          if (document.body.contains(iframe)) {
+            document.body.removeChild(iframe);
+          }
+        }, 1200);
+      }
+    };
+
+    setTimeout(triggerIframePrint, 180);
   }
 
   function handleDownloadStatementCSV() {
@@ -862,83 +973,11 @@ export default function StudentMasterRecordModal({
         overflowY: "auto",
       }}
     >
-      {/* FULL-PAGE SINGLE-SHEET PRINT ENGINE (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
-      <style>{`
-        @media print {
-          @page {
-            size: ${activePaper.pageRule}
-          }
-
-          html, body {
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            width: 100% !important;
-            height: ${activePaper.isThermal ? "auto" : "100%"} !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-
-          body * {
-            visibility: hidden !important;
-          }
-
-          #zamora-single-page-print-sheet,
-          #zamora-single-page-print-sheet * {
-            visibility: visible !important;
-          }
-
-          #zamora-single-page-print-sheet {
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: ${activePaper.widthCss} !important;
-            max-width: ${activePaper.widthCss} !important;
-            height: ${activePaper.heightCss} !important;
-            min-height: ${activePaper.heightCss} !important;
-            max-height: ${activePaper.heightCss} !important;
-            padding: ${activePaper.padding} !important;
-            margin: 0 auto !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-            font-size: ${activePaper.fontSize} !important;
-            line-height: 1.32 !important;
-            box-sizing: border-box !important;
-            box-shadow: none !important;
-            border: ${
-              activePaper.isThermal ? "1.5px dashed #000000" : "2px solid #1a1a1a"
-            } !important;
-            border-radius: 0 !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-            page-break-after: avoid !important;
-            break-after: avoid !important;
-            overflow: hidden !important;
-          }
-
-          #zamora-single-page-print-sheet * {
-            box-sizing: border-box !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-          }
-
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
-      {/* HIDDEN ON SCREEN — FULL-PAGE SINGLE-SHEET PRINT VOUCHER (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
+      {/* HIDDEN TEMPLATE FOR ISOLATED SINGLE-SHEET PRINT ENGINE */}
       <div
-        id="zamora-single-page-print-sheet"
+        ref={printSheetRef}
         style={{
           display: "none",
-          fontFamily: activePaper.isThermal
-            ? '"Courier New", Courier, monospace'
-            : 'Inter, ui-sans-serif, system-ui, -apple-system, sans-serif',
         }}
       >
         {/* TOP SECTION: INSTITUTION HEADER + STUDENT VERIFIED PROFILE */}
@@ -949,15 +988,15 @@ export default function StudentMasterRecordModal({
               borderBottom: activePaper.isThermal
                 ? "1.5px dashed #000"
                 : "2px solid #111",
-              paddingBottom: activePaper.isThermal ? 5 : 8,
-              marginBottom: activePaper.isThermal ? 6 : 10,
+              paddingBottom: activePaper.isThermal ? 4 : 6,
+              marginBottom: activePaper.isThermal ? 5 : 8,
             }}
           >
             <div
               style={{
                 fontWeight: 900,
                 fontSize: activePaper.headingSize,
-                letterSpacing: "0.05em",
+                letterSpacing: "0.04em",
                 textTransform: "uppercase",
               }}
             >
@@ -970,12 +1009,12 @@ export default function StudentMasterRecordModal({
                 marginTop: 2,
               }}
             >
-              OFFICIAL STUDENT FEE &amp; RECEIVABLE STATEMENT
+              OFFICIAL STUDENT FEE &amp; RECEIVABLE SLIP
             </div>
-            <div style={{ fontSize: "0.86em", marginTop: 2 }}>
+            <div style={{ fontSize: "0.86em", marginTop: 1 }}>
               Issued: {new Date().toLocaleString("en-PK")}
               {lastReceiptSummary
-                ? `  •  Receipt #: ${lastReceiptSummary.receiptNo}`
+                ? ` • #${lastReceiptSummary.receiptNo}`
                 : ""}
             </div>
           </div>
@@ -985,41 +1024,38 @@ export default function StudentMasterRecordModal({
             style={{
               display: "grid",
               gridTemplateColumns: activePaper.isThermal ? "1fr" : "1fr 1fr",
-              gap: activePaper.isThermal ? "2px" : "5px 14px",
+              gap: activePaper.isThermal ? "1.5px" : "4px 12px",
               background: activePaper.isThermal ? "transparent" : "#f7f5f0",
-              border: activePaper.isThermal
-                ? "none"
-                : "1px solid #cccccc",
+              border: activePaper.isThermal ? "none" : "1px solid #cccccc",
               borderBottom: activePaper.isThermal
                 ? "1.5px dashed #000"
                 : "1px solid #cccccc",
-              padding: activePaper.isThermal ? "0 0 5px 0" : "7px 10px",
-              marginBottom: activePaper.isThermal ? 6 : 10,
+              padding: activePaper.isThermal ? "0 0 4px 0" : "6px 8px",
+              marginBottom: activePaper.isThermal ? 5 : 8,
             }}
           >
             <div>
-              <strong>Student Name:</strong> {student.full_name || "—"}
+              <strong>Student:</strong> {student.full_name || "—"}
             </div>
             <div>
-              <strong>Father Name:</strong>{" "}
+              <strong>Father:</strong>{" "}
               {student.father_name || student.guardian_name || "—"}
             </div>
             <div>
-              <strong>Adm / Roll No:</strong> {student.admission_no || "—"} /{" "}
+              <strong>Adm / Roll:</strong> {student.admission_no || "—"} /{" "}
               {student.roll_no || "—"}
             </div>
             <div>
-              <strong>Class / Section:</strong>{" "}
-              {student.class_name || "Unassigned"}
+              <strong>Class:</strong> {student.class_name || "Unassigned"}
             </div>
             {!activePaper.isThermal && (
               <>
                 <div>
-                  <strong>Portal Username:</strong> {student.username || "—"}
+                  <strong>Username:</strong> {student.username || "—"}
                 </div>
                 <div>
                   <strong>Attendance:</strong> {attendance.presentDays}/
-                  {attendance.totalDays} Days ({attendance.percentage}%)
+                  {attendance.totalDays} ({attendance.percentage}%)
                 </div>
               </>
             )}
@@ -1033,7 +1069,7 @@ export default function StudentMasterRecordModal({
             display: "flex",
             flexDirection: "column",
             justifyContent: "flex-start",
-            marginBottom: activePaper.isThermal ? 6 : 10,
+            marginBottom: activePaper.isThermal ? 5 : 8,
           }}
         >
           <table
@@ -1185,8 +1221,8 @@ export default function StudentMasterRecordModal({
                 ? "1.5px dashed #000"
                 : "1.5px solid #111",
               background: activePaper.isThermal ? "transparent" : "#faf8f3",
-              padding: activePaper.isThermal ? "5px 4px" : "8px 12px",
-              marginBottom: activePaper.isThermal ? 5 : 8,
+              padding: activePaper.isThermal ? "4px 4px" : "7px 10px",
+              marginBottom: activePaper.isThermal ? 4 : 6,
             }}
           >
             <div
@@ -1234,9 +1270,7 @@ export default function StudentMasterRecordModal({
                   marginBottom: 2,
                 }}
               >
-                <span>
-                  Paid Today ({lastReceiptSummary.method}):
-                </span>
+                <span>Paid Today ({lastReceiptSummary.method}):</span>
                 <strong>
                   Rs. {lastReceiptSummary.receivedNow.toLocaleString("en-PK")}
                 </strong>
@@ -1247,13 +1281,13 @@ export default function StudentMasterRecordModal({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                fontSize: "1.14em",
-                marginTop: 4,
-                paddingTop: 4,
+                fontSize: "1.12em",
+                marginTop: 3,
+                paddingTop: 3,
                 borderTop: "1.5px solid #000",
               }}
             >
-              <strong>REMAINING RECEIVABLE BALANCE:</strong>
+              <strong>REMAINING BALANCE:</strong>
               <strong>
                 Rs. {totals.netReceivable.toLocaleString("en-PK")}
               </strong>
@@ -1263,7 +1297,7 @@ export default function StudentMasterRecordModal({
           <div
             style={{
               textAlign: "center",
-              fontSize: "0.84em",
+              fontSize: "0.82em",
               paddingTop: 3,
               borderTop: activePaper.isThermal
                 ? "1px dashed #000"
@@ -1275,7 +1309,7 @@ export default function StudentMasterRecordModal({
               physical signature or stamp.
             </div>
             <div>
-              {institutionName} • Powered by ZAMORA School &amp; College ERP
+              {institutionName} • ZAMORA School &amp; College ERP
             </div>
           </div>
         </div>
@@ -1283,7 +1317,6 @@ export default function StudentMasterRecordModal({
 
       {/* ON-SCREEN INTERACTIVE MODAL */}
       <div
-        className="no-print"
         style={{
           width: "100%",
           maxWidth: 1020,
@@ -1335,7 +1368,7 @@ export default function StudentMasterRecordModal({
               {student.full_name || "Student Record"}
             </h2>
             <p style={{ margin: 0, fontSize: 12.5, color: "#6d5c46" }}>
-              Student profile is read-only • Full-page single-sheet print fits A4, A5, A6 &amp; Thermal POS printers
+              Student profile is read-only • Single-copy isolated print fits A4, A5, A6 &amp; Thermal 80mm / 58mm
             </p>
           </div>
 
@@ -1428,7 +1461,7 @@ export default function StudentMasterRecordModal({
                 cursor: "pointer",
               }}
             >
-              <Printer size={15} /> Print Full Page ({printSize.replace("THERMAL_", "")})
+              <Printer size={15} /> Print 1-Copy ({printSize.replace("THERMAL_", "")})
             </button>
 
             <button
