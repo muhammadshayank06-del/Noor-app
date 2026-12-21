@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { supabase } from "../lib/supabase";
+import StudentMasterRecordModal, {
+  type MasterStudentProfile,
+} from "./components/StudentMasterRecordModal";
 import {
   LayoutDashboard,
   Users,
@@ -29,6 +32,7 @@ import {
   Grid2X2,
   Home as HomeIcon,
   FileCheck2,
+  Eye,
 } from "lucide-react";
 
 type NavItem = {
@@ -501,13 +505,13 @@ const ZAMORA_DASHBOARD_CSS = `
     display: none;
     align-items: center;
     gap: 8px;
-    width: 220px;
+    width: 250px;
     height: 38px;
     padding: 0 12px;
-    border: 1px solid #e3d8c5;
+    border: 1px solid #dfc99f;
     border-radius: 11px;
     background: #ffffff;
-    color: #85899b;
+    color: #8f6922;
   }
 
   @media (min-width: 720px) {
@@ -523,6 +527,7 @@ const ZAMORA_DASHBOARD_CSS = `
     background: transparent;
     color: #30344b;
     font-size: 13px;
+    font-weight: 600;
   }
 
   .zamora-shell .icon-button {
@@ -590,6 +595,65 @@ const ZAMORA_DASHBOARD_CSS = `
     .zamora-shell .content {
       padding: 24px 26px 36px;
     }
+  }
+
+  /* Universal Student Search Box in Main Menu */
+  .zamora-universal-search-card {
+    position: relative;
+    padding: 18px 20px;
+    margin-bottom: 20px;
+    border: 2px solid #c59b43;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #fffdf8 0%, #f8efd9 100%);
+    box-shadow: 0 10px 28px rgba(143, 105, 34, 0.11);
+  }
+
+  .zamora-universal-search-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    background: #ffffff;
+    border: 1.5px solid #b68d40;
+    border-radius: 13px;
+    padding: 4px 12px;
+    min-height: 50px;
+  }
+
+  .zamora-universal-search-input-wrap input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    padding: 8px 10px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #2b2115;
+  }
+
+  .zamora-search-results-grid {
+    margin-top: 12px;
+    display: grid;
+    gap: 8px;
+  }
+
+  .zamora-search-result-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid #e4d7be;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .zamora-search-result-row:hover {
+    border-color: #b68d40;
+    transform: translateY(-1px);
   }
 
   /* Welcome Hero Card */
@@ -1551,12 +1615,18 @@ export default function Home() {
   const [active, setActive] = useState("Overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
+  const [studentQuery, setStudentQuery] = useState("");
   const [userName, setUserName] = useState("ZAMORA Admin");
+  const [institutionId, setInstitutionId] = useState("");
   const [institutionName, setInstitutionName] = useState("ZAMORA Workspace");
   const [institutionSubtitle, setInstitutionSubtitle] = useState(
     "Institution Portal"
   );
+
+  // Universal Student Search Directory & Selected Master Modal
+  const [allStudents, setAllStudents] = useState<MasterStudentProfile[]>([]);
+  const [selectedMasterStudent, setSelectedMasterStudent] =
+    useState<MasterStudentProfile | null>(null);
 
   // Institution Admin metrics (scoped to single institution_id)
   const [totalStudents, setTotalStudents] = useState<number | null>(null);
@@ -1650,7 +1720,6 @@ export default function Home() {
         return;
       }
 
-      // Strict Role-Based Routing Guard
       if (profile.role === "platform_owner") {
         if (typeof window !== "undefined") {
           window.localStorage.setItem("zamora_role", "platform_owner");
@@ -1697,6 +1766,8 @@ export default function Home() {
         return;
       }
 
+      setInstitutionId(scopedInstitutionId);
+
       const { data: instRow } = await supabase
         .from("institutions")
         .select("name, code, status")
@@ -1733,7 +1804,9 @@ export default function Home() {
       );
 
       const [
-        studentsResult,
+        studentsDirectoryResult,
+        classesDirectoryResult,
+        studentProfilesResult,
         teachersResult,
         attendanceResult,
         feesResult,
@@ -1747,7 +1820,17 @@ export default function Home() {
       ] = await Promise.all([
         supabase
           .from("students")
-          .select("*", { count: "exact", head: true })
+          .select("*")
+          .eq("institution_id", scopedInstitutionId)
+          .order("full_name", { ascending: true }),
+        supabase
+          .from("classes")
+          .select("id, name, section")
+          .eq("institution_id", scopedInstitutionId),
+        supabase
+          .from("profiles")
+          .select("id, username, email")
+          .eq("role", "student")
           .eq("institution_id", scopedInstitutionId),
         supabase
           .from("teachers")
@@ -1810,8 +1893,68 @@ export default function Home() {
 
       if (!activeRequest) return;
 
-      if (!studentsResult.error) {
-        setTotalStudents(studentsResult.count ?? 0);
+      // Build Universal Student Search Directory
+      if (!studentsDirectoryResult.error) {
+        const classMap = new Map<string, string>();
+        ((classesDirectoryResult.data ?? []) as Array<{ id: string; name: string; section?: string | null }>).forEach(
+          (c) => {
+            classMap.set(c.id, `${c.name}${c.section ? ` - ${c.section}` : ""}`);
+          }
+        );
+
+        const profMap = new Map<string, { username?: string | null; email?: string | null }>();
+        ((studentProfilesResult.data ?? []) as Array<{ id: string; username?: string | null; email?: string | null }>).forEach(
+          (p) => {
+            profMap.set(p.id, p);
+          }
+        );
+
+        const rawStudentRows = (studentsDirectoryResult.data ?? []) as Array<Record<string, unknown>>;
+        const normalizedMasterStudents: MasterStudentProfile[] = rawStudentRows.map((row) => {
+          const profId = row.profile_id != null ? String(row.profile_id) : null;
+          const linkedProf = profId ? profMap.get(profId) : undefined;
+          const resolvedUsername =
+            (row.username != null && String(row.username).trim()
+              ? String(row.username).trim()
+              : null) ||
+            linkedProf?.username ||
+            (linkedProf?.email ? linkedProf.email.split("@")[0] : null) ||
+            (row.admission_no ? String(row.admission_no).trim().toLowerCase() : null);
+
+          const cId = row.class_id != null ? String(row.class_id) : null;
+
+          return {
+            id: String(row.id ?? ""),
+            profile_id: profId,
+            admission_no: String(row.admission_no ?? ""),
+            full_name: row.full_name != null ? String(row.full_name) : null,
+            father_name:
+              row.father_name != null
+                ? String(row.father_name)
+                : row.guardian_name != null
+                ? String(row.guardian_name)
+                : null,
+            guardian_name: row.guardian_name != null ? String(row.guardian_name) : null,
+            date_of_birth: row.date_of_birth != null ? String(row.date_of_birth) : null,
+            admission_date: row.admission_date != null ? String(row.admission_date) : null,
+            gender: row.gender != null ? String(row.gender) : null,
+            class_id: cId,
+            class_name: cId ? classMap.get(cId) || "Unassigned" : "Unassigned",
+            roll_no: row.roll_no != null ? String(row.roll_no) : null,
+            phone: row.phone != null ? String(row.phone) : null,
+            guardian_phone: row.guardian_phone != null ? String(row.guardian_phone) : null,
+            email: row.email != null ? String(row.email) : linkedProf?.email ?? null,
+            username: resolvedUsername,
+            portal_password: row.portal_password != null ? String(row.portal_password) : null,
+            cnic_bform: row.cnic_bform != null ? String(row.cnic_bform) : null,
+            blood_group: row.blood_group != null ? String(row.blood_group) : null,
+            address: row.address != null ? String(row.address) : null,
+            status: row.status != null ? String(row.status) : "active",
+          };
+        });
+
+        setAllStudents(normalizedMasterStudents);
+        setTotalStudents(normalizedMasterStudents.length);
       }
 
       if (!teachersResult.error) {
@@ -2124,14 +2267,30 @@ export default function Home() {
     );
   }
 
-  const filteredActivities = searchTerm.trim()
-    ? recentActivities.filter(
-        (item) =>
-          item.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          item.detail.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          item.tag.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-    : recentActivities;
+  // Instant Universal Student Search (matches Name, Father Name, Admission No, Roll No, Username, Phone)
+  const matchingStudents = studentQuery.trim()
+    ? allStudents
+        .filter((st) => {
+          const q = studentQuery.trim().toLowerCase();
+          const haystack = [
+            st.full_name,
+            st.father_name,
+            st.guardian_name,
+            st.admission_no,
+            st.roll_no,
+            st.username,
+            st.class_name,
+            st.guardian_phone,
+            st.phone,
+            st.cnic_bform,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return haystack.includes(q);
+        })
+        .slice(0, 8)
+    : [];
 
   const todayLabel = new Date().toLocaleDateString("en-PK", {
     weekday: "long",
@@ -2275,9 +2434,12 @@ export default function Home() {
             <label className="searchbox">
               <Search size={16} />
               <input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Filter recent activity..."
+                value={studentQuery}
+                onChange={(e) => {
+                  setActive("Overview");
+                  setStudentQuery(e.target.value);
+                }}
+                placeholder="Search student, father, username..."
               />
             </label>
 
@@ -2322,6 +2484,85 @@ export default function Home() {
         <div className="content">
           {active === "Overview" ? (
             <>
+              {/* UNIVERSAL STUDENT LOOKUP & FEE STATEMENT SEARCH BAR */}
+              <section className="zamora-universal-search-card">
+                <div style={{ marginBottom: 8 }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "#8f6922", letterSpacing: 0.9, textTransform: "uppercase" }}>
+                    SEARCH STUDENT RECORD & FEE RECEIVABLE SLIP
+                  </div>
+                  <p style={{ margin: "2px 0 0", fontSize: 13, color: "#5c4d3c" }}>
+                    Type any <strong>Student Name, Father Name, Admission No, Roll No, or Username</strong> below to open, download, and print their complete record & auto-calculated fee statement.
+                  </p>
+                </div>
+
+                <div className="zamora-universal-search-input-wrap">
+                  <Search size={19} color="#8f6922" />
+                  <input
+                    type="search"
+                    value={studentQuery}
+                    onChange={(e) => setStudentQuery(e.target.value)}
+                    placeholder="Search Student Name, Father Name, Admission No, or Username..."
+                  />
+                  {studentQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setStudentQuery("")}
+                      style={{
+                        border: 0,
+                        background: "transparent",
+                        color: "#7a6850",
+                        cursor: "pointer",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                      aria-label="Clear search"
+                    >
+                      <X size={18} />
+                    </button>
+                  )}
+                </div>
+
+                {studentQuery.trim() && (
+                  <div className="zamora-search-results-grid">
+                    {matchingStudents.length === 0 ? (
+                      <div style={{ padding: "10px 12px", fontSize: 13, color: "#7a6850" }}>
+                        No student found matching &ldquo;{studentQuery}&rdquo;.
+                      </div>
+                    ) : (
+                      matchingStudents.map((st) => (
+                        <div
+                          key={st.id}
+                          className="zamora-search-result-row"
+                          onClick={() => setSelectedMasterStudent(st)}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 14.5, fontWeight: 800, color: "#2b2115" }}>
+                              {st.full_name || "Unnamed Student"}{" "}
+                              <span style={{ fontSize: 12, fontWeight: 700, color: "#8f6922" }}>
+                                ({st.admission_no})
+                              </span>
+                            </div>
+                            <div style={{ fontSize: 12.5, color: "#5c4d3c", marginTop: 2 }}>
+                              Father: <strong>{st.father_name || st.guardian_name || "—"}</strong> • Class:{" "}
+                              <strong>{st.class_name || "Unassigned"}</strong> • Username:{" "}
+                              <strong style={{ color: "#1e5b3f" }}>{st.username || "—"}</strong>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            className="primary-btn"
+                            style={{ minHeight: 36, padding: "0 13px", fontSize: 12.5 }}
+                          >
+                            <Eye size={15} /> Open Record & Fee Slip
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </section>
+
               <section className="hero-banner">
                 <div className="hero-decoration hero-decoration-one" />
                 <div className="hero-decoration hero-decoration-two" />
@@ -2544,12 +2785,12 @@ export default function Home() {
                     <p className="activity-empty">
                       Loading recent records...
                     </p>
-                  ) : filteredActivities.length === 0 ? (
+                  ) : recentActivities.length === 0 ? (
                     <p className="activity-empty">
                       No recent activities found.
                     </p>
                   ) : (
-                    filteredActivities.map((activity, index) => (
+                    recentActivities.map((activity, index) => (
                       <div
                         className="activity-row"
                         key={`${activity.tag}-${activity.createdAt}-${index}`}
@@ -2659,6 +2900,16 @@ export default function Home() {
           </button>
         </nav>
       </section>
+
+      {/* MASTER STUDENT RECORD & FEE STATEMENT MODAL */}
+      {selectedMasterStudent && institutionId && (
+        <StudentMasterRecordModal
+          student={selectedMasterStudent}
+          institutionId={institutionId}
+          institutionName={institutionName}
+          onClose={() => setSelectedMasterStudent(null)}
+        />
+      )}
     </main>
   );
 }
