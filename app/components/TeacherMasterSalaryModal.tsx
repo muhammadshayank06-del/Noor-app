@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "../../lib/supabase";
 import {
   X,
@@ -60,70 +60,88 @@ const PAPER_CONFIG: Record<
   PrintPaperSize,
   {
     label: string;
-    pageRule: string;
-    minHeightCss: string;
+    pageSizeCss: string;
+    pageMarginCss: string;
+    sheetWidth: string;
+    sheetHeight: string;
     fontSize: string;
     headingSize: string;
     subHeadingSize: string;
     cellPadding: string;
     containerPadding: string;
     isThermal: boolean;
+    maxRows: number;
   }
 > = {
   A4: {
-    label: "A4 Page (Full Page)",
-    pageRule: "A4 portrait; margin: 8mm;",
-    minHeightCss: "278mm",
-    fontSize: "13.5px",
-    headingSize: "22px",
-    subHeadingSize: "14px",
-    cellPadding: "8px 8px",
-    containerPadding: "16px 18px",
+    label: "A4 Page (210 × 297mm)",
+    pageSizeCss: "210mm 297mm",
+    pageMarginCss: "6mm",
+    sheetWidth: "198mm",
+    sheetHeight: "285mm",
+    fontSize: "12px",
+    headingSize: "20px",
+    subHeadingSize: "12.5px",
+    cellPadding: "7px 8px",
+    containerPadding: "14px 16px",
     isThermal: false,
+    maxRows: 18,
   },
   A5: {
-    label: "A5 Slip (Full Page)",
-    pageRule: "A5 portrait; margin: 6mm;",
-    minHeightCss: "196mm",
-    fontSize: "11.5px",
-    headingSize: "17px",
-    subHeadingSize: "12px",
+    label: "A5 Slip (148 × 210mm)",
+    pageSizeCss: "148mm 210mm",
+    pageMarginCss: "5mm",
+    sheetWidth: "138mm",
+    sheetHeight: "200mm",
+    fontSize: "10.5px",
+    headingSize: "16px",
+    subHeadingSize: "11px",
     cellPadding: "5px 6px",
-    containerPadding: "12px 14px",
+    containerPadding: "10px 12px",
     isThermal: false,
+    maxRows: 13,
   },
   A6: {
-    label: "A6 Mini (Full Page)",
-    pageRule: "A6 portrait; margin: 4mm;",
-    minHeightCss: "138mm",
-    fontSize: "9.8px",
-    headingSize: "13.5px",
-    subHeadingSize: "10.5px",
-    cellPadding: "3.5px 4px",
-    containerPadding: "8px 9px",
+    label: "A6 Mini (105 × 148mm)",
+    pageSizeCss: "105mm 148mm",
+    pageMarginCss: "3.5mm",
+    sheetWidth: "98mm",
+    sheetHeight: "141mm",
+    fontSize: "8.8px",
+    headingSize: "12.5px",
+    subHeadingSize: "9.2px",
+    cellPadding: "3px 4px",
+    containerPadding: "6px 7px",
     isThermal: false,
+    maxRows: 9,
   },
   THERMAL_80: {
     label: "Thermal 80mm POS",
-    pageRule: "80mm auto; margin: 2mm;",
-    minHeightCss: "auto",
-    fontSize: "10.5px",
-    headingSize: "14px",
-    subHeadingSize: "11px",
-    cellPadding: "3.5px 2px",
-    containerPadding: "6px 5px",
+    pageSizeCss: "80mm auto",
+    pageMarginCss: "2mm",
+    sheetWidth: "76mm",
+    sheetHeight: "auto",
+    fontSize: "9px",
+    headingSize: "12.5px",
+    subHeadingSize: "9.5px",
+    cellPadding: "3px 2px",
+    containerPadding: "5px 5px",
     isThermal: true,
+    maxRows: 12,
   },
   THERMAL_58: {
     label: "Thermal 58mm POS",
-    pageRule: "58mm auto; margin: 1.5mm;",
-    minHeightCss: "auto",
-    fontSize: "9.2px",
-    headingSize: "12px",
-    subHeadingSize: "9.8px",
-    cellPadding: "2.5px 2px",
+    pageSizeCss: "58mm auto",
+    pageMarginCss: "1.5mm",
+    sheetWidth: "55mm",
+    sheetHeight: "auto",
+    fontSize: "8px",
+    headingSize: "11px",
+    subHeadingSize: "8.5px",
+    cellPadding: "2.5px 1px",
     containerPadding: "4px 4px",
     isThermal: true,
+    maxRows: 10,
   },
 };
 
@@ -143,7 +161,9 @@ export default function TeacherMasterSalaryModal({
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [printSize, setPrintSize] = useState<PrintPaperSize>("A4");
-  const [salaryTableName, setSalaryTableName] = useState<string>("teacher_salaries");
+  const printSheetRef = useRef<HTMLDivElement | null>(null);
+  const [salaryTableName, setSalaryTableName] =
+    useState<string>("teacher_salaries");
   const [bannerMsg, setBannerMsg] = useState<{
     type: "success" | "error";
     text: string;
@@ -736,8 +756,112 @@ export default function TeacherMasterSalaryModal({
     await loadTeacherSalaries();
   }
 
+  // ISOLATED SINGLE-SHEET PRINT ENGINE (FIXES 3x DUPLICATE COPIES + FITS A4, A5, A6, 80mm, 58mm)
   function handlePrintSlip() {
-    window.print();
+    const sheetEl = printSheetRef.current;
+    if (!sheetEl) {
+      window.print();
+      return;
+    }
+
+    const cfg = PAPER_CONFIG[printSize];
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    iframe.style.opacity = "0";
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (!doc || !iframe.contentWindow) {
+      document.body.removeChild(iframe);
+      window.print();
+      return;
+    }
+
+    const sheetInnerHtml = sheetEl.innerHTML;
+    const fontFamily = cfg.isThermal
+      ? '"Courier New", Courier, monospace'
+      : 'Inter, ui-sans-serif, system-ui, -apple-system, sans-serif';
+
+    doc.open();
+    doc.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${teacher.full_name || "Teacher"} - Salary Slip (${printSize})</title>
+  <style>
+    @page {
+      size: ${cfg.pageSizeCss};
+      margin: ${cfg.pageMarginCss};
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+    }
+
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: ${cfg.sheetWidth} !important;
+      ${cfg.isThermal ? "" : `height: ${cfg.sheetHeight} !important;`}
+      background: #ffffff !important;
+      color: #000000 !important;
+      font-family: ${fontFamily} !important;
+      font-size: ${cfg.fontSize} !important;
+      line-height: 1.3 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+      overflow: hidden !important;
+    }
+
+    .print-sheet-root {
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-between !important;
+      width: 100% !important;
+      ${
+        cfg.isThermal
+          ? "height: auto !important;"
+          : `height: ${cfg.sheetHeight} !important; min-height: ${cfg.sheetHeight} !important; max-height: ${cfg.sheetHeight} !important;`
+      }
+      padding: ${cfg.containerPadding} !important;
+      border: ${
+        cfg.isThermal ? "1.5px dashed #000000" : "2px solid #1a1a1a"
+      } !important;
+      background: #ffffff !important;
+      overflow: hidden !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="print-sheet-root">
+    ${sheetInnerHtml}
+  </div>
+</body>
+</html>`);
+    doc.close();
+
+    const triggerIframePrint = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } finally {
+        setTimeout(() => {
+          if (document.body.contains(iframe)) {
+            document.body.removeChild(iframe);
+          }
+        }, 1200);
+      }
+    };
+
+    setTimeout(triggerIframePrint, 180);
   }
 
   function handleDownloadCSV() {
@@ -750,18 +874,45 @@ export default function TeacherMasterSalaryModal({
       ["Full Name", teacher.full_name || "—"],
       ["Father / Guardian", teacher.father_name || "—"],
       ["Staff / Employee ID", teacher.employee_id || "—"],
-      ["Designation / Subject", teacher.designation || teacher.subject || "Teacher"],
+      [
+        "Designation / Subject",
+        teacher.designation || teacher.subject || "Teacher",
+      ],
       ["Portal Username", teacher.username || "—"],
       [],
       ["AUTO-CALCULATED SALARY & ADVANCE SUMMARY"],
-      ["Total Salary Billed", `Rs. ${totals.totalSalaryBilled.toLocaleString("en-PK")}`],
-      ["Total Deductions", `Rs. ${totals.totalDeductions.toLocaleString("en-PK")}`],
-      ["Total Paid / Received by Teacher", `Rs. ${totals.totalPaid.toLocaleString("en-PK")}`],
-      ["Advance Salary (Next Month)", `Rs. ${totals.totalAdvanceGiven.toLocaleString("en-PK")}`],
-      ["Remaining Salary Payable", `Rs. ${totals.remainingPayable.toLocaleString("en-PK")}`],
+      [
+        "Total Salary Billed",
+        `Rs. ${totals.totalSalaryBilled.toLocaleString("en-PK")}`,
+      ],
+      [
+        "Total Deductions",
+        `Rs. ${totals.totalDeductions.toLocaleString("en-PK")}`,
+      ],
+      [
+        "Total Paid / Received by Teacher",
+        `Rs. ${totals.totalPaid.toLocaleString("en-PK")}`,
+      ],
+      [
+        "Advance Salary (Next Month)",
+        `Rs. ${totals.totalAdvanceGiven.toLocaleString("en-PK")}`,
+      ],
+      [
+        "Remaining Salary Payable",
+        `Rs. ${totals.remainingPayable.toLocaleString("en-PK")}`,
+      ],
       [],
       ["SALARY LEDGER DETAILS"],
-      ["Head", "Month", "Base (Rs.)", "Bonus (Rs.)", "Deduction (Rs.)", "Paid (Rs.)", "Remaining (Rs.)", "Status"],
+      [
+        "Head",
+        "Month",
+        "Base (Rs.)",
+        "Bonus (Rs.)",
+        "Deduction (Rs.)",
+        "Paid (Rs.)",
+        "Remaining (Rs.)",
+        "Status",
+      ],
       ...salaryRecords.map((r) => {
         const isAdv =
           r.status.toLowerCase() === "advance" ||
@@ -809,6 +960,7 @@ export default function TeacherMasterSalaryModal({
   }
 
   const activePaper = PAPER_CONFIG[printSize];
+  const visiblePrintRows = salaryRecords.slice(-activePaper.maxRows);
 
   return (
     <div
@@ -825,79 +977,11 @@ export default function TeacherMasterSalaryModal({
         overflowY: "auto",
       }}
     >
-      {/* FULL-WIDTH & FULL-PAGE SINGLE-SHEET PRINT ENGINE */}
-      <style>{`
-        @media print {
-          @page {
-            size: ${activePaper.pageRule}
-          }
-
-          html, body {
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            width: 100% !important;
-            height: 100% !important;
-          }
-
-          body * {
-            visibility: hidden !important;
-          }
-
-          #zamora-teacher-single-page-print,
-          #zamora-teacher-single-page-print * {
-            visibility: visible !important;
-          }
-
-          #zamora-teacher-single-page-print {
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            right: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            min-height: ${activePaper.minHeightCss} !important;
-            box-sizing: border-box !important;
-            padding: ${activePaper.containerPadding} !important;
-            margin: 0 !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-            font-size: ${activePaper.fontSize} !important;
-            line-height: 1.35 !important;
-            box-shadow: none !important;
-            border: ${
-              activePaper.isThermal ? "1px dashed #000000" : "2px solid #111111"
-            } !important;
-            border-radius: 0 !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-            page-break-after: avoid !important;
-            break-after: avoid !important;
-            overflow: hidden !important;
-          }
-
-          #zamora-teacher-single-page-print * {
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-          }
-
-          .no-print {
-            display: none !important;
-          }
-        }
-      `}</style>
-
-      {/* HIDDEN ON SCREEN — FULL-SIZE SINGLE-PAGE TEACHER SALARY VOUCHER */}
+      {/* HIDDEN TEMPLATE FOR ISOLATED SINGLE-SHEET PRINT ENGINE */}
       <div
-        id="zamora-teacher-single-page-print"
+        ref={printSheetRef}
         style={{
           display: "none",
-          fontFamily: activePaper.isThermal
-            ? '"Courier New", Courier, monospace'
-            : 'Inter, ui-sans-serif, system-ui, -apple-system, sans-serif',
         }}
       >
         {/* TOP HEADER & TEACHER PROFILE */}
@@ -908,8 +992,8 @@ export default function TeacherMasterSalaryModal({
               borderBottom: activePaper.isThermal
                 ? "1.5px dashed #000"
                 : "2px solid #111",
-              paddingBottom: activePaper.isThermal ? 5 : 8,
-              marginBottom: activePaper.isThermal ? 6 : 10,
+              paddingBottom: activePaper.isThermal ? 4 : 6,
+              marginBottom: activePaper.isThermal ? 5 : 8,
             }}
           >
             <div
@@ -931,9 +1015,11 @@ export default function TeacherMasterSalaryModal({
             >
               OFFICIAL TEACHER SALARY &amp; ADVANCE VOUCHER
             </div>
-            <div style={{ fontSize: "0.86em", marginTop: 2 }}>
+            <div style={{ fontSize: "0.86em", marginTop: 1 }}>
               Issued: {new Date().toLocaleString("en-PK")}
-              {lastVoucherSummary ? ` • Voucher: ${lastVoucherSummary.voucherNo}` : ""}
+              {lastVoucherSummary
+                ? ` • #${lastVoucherSummary.voucherNo}`
+                : ""}
             </div>
           </div>
 
@@ -942,25 +1028,28 @@ export default function TeacherMasterSalaryModal({
               width: "100%",
               display: "grid",
               gridTemplateColumns: activePaper.isThermal ? "1fr" : "1fr 1fr",
-              gap: activePaper.isThermal ? "2px" : "5px 16px",
+              gap: activePaper.isThermal ? "1.5px" : "4px 12px",
+              background: activePaper.isThermal ? "transparent" : "#f7f5f0",
+              border: activePaper.isThermal ? "none" : "1px solid #cccccc",
               borderBottom: activePaper.isThermal
-                ? "1px dashed #000"
-                : "1.5px solid #222",
-              paddingBottom: activePaper.isThermal ? 5 : 8,
-              marginBottom: activePaper.isThermal ? 6 : 10,
+                ? "1.5px dashed #000"
+                : "1px solid #cccccc",
+              padding: activePaper.isThermal ? "0 0 4px 0" : "6px 8px",
+              marginBottom: activePaper.isThermal ? 5 : 8,
             }}
           >
             <div>
-              <strong>Teacher Name:</strong> {teacher.full_name || "—"}
+              <strong>Teacher:</strong> {teacher.full_name || "—"}
             </div>
             <div>
-              <strong>Father / Guardian:</strong> {teacher.father_name || "—"}
+              <strong>Father:</strong> {teacher.father_name || "—"}
             </div>
             <div>
-              <strong>Staff ID:</strong> {teacher.employee_id || teacher.id.slice(0, 8)}
+              <strong>Staff ID:</strong>{" "}
+              {teacher.employee_id || teacher.id.slice(0, 8)}
             </div>
             <div>
-              <strong>Designation / Subject:</strong>{" "}
+              <strong>Role:</strong>{" "}
               {teacher.designation || teacher.subject || "Faculty"}
             </div>
             {!activePaper.isThermal && (
@@ -969,7 +1058,7 @@ export default function TeacherMasterSalaryModal({
                   <strong>Username:</strong> {teacher.username || "—"}
                 </div>
                 <div>
-                  <strong>Base Monthly Salary:</strong> Rs.{" "}
+                  <strong>Monthly Salary:</strong> Rs.{" "}
                   {Number(teacher.monthly_salary || 0).toLocaleString("en-PK")}
                 </div>
               </>
@@ -977,21 +1066,30 @@ export default function TeacherMasterSalaryModal({
           </div>
         </div>
 
-        {/* MIDDLE SALARY LEDGER TABLE */}
-        <div style={{ width: "100%", flexGrow: 1 }}>
+        {/* MIDDLE SALARY LEDGER TABLE (FLEX: 1 TO FILL PAGE HEIGHT CLEANLY) */}
+        <div
+          style={{
+            width: "100%",
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-start",
+            marginBottom: activePaper.isThermal ? 5 : 8,
+          }}
+        >
           <table
             style={{
               width: "100%",
               borderCollapse: "collapse",
-              marginBottom: activePaper.isThermal ? 6 : 10,
+              fontSize: "0.94em",
             }}
           >
             <thead>
               <tr
                 style={{
-                  borderTop: "1px solid #000",
+                  borderTop: "1.5px solid #000",
                   borderBottom: "1.5px solid #000",
-                  background: activePaper.isThermal ? "transparent" : "#f3f3f3",
+                  background: activePaper.isThermal ? "transparent" : "#ece7dc",
                   textAlign: "left",
                 }}
               >
@@ -1004,7 +1102,7 @@ export default function TeacherMasterSalaryModal({
                     textAlign: "right",
                   }}
                 >
-                  Net (Rs.)
+                  Net
                 </th>
                 <th
                   style={{
@@ -1012,7 +1110,7 @@ export default function TeacherMasterSalaryModal({
                     textAlign: "right",
                   }}
                 >
-                  Paid (Rs.)
+                  Paid
                 </th>
                 <th
                   style={{
@@ -1020,79 +1118,88 @@ export default function TeacherMasterSalaryModal({
                     textAlign: "right",
                   }}
                 >
-                  Rem. (Rs.)
+                  Rem.
                 </th>
               </tr>
             </thead>
             <tbody>
-              {salaryRecords.length === 0 ? (
+              {visiblePrintRows.length === 0 ? (
                 <tr>
                   <td colSpan={4} style={{ padding: activePaper.cellPadding }}>
                     No salary records recorded yet.
                   </td>
                 </tr>
               ) : (
-                salaryRecords
-                  .slice(0, activePaper.isThermal ? 10 : 16)
-                  .map((r) => {
-                    const isAdv =
-                      r.status.toLowerCase() === "advance" ||
-                      r.title.toLowerCase().includes("advance salary");
-                    const net = Math.max(
-                      0,
-                      Number(r.amount || 0) +
-                        Number(r.bonus || 0) -
-                        Number(r.deduction || 0)
-                    );
-                    const paid = isAdv
-                      ? Number(r.paid_amount || r.amount || 0)
-                      : r.status.toLowerCase() === "paid"
-                      ? net
-                      : Math.min(net, Number(r.paid_amount || 0));
-                    const rem = isAdv ? 0 : Math.max(0, net - paid);
+                visiblePrintRows.map((r) => {
+                  const isAdv =
+                    r.status.toLowerCase() === "advance" ||
+                    r.title.toLowerCase().includes("advance salary");
+                  const net = Math.max(
+                    0,
+                    Number(r.amount || 0) +
+                      Number(r.bonus || 0) -
+                      Number(r.deduction || 0)
+                  );
+                  const paid = isAdv
+                    ? Number(r.paid_amount || r.amount || 0)
+                    : r.status.toLowerCase() === "paid"
+                    ? net
+                    : Math.min(net, Number(r.paid_amount || 0));
+                  const rem = isAdv ? 0 : Math.max(0, net - paid);
 
-                    return (
-                      <tr
-                        key={r.id}
-                        style={{ borderBottom: "1px dotted #888" }}
+                  return (
+                    <tr
+                      key={r.id}
+                      style={{ borderBottom: "1px solid #d4d4d4" }}
+                    >
+                      <td style={{ padding: activePaper.cellPadding }}>
+                        <strong>{isAdv ? "Advance Salary" : r.title}</strong>
+                        {r.month ? ` (${r.month})` : ""}
+                      </td>
+                      <td
+                        style={{
+                          padding: activePaper.cellPadding,
+                          textAlign: "right",
+                        }}
                       >
-                        <td style={{ padding: activePaper.cellPadding }}>
-                          <strong>
-                            {isAdv ? "Advance Salary" : r.title}
-                          </strong>
-                          {r.month ? ` (${r.month})` : ""}
-                        </td>
-                        <td
-                          style={{
-                            padding: activePaper.cellPadding,
-                            textAlign: "right",
-                          }}
-                        >
-                          {net.toLocaleString("en-PK")}
-                        </td>
-                        <td
-                          style={{
-                            padding: activePaper.cellPadding,
-                            textAlign: "right",
-                          }}
-                        >
-                          {paid.toLocaleString("en-PK")}
-                        </td>
-                        <td
-                          style={{
-                            padding: activePaper.cellPadding,
-                            textAlign: "right",
-                            fontWeight: 800,
-                          }}
-                        >
-                          {isAdv ? "ADV" : rem.toLocaleString("en-PK")}
-                        </td>
-                      </tr>
-                    );
-                  })
+                        {net.toLocaleString("en-PK")}
+                      </td>
+                      <td
+                        style={{
+                          padding: activePaper.cellPadding,
+                          textAlign: "right",
+                        }}
+                      >
+                        {paid.toLocaleString("en-PK")}
+                      </td>
+                      <td
+                        style={{
+                          padding: activePaper.cellPadding,
+                          textAlign: "right",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {isAdv ? "ADV" : rem.toLocaleString("en-PK")}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
+
+          {salaryRecords.length > visiblePrintRows.length && (
+            <div
+              style={{
+                fontSize: "0.82em",
+                marginTop: 4,
+                fontStyle: "italic",
+              }}
+            >
+              Showing latest {visiblePrintRows.length} of {salaryRecords.length}{" "}
+              entries (full cumulative totals calculated below).
+            </div>
+          )}
         </div>
 
         {/* BOTTOM SUMMARY BOX */}
@@ -1100,14 +1207,12 @@ export default function TeacherMasterSalaryModal({
           <div
             style={{
               width: "100%",
-              borderTop: activePaper.isThermal
+              border: activePaper.isThermal
                 ? "1.5px dashed #000"
-                : "2px solid #000",
-              borderBottom: activePaper.isThermal
-                ? "1.5px dashed #000"
-                : "2px solid #000",
-              padding: activePaper.isThermal ? "5px 2px" : "8px 6px",
-              marginBottom: activePaper.isThermal ? 5 : 8,
+                : "1.5px solid #111",
+              background: activePaper.isThermal ? "transparent" : "#faf8f3",
+              padding: activePaper.isThermal ? "4px 4px" : "7px 10px",
+              marginBottom: activePaper.isThermal ? 4 : 6,
             }}
           >
             <div
@@ -1183,9 +1288,9 @@ export default function TeacherMasterSalaryModal({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                fontSize: "1.14em",
-                marginTop: 4,
-                paddingTop: 4,
+                fontSize: "1.12em",
+                marginTop: 3,
+                paddingTop: 3,
                 borderTop: "1.5px solid #000",
               }}
             >
@@ -1196,18 +1301,29 @@ export default function TeacherMasterSalaryModal({
             </div>
           </div>
 
-          <div style={{ textAlign: "center", fontSize: "0.84em" }}>
+          <div
+            style={{
+              textAlign: "center",
+              fontSize: "0.82em",
+              paddingTop: 3,
+              borderTop: activePaper.isThermal
+                ? "1px dashed #000"
+                : "1px solid #bbb",
+            }}
+          >
             <div>
-              <strong>Computer-Generated Official Salary Voucher</strong> — No physical signature required.
+              <strong>Computer-Generated Official Salary Voucher</strong> — Valid
+              without physical signature or stamp.
             </div>
-            <div>ZAMORA School &amp; College Management System</div>
+            <div>
+              {institutionName} • ZAMORA School &amp; College ERP
+            </div>
           </div>
         </div>
       </div>
 
       {/* ON-SCREEN INTERACTIVE TEACHER SALARY MODAL */}
       <div
-        className="no-print"
         style={{
           width: "100%",
           maxWidth: 1040,
@@ -1259,7 +1375,7 @@ export default function TeacherMasterSalaryModal({
               {teacher.full_name || "Teacher Record"}
             </h2>
             <p style={{ margin: 0, fontSize: 12.5, color: "#6d5c46" }}>
-              Teacher profile is read-only • Record received salaries, partial payouts &amp; next-month advance salaries
+              Teacher profile is read-only • Single-copy isolated print fits A4, A5, A6 &amp; Thermal 80mm / 58mm
             </p>
           </div>
 
@@ -1306,9 +1422,9 @@ export default function TeacherMasterSalaryModal({
                   cursor: "pointer",
                 }}
               >
-                <option value="A4">A4 Full Page</option>
-                <option value="A5">A5 Full Page</option>
-                <option value="A6">A6 Full Page</option>
+                <option value="A4">A4 Page (210 × 297mm)</option>
+                <option value="A5">A5 Slip (148 × 210mm)</option>
+                <option value="A6">A6 Mini (105 × 148mm)</option>
                 <option value="THERMAL_80">Thermal 80mm POS</option>
                 <option value="THERMAL_58">Thermal 58mm POS</option>
               </select>
@@ -1351,7 +1467,7 @@ export default function TeacherMasterSalaryModal({
                 cursor: "pointer",
               }}
             >
-              <Printer size={15} /> Print Salary Slip (
+              <Printer size={15} /> Print 1-Copy (
               {printSize.replace("THERMAL_", "")})
             </button>
 
