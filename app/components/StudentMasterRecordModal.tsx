@@ -86,56 +86,80 @@ const PAPER_CONFIG: Record<
     label: string;
     pageRule: string;
     widthCss: string;
+    heightCss: string;
     fontSize: string;
     headingSize: string;
+    subHeadingSize: string;
+    rowPadding: string;
     padding: string;
     isThermal: boolean;
+    maxRows: number;
   }
 > = {
   A4: {
-    label: "A4 Page (210mm)",
-    pageRule: "A4 portrait; margin: 8mm;",
-    widthCss: "194mm",
-    fontSize: "11px",
-    headingSize: "16px",
-    padding: "10px 12px",
+    label: "A4 Page (210 × 297mm)",
+    pageRule: "A4 portrait; margin: 7mm;",
+    widthCss: "196mm",
+    heightCss: "283mm",
+    fontSize: "12px",
+    headingSize: "20px",
+    subHeadingSize: "12.5px",
+    rowPadding: "7px 8px",
+    padding: "14px 16px",
     isThermal: false,
+    maxRows: 18,
   },
   A5: {
-    label: "A5 Slip (148mm)",
-    pageRule: "A5 portrait; margin: 6mm;",
-    widthCss: "136mm",
-    fontSize: "10px",
-    headingSize: "14px",
-    padding: "8px 10px",
+    label: "A5 Slip (148 × 210mm)",
+    pageRule: "A5 portrait; margin: 5mm;",
+    widthCss: "138mm",
+    heightCss: "200mm",
+    fontSize: "10.5px",
+    headingSize: "16px",
+    subHeadingSize: "11px",
+    rowPadding: "5px 6px",
+    padding: "10px 12px",
     isThermal: false,
+    maxRows: 13,
   },
   A6: {
-    label: "A6 Mini (105mm)",
+    label: "A6 Mini (105 × 148mm)",
     pageRule: "A6 portrait; margin: 4mm;",
     widthCss: "97mm",
-    fontSize: "8.8px",
-    headingSize: "12px",
-    padding: "6px 7px",
+    heightCss: "140mm",
+    fontSize: "9px",
+    headingSize: "13px",
+    subHeadingSize: "9.5px",
+    rowPadding: "3.5px 4px",
+    padding: "7px 8px",
     isThermal: false,
+    maxRows: 9,
   },
   THERMAL_80: {
     label: "Thermal 80mm POS",
     pageRule: "80mm auto; margin: 2mm;",
-    widthCss: "74mm",
-    fontSize: "8.5px",
-    headingSize: "11.5px",
-    padding: "4px 5px",
+    widthCss: "75mm",
+    heightCss: "auto",
+    fontSize: "9px",
+    headingSize: "12.5px",
+    subHeadingSize: "9.5px",
+    rowPadding: "3px 2px",
+    padding: "6px 6px",
     isThermal: true,
+    maxRows: 12,
   },
   THERMAL_58: {
     label: "Thermal 58mm POS",
     pageRule: "58mm auto; margin: 1.5mm;",
-    widthCss: "53mm",
-    fontSize: "7.8px",
-    headingSize: "10.5px",
-    padding: "3px 4px",
+    widthCss: "54mm",
+    heightCss: "auto",
+    fontSize: "8px",
+    headingSize: "11px",
+    subHeadingSize: "8.5px",
+    rowPadding: "2.5px 1px",
+    padding: "5px 5px",
     isThermal: true,
+    maxRows: 10,
   },
 };
 
@@ -821,6 +845,7 @@ export default function StudentMasterRecordModal({
   }
 
   const activePaper = PAPER_CONFIG[printSize];
+  const visiblePrintRows = feeRecords.slice(-activePaper.maxRows);
 
   return (
     <div
@@ -837,7 +862,7 @@ export default function StudentMasterRecordModal({
         overflowY: "auto",
       }}
     >
-      {/* DYNAMIC SINGLE-PAGE MULTI-SIZE PRINT ENGINE (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
+      {/* FULL-PAGE SINGLE-SHEET PRINT ENGINE (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
       <style>{`
         @media print {
           @page {
@@ -849,7 +874,9 @@ export default function StudentMasterRecordModal({
             padding: 0 !important;
             background: #ffffff !important;
             width: 100% !important;
-            height: auto !important;
+            height: ${activePaper.isThermal ? "auto" : "100%"} !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
 
           body * {
@@ -862,21 +889,27 @@ export default function StudentMasterRecordModal({
           }
 
           #zamora-single-page-print-sheet {
-            display: block !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
             position: fixed !important;
             left: 0 !important;
             top: 0 !important;
             width: ${activePaper.widthCss} !important;
             max-width: ${activePaper.widthCss} !important;
+            height: ${activePaper.heightCss} !important;
+            min-height: ${activePaper.heightCss} !important;
+            max-height: ${activePaper.heightCss} !important;
             padding: ${activePaper.padding} !important;
             margin: 0 auto !important;
             background: #ffffff !important;
             color: #000000 !important;
             font-size: ${activePaper.fontSize} !important;
-            line-height: 1.28 !important;
+            line-height: 1.32 !important;
+            box-sizing: border-box !important;
             box-shadow: none !important;
             border: ${
-              activePaper.isThermal ? "1px dashed #000000" : "1.5px solid #222222"
+              activePaper.isThermal ? "1.5px dashed #000000" : "2px solid #1a1a1a"
             } !important;
             border-radius: 0 !important;
             page-break-inside: avoid !important;
@@ -887,6 +920,7 @@ export default function StudentMasterRecordModal({
           }
 
           #zamora-single-page-print-sheet * {
+            box-sizing: border-box !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
@@ -897,7 +931,7 @@ export default function StudentMasterRecordModal({
         }
       `}</style>
 
-      {/* HIDDEN ON SCREEN — STRICT SINGLE-PAGE PRINT VOUCHER (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
+      {/* HIDDEN ON SCREEN — FULL-PAGE SINGLE-SHEET PRINT VOUCHER (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
       <div
         id="zamora-single-page-print-sheet"
         style={{
@@ -907,209 +941,343 @@ export default function StudentMasterRecordModal({
             : 'Inter, ui-sans-serif, system-ui, -apple-system, sans-serif',
         }}
       >
-        {/* Header */}
-        <div
-          style={{
-            textAlign: "center",
-            borderBottom: activePaper.isThermal
-              ? "1px dashed #000"
-              : "1.5px solid #111",
-            paddingBottom: 4,
-            marginBottom: 5,
-          }}
-        >
+        {/* TOP SECTION: INSTITUTION HEADER + STUDENT VERIFIED PROFILE */}
+        <div>
           <div
             style={{
-              fontWeight: 900,
-              fontSize: activePaper.headingSize,
-              letterSpacing: "0.04em",
-              textTransform: "uppercase",
+              textAlign: "center",
+              borderBottom: activePaper.isThermal
+                ? "1.5px dashed #000"
+                : "2px solid #111",
+              paddingBottom: activePaper.isThermal ? 5 : 8,
+              marginBottom: activePaper.isThermal ? 6 : 10,
             }}
           >
-            {institutionName}
-          </div>
-          <div style={{ fontWeight: 700, fontSize: "0.9em" }}>
-            OFFICIAL FEE &amp; RECEIVABLE SLIP
-          </div>
-          <div style={{ fontSize: "0.82em" }}>
-            Date: {new Date().toLocaleString("en-PK")}
-            {lastReceiptSummary ? ` • ${lastReceiptSummary.receiptNo}` : ""}
-          </div>
-        </div>
-
-        {/* Student Info Compact Block */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: activePaper.isThermal ? "1fr" : "1fr 1fr",
-            gap: activePaper.isThermal ? "1px" : "2px 10px",
-            borderBottom: activePaper.isThermal
-              ? "1px dashed #000"
-              : "1px solid #333",
-            paddingBottom: 4,
-            marginBottom: 5,
-          }}
-        >
-          <div>
-            <strong>Student:</strong> {student.full_name || "—"}
-          </div>
-          <div>
-            <strong>Father:</strong>{" "}
-            {student.father_name || student.guardian_name || "—"}
-          </div>
-          <div>
-            <strong>Adm / Roll:</strong> {student.admission_no || "—"} /{" "}
-            {student.roll_no || "—"}
-          </div>
-          <div>
-            <strong>Class:</strong> {student.class_name || "Unassigned"}
-          </div>
-          {!activePaper.isThermal && (
-            <>
-              <div>
-                <strong>Username:</strong> {student.username || "—"}
-              </div>
-              <div>
-                <strong>Attendance:</strong> {attendance.presentDays}/
-                {attendance.totalDays} ({attendance.percentage}%)
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* Fee Ledger Compact Table */}
-        <table
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            marginBottom: 5,
-            fontSize: "0.92em",
-          }}
-        >
-          <thead>
-            <tr
+            <div
               style={{
-                borderBottom: "1px solid #000",
-                textAlign: "left",
+                fontWeight: 900,
+                fontSize: activePaper.headingSize,
+                letterSpacing: "0.05em",
+                textTransform: "uppercase",
               }}
             >
-              <th style={{ padding: "2px 2px" }}>Fee / Month</th>
-              <th style={{ padding: "2px 2px", textAlign: "right" }}>Net</th>
-              <th style={{ padding: "2px 2px", textAlign: "right" }}>Paid</th>
-              <th style={{ padding: "2px 2px", textAlign: "right" }}>Rem.</th>
-            </tr>
-          </thead>
-          <tbody>
-            {feeRecords.length === 0 ? (
-              <tr>
-                <td colSpan={4} style={{ padding: "4px 2px" }}>
-                  No fee entries recorded.
-                </td>
-              </tr>
-            ) : (
-              feeRecords.slice(0, activePaper.isThermal ? 8 : 14).map((f) => {
-                const net = Math.max(
-                  0,
-                  Number(f.amount || 0) - Number(f.discount || 0)
-                );
-                const paid =
-                  f.status.toLowerCase() === "paid"
-                    ? net
-                    : Math.min(net, Number(f.paid_amount || 0));
-                const rem = Math.max(0, net - paid);
-                return (
-                  <tr
-                    key={f.id}
-                    style={{ borderBottom: "1px dotted #999" }}
-                  >
-                    <td style={{ padding: "2px 2px" }}>
-                      {f.title || f.fee_type || "Tuition"}
-                      {f.month ? ` (${f.month})` : ""}
-                    </td>
-                    <td style={{ padding: "2px 2px", textAlign: "right" }}>
-                      {net.toLocaleString("en-PK")}
-                    </td>
-                    <td style={{ padding: "2px 2px", textAlign: "right" }}>
-                      {paid.toLocaleString("en-PK")}
-                    </td>
-                    <td
-                      style={{
-                        padding: "2px 2px",
-                        textAlign: "right",
-                        fontWeight: 800,
-                      }}
-                    >
-                      {rem.toLocaleString("en-PK")}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+              {institutionName}
+            </div>
+            <div
+              style={{
+                fontWeight: 800,
+                fontSize: activePaper.subHeadingSize,
+                marginTop: 2,
+              }}
+            >
+              OFFICIAL STUDENT FEE &amp; RECEIVABLE STATEMENT
+            </div>
+            <div style={{ fontSize: "0.86em", marginTop: 2 }}>
+              Issued: {new Date().toLocaleString("en-PK")}
+              {lastReceiptSummary
+                ? `  •  Receipt #: ${lastReceiptSummary.receiptNo}`
+                : ""}
+            </div>
+          </div>
 
-        {/* Auto-Calculated Totals Summary Box */}
-        <div
-          style={{
-            borderTop: activePaper.isThermal
-              ? "1px dashed #000"
-              : "1.5px solid #000",
-            borderBottom: activePaper.isThermal
-              ? "1px dashed #000"
-              : "1.5px solid #000",
-            padding: "4px 2px",
-            marginBottom: 4,
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>Total Billed Fee:</span>
-            <strong>Rs. {totals.totalBilled.toLocaleString("en-PK")}</strong>
-          </div>
-          {totals.totalDiscount > 0 && (
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>Concession / Discount:</span>
-              <strong>
-                - Rs. {totals.totalDiscount.toLocaleString("en-PK")}
-              </strong>
-            </div>
-          )}
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>Total Received (Paid):</span>
-            <strong>Rs. {totals.totalPaid.toLocaleString("en-PK")}</strong>
-          </div>
-          {lastReceiptSummary && (
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span>
-                Received Today ({lastReceiptSummary.method}):
-              </span>
-              <strong>
-                Rs. {lastReceiptSummary.receivedNow.toLocaleString("en-PK")}
-              </strong>
-            </div>
-          )}
+          {/* Student Info Grid */}
           <div
             style={{
-              display: "flex",
-              justifyContent: "space-between",
-              fontSize: "1.1em",
-              marginTop: 2,
-              paddingTop: 2,
-              borderTop: "1px solid #000",
+              display: "grid",
+              gridTemplateColumns: activePaper.isThermal ? "1fr" : "1fr 1fr",
+              gap: activePaper.isThermal ? "2px" : "5px 14px",
+              background: activePaper.isThermal ? "transparent" : "#f7f5f0",
+              border: activePaper.isThermal
+                ? "none"
+                : "1px solid #cccccc",
+              borderBottom: activePaper.isThermal
+                ? "1.5px dashed #000"
+                : "1px solid #cccccc",
+              padding: activePaper.isThermal ? "0 0 5px 0" : "7px 10px",
+              marginBottom: activePaper.isThermal ? 6 : 10,
             }}
           >
-            <strong>REMAINING RECEIVABLE:</strong>
-            <strong>
-              Rs. {totals.netReceivable.toLocaleString("en-PK")}
-            </strong>
+            <div>
+              <strong>Student Name:</strong> {student.full_name || "—"}
+            </div>
+            <div>
+              <strong>Father Name:</strong>{" "}
+              {student.father_name || student.guardian_name || "—"}
+            </div>
+            <div>
+              <strong>Adm / Roll No:</strong> {student.admission_no || "—"} /{" "}
+              {student.roll_no || "—"}
+            </div>
+            <div>
+              <strong>Class / Section:</strong>{" "}
+              {student.class_name || "Unassigned"}
+            </div>
+            {!activePaper.isThermal && (
+              <>
+                <div>
+                  <strong>Portal Username:</strong> {student.username || "—"}
+                </div>
+                <div>
+                  <strong>Attendance:</strong> {attendance.presentDays}/
+                  {attendance.totalDays} Days ({attendance.percentage}%)
+                </div>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Computer-Generated Footer (No Signature Needed) */}
-        <div style={{ textAlign: "center", fontSize: "0.8em" }}>
-          <div>
-            <strong>Computer-Generated Slip</strong> — No physical signature required.
+        {/* MIDDLE SECTION (FLEX: 1): EXPANDS TO FILL PAGE HEIGHT CLEANLY */}
+        <div
+          style={{
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-start",
+            marginBottom: activePaper.isThermal ? 6 : 10,
+          }}
+        >
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: "0.94em",
+            }}
+          >
+            <thead>
+              <tr
+                style={{
+                  background: activePaper.isThermal ? "transparent" : "#ece7dc",
+                  borderTop: "1.5px solid #000",
+                  borderBottom: "1.5px solid #000",
+                  textAlign: "left",
+                }}
+              >
+                <th style={{ padding: activePaper.rowPadding }}>
+                  Fee Head / Month
+                </th>
+                {!activePaper.isThermal && (
+                  <th
+                    style={{
+                      padding: activePaper.rowPadding,
+                      textAlign: "right",
+                    }}
+                  >
+                    Billed
+                  </th>
+                )}
+                <th
+                  style={{
+                    padding: activePaper.rowPadding,
+                    textAlign: "right",
+                  }}
+                >
+                  Net
+                </th>
+                <th
+                  style={{
+                    padding: activePaper.rowPadding,
+                    textAlign: "right",
+                  }}
+                >
+                  Paid
+                </th>
+                <th
+                  style={{
+                    padding: activePaper.rowPadding,
+                    textAlign: "right",
+                  }}
+                >
+                  Rem.
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visiblePrintRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={activePaper.isThermal ? 4 : 5}
+                    style={{ padding: activePaper.rowPadding }}
+                  >
+                    No fee entries recorded.
+                  </td>
+                </tr>
+              ) : (
+                visiblePrintRows.map((f) => {
+                  const net = Math.max(
+                    0,
+                    Number(f.amount || 0) - Number(f.discount || 0)
+                  );
+                  const paid =
+                    f.status.toLowerCase() === "paid"
+                      ? net
+                      : Math.min(net, Number(f.paid_amount || 0));
+                  const rem = Math.max(0, net - paid);
+                  return (
+                    <tr
+                      key={f.id}
+                      style={{ borderBottom: "1px solid #d4d4d4" }}
+                    >
+                      <td style={{ padding: activePaper.rowPadding }}>
+                        <strong>{f.title || f.fee_type || "Tuition"}</strong>
+                        {f.month ? ` (${f.month})` : ""}
+                      </td>
+                      {!activePaper.isThermal && (
+                        <td
+                          style={{
+                            padding: activePaper.rowPadding,
+                            textAlign: "right",
+                          }}
+                        >
+                          {Number(f.amount || 0).toLocaleString("en-PK")}
+                        </td>
+                      )}
+                      <td
+                        style={{
+                          padding: activePaper.rowPadding,
+                          textAlign: "right",
+                        }}
+                      >
+                        {net.toLocaleString("en-PK")}
+                      </td>
+                      <td
+                        style={{
+                          padding: activePaper.rowPadding,
+                          textAlign: "right",
+                        }}
+                      >
+                        {paid.toLocaleString("en-PK")}
+                      </td>
+                      <td
+                        style={{
+                          padding: activePaper.rowPadding,
+                          textAlign: "right",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {rem.toLocaleString("en-PK")}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+
+          {feeRecords.length > visiblePrintRows.length && (
+            <div
+              style={{
+                fontSize: "0.82em",
+                marginTop: 4,
+                fontStyle: "italic",
+              }}
+            >
+              Showing latest {visiblePrintRows.length} of {feeRecords.length}{" "}
+              entries (full cumulative totals calculated below).
+            </div>
+          )}
+        </div>
+
+        {/* BOTTOM SECTION: CUMULATIVE SUMMARY BOX + COMPUTER-GENERATED FOOTER */}
+        <div>
+          <div
+            style={{
+              border: activePaper.isThermal
+                ? "1.5px dashed #000"
+                : "1.5px solid #111",
+              background: activePaper.isThermal ? "transparent" : "#faf8f3",
+              padding: activePaper.isThermal ? "5px 4px" : "8px 12px",
+              marginBottom: activePaper.isThermal ? 5 : 8,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                marginBottom: 2,
+              }}
+            >
+              <span>Total Gross Fee Billed:</span>
+              <strong>Rs. {totals.totalBilled.toLocaleString("en-PK")}</strong>
+            </div>
+
+            {totals.totalDiscount > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  marginBottom: 2,
+                }}
+              >
+                <span>Concession / Discount:</span>
+                <strong>
+                  - Rs. {totals.totalDiscount.toLocaleString("en-PK")}
+                </strong>
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                marginBottom: 2,
+              }}
+            >
+              <span>Total Received (Paid):</span>
+              <strong>Rs. {totals.totalPaid.toLocaleString("en-PK")}</strong>
+            </div>
+
+            {lastReceiptSummary && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  marginBottom: 2,
+                }}
+              >
+                <span>
+                  Paid Today ({lastReceiptSummary.method}):
+                </span>
+                <strong>
+                  Rs. {lastReceiptSummary.receivedNow.toLocaleString("en-PK")}
+                </strong>
+              </div>
+            )}
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                fontSize: "1.14em",
+                marginTop: 4,
+                paddingTop: 4,
+                borderTop: "1.5px solid #000",
+              }}
+            >
+              <strong>REMAINING RECEIVABLE BALANCE:</strong>
+              <strong>
+                Rs. {totals.netReceivable.toLocaleString("en-PK")}
+              </strong>
+            </div>
           </div>
-          <div>ZAMORA School &amp; College Management System</div>
+
+          <div
+            style={{
+              textAlign: "center",
+              fontSize: "0.84em",
+              paddingTop: 3,
+              borderTop: activePaper.isThermal
+                ? "1px dashed #000"
+                : "1px solid #bbb",
+            }}
+          >
+            <div>
+              <strong>Computer-Generated Statement</strong> — Valid without
+              physical signature or stamp.
+            </div>
+            <div>
+              {institutionName} • Powered by ZAMORA School &amp; College ERP
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1167,7 +1335,7 @@ export default function StudentMasterRecordModal({
               {student.full_name || "Student Record"}
             </h2>
             <p style={{ margin: 0, fontSize: 12.5, color: "#6d5c46" }}>
-              Student profile is read-only • Single-page print fits A4, A5, A6 &amp; Thermal POS printers
+              Student profile is read-only • Full-page single-sheet print fits A4, A5, A6 &amp; Thermal POS printers
             </p>
           </div>
 
@@ -1199,7 +1367,7 @@ export default function StudentMasterRecordModal({
                   whiteSpace: "nowrap",
                 }}
               >
-                1-Page Size:
+                Full-Page Size:
               </span>
               <select
                 value={printSize}
@@ -1215,9 +1383,9 @@ export default function StudentMasterRecordModal({
                   cursor: "pointer",
                 }}
               >
-                <option value="A4">A4 Page (210mm)</option>
-                <option value="A5">A5 Slip (148mm)</option>
-                <option value="A6">A6 Mini (105mm)</option>
+                <option value="A4">A4 Page (210 × 297mm)</option>
+                <option value="A5">A5 Slip (148 × 210mm)</option>
+                <option value="A6">A6 Mini (105 × 148mm)</option>
                 <option value="THERMAL_80">Thermal 80mm POS</option>
                 <option value="THERMAL_58">Thermal 58mm POS</option>
               </select>
@@ -1260,7 +1428,7 @@ export default function StudentMasterRecordModal({
                 cursor: "pointer",
               }}
             >
-              <Printer size={15} /> Print 1-Page Slip ({printSize.replace("THERMAL_", "")})
+              <Printer size={15} /> Print Full Page ({printSize.replace("THERMAL_", "")})
             </button>
 
             <button
@@ -1864,7 +2032,7 @@ export default function StudentMasterRecordModal({
                   cursor: "pointer",
                 }}
               >
-                <Printer size={14} /> Print 1-Page Receipt Now
+                <Printer size={14} /> Print Full-Page Receipt Now
               </button>
             </div>
             <div
