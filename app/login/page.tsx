@@ -102,28 +102,21 @@ function OfficialZamoraCrest({ size = 58 }: { size?: number }) {
         </linearGradient>
       </defs>
 
-      {/* Outer Shield Body */}
       <path
         d="M40 5C49 11 59 13 67 13V41C67 59 55 71 40 78C25 71 13 59 13 41V13C21 13 31 11 40 5Z"
         fill="url(#zamoraNavyBody)"
         stroke="url(#zamoraSilverRim)"
         strokeWidth="3"
       />
-
-      {/* Inner Academic Trim */}
       <path
         d="M40 10C48 15 56 17 62.5 17V40.5C62.5 55.8 52.3 66.2 40 72.5C27.7 66.2 17.5 55.8 17.5 40.5V17C24 17 32 15 40 10Z"
         stroke="rgba(255,255,255,0.28)"
         strokeWidth="1.1"
       />
-
-      {/* Crest Star */}
       <polygon
         points="40,14 41.4,17.5 45.2,17.7 42.2,20 43.2,23.6 40,21.6 36.8,23.6 37.8,20 34.8,17.7 38.6,17.5"
         fill="#FFFFFF"
       />
-
-      {/* Bold Geometric Z */}
       <path
         d="M28 26.5H52L28 46.5H52"
         stroke="#FFFFFF"
@@ -131,8 +124,6 @@ function OfficialZamoraCrest({ size = 58 }: { size?: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-
-      {/* Open Book */}
       <path
         d="M25 53C30 51 36 52 40 55C44 52 50 51 55 53V60C50 58 44 59 40 62C36 59 30 58 25 60V53Z"
         fill="#15224A"
@@ -148,8 +139,6 @@ function OfficialZamoraCrest({ size = 58 }: { size?: number }) {
         stroke="#FFFFFF"
         strokeWidth="1.5"
       />
-
-      {/* Bottom Ribbon Banner */}
       <path
         d="M17 64.5H63L60 72.5H20L17 64.5Z"
         fill="#0F193B"
@@ -242,7 +231,8 @@ export default function ZamoraLoginPage() {
       }
     }
 
-    router.push("/");
+    router.replace("/");
+    router.refresh();
   }
 
   async function handleSignIn(e: React.FormEvent) {
@@ -292,7 +282,7 @@ export default function ZamoraLoginPage() {
         return;
       }
 
-      // 2. ADMIN, TEACHER, STUDENT: Sign in with Username + Password via RPC
+      // 2. ADMIN, TEACHER, STUDENT: Resolve Username via RPC
       const { data: rpcRes, error: rpcErr } = await supabase.rpc(
         "zamora_portal_login",
         {
@@ -306,16 +296,7 @@ export default function ZamoraLoginPage() {
         throw new Error(`Authentication service error: ${rpcErr.message}`);
       }
 
-      if (rpcRes && rpcRes.ok) {
-        await saveSessionAndGo(
-          role,
-          rpcRes.record as Record<string, unknown>,
-          null
-        );
-        return;
-      }
-
-      // Fallback if username maps to an internal auth_email in login_credentials or user_login_accounts
+      // If username resolves to a Supabase Auth account (`try_auth_email`), sign in with Supabase Auth!
       if (rpcRes && rpcRes.try_auth_email) {
         const { data: authData, error: authErr } =
           await supabase.auth.signInWithPassword({
@@ -323,19 +304,34 @@ export default function ZamoraLoginPage() {
             password: cleanPass,
           });
 
-        if (!authErr && authData.user) {
-          await saveSessionAndGo(
-            role,
-            {
-              id: authData.user.id,
-              email: authData.user.email,
-              username: cleanId,
-              institution_id: rpcRes.institution_id ?? null,
-            },
-            authData.user.id
+        if (authErr || !authData.user) {
+          throw new Error(
+            `Invalid ${activeRole.label} username or password. Please check and try again.`
           );
-          return;
         }
+
+        const rec = (rpcRes.record as Record<string, unknown>) || {};
+        await saveSessionAndGo(
+          role,
+          {
+            ...rec,
+            id: authData.user.id,
+            email: authData.user.email,
+            username: cleanId,
+          },
+          authData.user.id
+        );
+        return;
+      }
+
+      // Otherwise direct DB match (institutions / students / login_credentials)
+      if (rpcRes && rpcRes.ok) {
+        await saveSessionAndGo(
+          role,
+          rpcRes.record as Record<string, unknown>,
+          null
+        );
+        return;
       }
 
       throw new Error(
@@ -367,7 +363,6 @@ export default function ZamoraLoginPage() {
         color: "#18223c",
       }}
     >
-      {/* MAIN AUTH CARD */}
       <div
         style={{
           width: "100%",
@@ -494,7 +489,6 @@ export default function ZamoraLoginPage() {
             </p>
           </div>
 
-          {/* ACCOUNT TYPE HEADER */}
           <div
             style={{
               display: "flex",
@@ -541,7 +535,6 @@ export default function ZamoraLoginPage() {
             </span>
           </div>
 
-          {/* RESPONSIVE 4-ROLE PILL BAR */}
           <div
             style={{
               display: "flex",
@@ -592,7 +585,6 @@ export default function ZamoraLoginPage() {
             )}
           </div>
 
-          {/* ERROR BANNER */}
           {errorMsg && (
             <div
               style={{
@@ -610,9 +602,7 @@ export default function ZamoraLoginPage() {
             </div>
           )}
 
-          {/* SIGN-IN FORM */}
           <form onSubmit={handleSignIn}>
-            {/* IDENTIFIER FIELD (EMAIL FOR OWNER, USERNAME FOR OTHERS) */}
             <div style={{ marginBottom: 15 }}>
               <label
                 style={{
@@ -673,7 +663,6 @@ export default function ZamoraLoginPage() {
               </div>
             </div>
 
-            {/* PASSWORD FIELD */}
             <div style={{ marginBottom: 20 }}>
               <label
                 style={{
@@ -749,7 +738,6 @@ export default function ZamoraLoginPage() {
               </div>
             </div>
 
-            {/* SUBMIT BUTTON */}
             <button
               type="submit"
               disabled={loading}
@@ -787,7 +775,6 @@ export default function ZamoraLoginPage() {
             </button>
           </form>
 
-          {/* FOOTER */}
           <div
             style={{
               marginTop: 20,
