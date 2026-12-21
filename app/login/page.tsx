@@ -36,7 +36,7 @@ const ROLE_CONFIG: Record<
     identifierLabel: "Owner Email or Username",
     identifierPlaceholder: "owner@zamora.edu.pk",
     passwordLabel: "Owner Master Password",
-    redirectPath: "/dashboard",
+    redirectPath: "/",
   },
   admin: {
     label: "Admin",
@@ -44,7 +44,7 @@ const ROLE_CONFIG: Record<
     identifierLabel: "Admin Username or Email",
     identifierPlaceholder: "admin01",
     passwordLabel: "Admin Access Code / Password",
-    redirectPath: "/dashboard",
+    redirectPath: "/",
   },
   teacher: {
     label: "Teacher",
@@ -52,7 +52,7 @@ const ROLE_CONFIG: Record<
     identifierLabel: "Teacher Portal Username",
     identifierPlaceholder: "teacher01",
     passwordLabel: "Faculty Password",
-    redirectPath: "/teacher",
+    redirectPath: "/",
   },
   student: {
     label: "Student",
@@ -60,82 +60,111 @@ const ROLE_CONFIG: Record<
     identifierLabel: "Student Portal Username",
     identifierPlaceholder: "shayan12345",
     passwordLabel: "Student Portal Password",
-    redirectPath: "/student",
+    redirectPath: "/",
   },
 };
 
-function ZamoraCrestLogo({ size = 46 }: { size?: number }) {
+function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox="0 0 80 84"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      aria-label="ZAMORA Official Emblem"
+      aria-label="ZAMORA Official Crest"
       style={{ flexShrink: 0 }}
     >
       <defs>
         <linearGradient
-          id="zamoraShieldGrad"
-          x1="8"
+          id="zamoraNavyBody"
+          x1="12"
+          y1="8"
+          x2="68"
+          y2="76"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#1B2A59" />
+          <stop offset="100%" stopColor="#0D1633" />
+        </linearGradient>
+        <linearGradient
+          id="zamoraSilverRim"
+          x1="10"
           y1="6"
-          x2="56"
-          y2="58"
+          x2="70"
+          y2="78"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#2A448C" />
-          <stop offset="100%" stopColor="#121E42" />
-        </linearGradient>
-        <linearGradient
-          id="zamoraTealAccent"
-          x1="14"
-          y1="44"
-          x2="50"
-          y2="18"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#0EA58C" />
-          <stop offset="100%" stopColor="#38D9B9" />
-        </linearGradient>
-        <linearGradient
-          id="zamoraGoldTrim"
-          x1="16"
-          y1="10"
-          x2="48"
-          y2="54"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#F7DC94" />
-          <stop offset="100%" stopColor="#C99B3B" />
+          <stop offset="0%" stopColor="#F5F7FA" />
+          <stop offset="50%" stopColor="#B8C2D6" />
+          <stop offset="100%" stopColor="#E6ECF5" />
         </linearGradient>
       </defs>
 
+      {/* Ornate Shield Crest */}
       <path
-        d="M32 4L54 12.5V30.5C54 45.2 44.6 56.4 32 60C19.4 56.4 10 45.2 10 30.5V12.5L32 4Z"
-        fill="url(#zamoraShieldGrad)"
-        stroke="url(#zamoraGoldTrim)"
-        strokeWidth="2.4"
+        d="M40 5C49 11 59 13 67 13V41C67 59 55 71 40 78C25 71 13 59 13 41V13C21 13 31 11 40 5Z"
+        fill="url(#zamoraNavyBody)"
+        stroke="url(#zamoraSilverRim)"
+        strokeWidth="3"
       />
       <path
-        d="M32 8.5L50 15.5V30.2C50 42.5 42.3 52 32 55.3C21.7 52 14 42.5 14 30.2V15.5L32 8.5Z"
-        stroke="rgba(255,255,255,0.18)"
-        strokeWidth="1"
+        d="M40 10C48 15 56 17 62.5 17V40.5C62.5 55.8 52.3 66.2 40 72.5C27.7 66.2 17.5 55.8 17.5 40.5V17C24 17 32 15 40 10Z"
+        stroke="rgba(255,255,255,0.28)"
+        strokeWidth="1.1"
       />
+
+      {/* Top Star */}
+      <polygon
+        points="40,14 41.4,17.5 45.2,17.7 42.2,20 43.2,23.6 40,21.6 36.8,23.6 37.8,20 34.8,17.7 38.6,17.5"
+        fill="#FFFFFF"
+      />
+
+      {/* Bold Academic Z */}
       <path
-        d="M21 21.5H42.5L22.5 41.5H43.5"
+        d="M28 26.5H52L28 46.5H52"
         stroke="#FFFFFF"
-        strokeWidth="4.2"
+        strokeWidth="4.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+
+      {/* Open Book Below Z */}
       <path
-        d="M22.5 41.5L42.5 21.5"
-        stroke="url(#zamoraTealAccent)"
-        strokeWidth="4.4"
-        strokeLinecap="round"
+        d="M25 53C30 51 36 52 40 55C44 52 50 51 55 53V60C50 58 44 59 40 62C36 59 30 58 25 60V53Z"
+        fill="#15224A"
+        stroke="#FFFFFF"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
       />
-      <circle cx="43.5" cy="20.5" r="2.8" fill="#F7DC94" />
+      <line
+        x1="40"
+        y1="55"
+        x2="40"
+        y2="62"
+        stroke="#FFFFFF"
+        strokeWidth="1.5"
+      />
+
+      {/* Bottom Scroll Banner */}
+      <path
+        d="M17 64.5H63L60 72.5H20L17 64.5Z"
+        fill="#0F193B"
+        stroke="#D5DCE8"
+        strokeWidth="1.5"
+      />
+      <text
+        x="40"
+        y="70.2"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="6.8"
+        fontWeight="800"
+        letterSpacing="1.3"
+        fontFamily="Inter, system-ui, sans-serif"
+      >
+        ZAMORA
+      </text>
     </svg>
   );
 }
@@ -171,7 +200,7 @@ export default function ZamoraLoginPage() {
       }
     }
 
-    router.push(ROLE_CONFIG[targetRole].redirectPath);
+    router.push("/");
   }
 
   async function handleSignIn(e: React.FormEvent) {
@@ -194,7 +223,7 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
-      // 1. If user typed a full email address, sign in directly via Supabase Auth
+      // 1. Direct email login
       if (cleanId.includes("@")) {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanId,
@@ -221,7 +250,7 @@ export default function ZamoraLoginPage() {
           if (data.institution_id) {
             localStorage.setItem("zamora_institution_id", data.institution_id);
           }
-          router.push("/student");
+          router.push("/");
           return;
         }
       }
@@ -240,12 +269,12 @@ export default function ZamoraLoginPage() {
           if (data.institution_id) {
             localStorage.setItem("zamora_institution_id", data.institution_id);
           }
-          router.push("/teacher");
+          router.push("/");
           return;
         }
       }
 
-      // 4. Lookup email from `profiles` by username (if readable)
+      // 4. Lookup email from `profiles` by username
       const { data: profileRow } = await supabase
         .from("profiles")
         .select("id, email, username, role, institution_id")
@@ -264,7 +293,6 @@ export default function ZamoraLoginPage() {
       }
 
       // 5. Try synthetic portal email domains against Supabase Auth directly
-      // (Works even when `profiles` table has RLS blocking anonymous SELECT)
       const candidateDomains = [
         "zamora.local",
         "zamora.app",
@@ -329,12 +357,12 @@ export default function ZamoraLoginPage() {
             "0 28px 65px -15px rgba(18, 30, 66, 0.22), 0 8px 20px -8px rgba(18, 30, 66, 0.08)",
         }}
       >
-        {/* TOP BRAND HEADER WITH ZAMORA LOGO */}
+        {/* TOP BRAND HEADER WITH OFFICIAL ZAMORA CREST */}
         <div
           style={{
             background:
-              "linear-gradient(135deg, #16244d 0%, #1e326b 55%, #16244d 100%)",
-            padding: "22px 20px 20px",
+              "linear-gradient(135deg, #132047 0%, #1c3069 55%, #132047 100%)",
+            padding: "20px 20px 18px",
             borderBottom: "3.5px solid #12b89a",
           }}
         >
@@ -343,10 +371,10 @@ export default function ZamoraLoginPage() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              gap: 13,
+              gap: 14,
             }}
           >
-            <ZamoraCrestLogo size={46} />
+            <OfficialZamoraCrest size={58} />
             <div style={{ textAlign: "left" }}>
               <div
                 style={{
@@ -357,7 +385,7 @@ export default function ZamoraLoginPage() {
               >
                 <span
                   style={{
-                    fontSize: 22,
+                    fontSize: 23,
                     fontWeight: 900,
                     letterSpacing: "0.08em",
                     color: "#ffffff",
@@ -379,14 +407,14 @@ export default function ZamoraLoginPage() {
                     border: "1px solid rgba(94, 242, 214, 0.35)",
                   }}
                 >
-                  ERP 2.0
+                  ERP
                 </span>
               </div>
               <div
                 style={{
                   fontSize: 11.5,
                   fontWeight: 600,
-                  letterSpacing: "0.1em",
+                  letterSpacing: "0.09em",
                   color: "#d9e3ff",
                   marginTop: 4,
                 }}
