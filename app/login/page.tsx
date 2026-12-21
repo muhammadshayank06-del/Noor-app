@@ -27,7 +27,6 @@ const ROLE_CONFIG: Record<
     identifierLabel: string;
     identifierPlaceholder: string;
     passwordLabel: string;
-    redirectPath: string;
   }
 > = {
   owner: {
@@ -36,7 +35,6 @@ const ROLE_CONFIG: Record<
     identifierLabel: "Owner Email or Username",
     identifierPlaceholder: "owner@zamora.edu.pk",
     passwordLabel: "Owner Master Password",
-    redirectPath: "/",
   },
   admin: {
     label: "Admin",
@@ -44,7 +42,6 @@ const ROLE_CONFIG: Record<
     identifierLabel: "Admin Username or Email",
     identifierPlaceholder: "admin01",
     passwordLabel: "Admin Access Code / Password",
-    redirectPath: "/",
   },
   teacher: {
     label: "Teacher",
@@ -52,7 +49,6 @@ const ROLE_CONFIG: Record<
     identifierLabel: "Teacher Portal Username",
     identifierPlaceholder: "teacher01",
     passwordLabel: "Faculty Password",
-    redirectPath: "/",
   },
   student: {
     label: "Student",
@@ -60,7 +56,6 @@ const ROLE_CONFIG: Record<
     identifierLabel: "Student Portal Username",
     identifierPlaceholder: "shayan12345",
     passwordLabel: "Student Portal Password",
-    redirectPath: "/",
   },
 };
 
@@ -101,7 +96,6 @@ function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
         </linearGradient>
       </defs>
 
-      {/* Ornate Shield Crest */}
       <path
         d="M40 5C49 11 59 13 67 13V41C67 59 55 71 40 78C25 71 13 59 13 41V13C21 13 31 11 40 5Z"
         fill="url(#zamoraNavyBody)"
@@ -113,14 +107,10 @@ function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
         stroke="rgba(255,255,255,0.28)"
         strokeWidth="1.1"
       />
-
-      {/* Top Star */}
       <polygon
         points="40,14 41.4,17.5 45.2,17.7 42.2,20 43.2,23.6 40,21.6 36.8,23.6 37.8,20 34.8,17.7 38.6,17.5"
         fill="#FFFFFF"
       />
-
-      {/* Bold Academic Z */}
       <path
         d="M28 26.5H52L28 46.5H52"
         stroke="#FFFFFF"
@@ -128,8 +118,6 @@ function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-
-      {/* Open Book Below Z */}
       <path
         d="M25 53C30 51 36 52 40 55C44 52 50 51 55 53V60C50 58 44 59 40 62C36 59 30 58 25 60V53Z"
         fill="#15224A"
@@ -145,8 +133,6 @@ function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
         stroke="#FFFFFF"
         strokeWidth="1.5"
       />
-
-      {/* Bottom Scroll Banner */}
       <path
         d="M17 64.5H63L60 72.5H20L17 64.5Z"
         fill="#0F193B"
@@ -182,21 +168,41 @@ export default function ZamoraLoginPage() {
 
   async function finalizeSessionAndRedirect(
     targetRole: AccountRole,
-    userId?: string | null
+    opts?: {
+      userId?: string | null;
+      institutionId?: string | null;
+      recordId?: string | null;
+      fullName?: string | null;
+    }
   ) {
-    if (!supabase) return;
-
     localStorage.setItem("zamora_role", targetRole);
+    localStorage.setItem("role", targetRole);
 
-    if (userId) {
+    if (opts?.institutionId) {
+      localStorage.setItem("zamora_institution_id", opts.institutionId);
+      localStorage.setItem("institution_id", opts.institutionId);
+    }
+
+    if (targetRole === "student" && opts?.recordId) {
+      localStorage.setItem("zamora_student_id", opts.recordId);
+      localStorage.setItem("student_id", opts.recordId);
+    }
+
+    if (targetRole === "teacher" && opts?.recordId) {
+      localStorage.setItem("zamora_teacher_id", opts.recordId);
+      localStorage.setItem("teacher_id", opts.recordId);
+    }
+
+    if (opts?.userId && supabase) {
       const { data: prof } = await supabase
         .from("profiles")
         .select("institution_id, role")
-        .eq("id", userId)
+        .eq("id", opts.userId)
         .maybeSingle();
 
       if (prof?.institution_id) {
         localStorage.setItem("zamora_institution_id", prof.institution_id);
+        localStorage.setItem("institution_id", prof.institution_id);
       }
     }
 
@@ -223,7 +229,7 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
-      // 1. Direct email login
+      // 1. Direct email login via Supabase Auth
       if (cleanId.includes("@")) {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanId,
@@ -232,7 +238,7 @@ export default function ZamoraLoginPage() {
         if (error) {
           throw new Error(error.message || "Invalid email or password.");
         }
-        await finalizeSessionAndRedirect(role, data.user?.id);
+        await finalizeSessionAndRedirect(role, { userId: data.user?.id });
         return;
       }
 
@@ -240,18 +246,24 @@ export default function ZamoraLoginPage() {
       if (role === "student") {
         const { data, error } = await supabase
           .from("students")
-          .select("id, full_name, username, portal_password, institution_id")
+          .select("*")
           .eq("username", cleanId)
           .maybeSingle();
 
-        if (!error && data && data.portal_password === cleanPass) {
-          localStorage.setItem("zamora_role", "student");
-          localStorage.setItem("zamora_student_id", data.id);
-          if (data.institution_id) {
-            localStorage.setItem("zamora_institution_id", data.institution_id);
+        if (!error && data) {
+          const row = data as Record<string, unknown>;
+          const storedPass = String(
+            row.portal_password ?? row.password ?? row.access_code ?? ""
+          );
+          if (storedPass === cleanPass) {
+            await finalizeSessionAndRedirect("student", {
+              recordId: String(row.id),
+              institutionId: row.institution_id
+                ? String(row.institution_id)
+                : null,
+            });
+            return;
           }
-          router.push("/");
-          return;
         }
       }
 
@@ -259,64 +271,170 @@ export default function ZamoraLoginPage() {
       if (role === "teacher") {
         const { data, error } = await supabase
           .from("teachers")
-          .select("id, full_name, username, portal_password, institution_id")
+          .select("*")
           .eq("username", cleanId)
           .maybeSingle();
 
-        if (!error && data && data.portal_password === cleanPass) {
-          localStorage.setItem("zamora_role", "teacher");
-          localStorage.setItem("zamora_teacher_id", data.id);
-          if (data.institution_id) {
-            localStorage.setItem("zamora_institution_id", data.institution_id);
+        if (!error && data) {
+          const row = data as Record<string, unknown>;
+          const storedPass = String(
+            row.portal_password ?? row.password ?? row.access_code ?? ""
+          );
+          if (storedPass === cleanPass) {
+            await finalizeSessionAndRedirect("teacher", {
+              recordId: String(row.id),
+              institutionId: row.institution_id
+                ? String(row.institution_id)
+                : null,
+            });
+            return;
           }
-          router.push("/");
-          return;
         }
       }
 
-      // 4. Lookup email from `profiles` by username
-      const { data: profileRow } = await supabase
+      // 4. Check `institutions` table (for Admin / Owner access codes & usernames)
+      const { data: instRows } = await supabase
+        .from("institutions")
+        .select("*")
+        .limit(50);
+
+      if (instRows && instRows.length > 0) {
+        for (const raw of instRows as Array<Record<string, unknown>>) {
+          const candidateUsers = [
+            raw.admin_username,
+            raw.owner_username,
+            raw.username,
+            raw.login_username,
+            raw.admin_email,
+            raw.owner_email,
+            raw.email,
+          ]
+            .filter(Boolean)
+            .map((v) => String(v).trim().toLowerCase());
+
+          if (candidateUsers.includes(cleanId.toLowerCase())) {
+            const candidatePasses = [
+              raw.admin_password,
+              raw.owner_password,
+              raw.access_code,
+              raw.password,
+              raw.portal_password,
+            ]
+              .filter(Boolean)
+              .map((v) => String(v).trim());
+
+            if (candidatePasses.includes(cleanPass)) {
+              await finalizeSessionAndRedirect(role, {
+                institutionId: raw.id ? String(raw.id) : null,
+              });
+              return;
+            }
+
+            // If institution row stores an email for Supabase Auth, try signing in with it
+            const linkedEmail = String(
+              raw.admin_email || raw.owner_email || raw.email || ""
+            ).trim();
+            if (linkedEmail.includes("@")) {
+              const { data: authData, error: authErr } =
+                await supabase.auth.signInWithPassword({
+                  email: linkedEmail,
+                  password: cleanPass,
+                });
+              if (!authErr && authData.user) {
+                await finalizeSessionAndRedirect(role, {
+                  userId: authData.user.id,
+                  institutionId: raw.id ? String(raw.id) : null,
+                });
+                return;
+              }
+            }
+          }
+        }
+      }
+
+      // 5. Check `profiles` table by username / login_id
+      const { data: profileRows } = await supabase
         .from("profiles")
-        .select("id, email, username, role, institution_id")
-        .eq("username", cleanId)
-        .maybeSingle();
+        .select("*")
+        .limit(100);
 
-      if (profileRow?.email) {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: profileRow.email,
-          password: cleanPass,
+      if (profileRows && profileRows.length > 0) {
+        const matchedProfile = (
+          profileRows as Array<Record<string, unknown>>
+        ).find((p) => {
+          const u = String(p.username ?? p.login_id ?? "")
+            .trim()
+            .toLowerCase();
+          return u === cleanId.toLowerCase();
         });
-        if (!error) {
-          await finalizeSessionAndRedirect(role, data.user?.id);
-          return;
+
+        if (matchedProfile) {
+          const directPass = String(
+            matchedProfile.portal_password ??
+              matchedProfile.access_code ??
+              matchedProfile.password ??
+              ""
+          ).trim();
+
+          if (directPass && directPass === cleanPass) {
+            await finalizeSessionAndRedirect(role, {
+              userId: matchedProfile.id ? String(matchedProfile.id) : null,
+              institutionId: matchedProfile.institution_id
+                ? String(matchedProfile.institution_id)
+                : null,
+            });
+            return;
+          }
+
+          const profEmail = String(matchedProfile.email ?? "").trim();
+          if (profEmail.includes("@")) {
+            const { data: authData, error: authErr } =
+              await supabase.auth.signInWithPassword({
+                email: profEmail,
+                password: cleanPass,
+              });
+            if (!authErr && authData.user) {
+              await finalizeSessionAndRedirect(role, {
+                userId: authData.user.id,
+                institutionId: matchedProfile.institution_id
+                  ? String(matchedProfile.institution_id)
+                  : null,
+              });
+              return;
+            }
+          }
         }
       }
 
-      // 5. Try synthetic portal email domains against Supabase Auth directly
+      // 6. Try synthetic Supabase Auth email domains (including noor & zamora domains)
+      const lowerId = cleanId.toLowerCase();
       const candidateDomains = [
         "zamora.local",
         "zamora.app",
+        "zamora.com",
         "zamora.edu.pk",
         "noor.local",
         "noor.app",
+        "noor.com",
+        "noor-edu.local",
         "school.local",
         "admin.local",
+        "erp.local",
       ];
 
       for (const domain of candidateDomains) {
-        const candidateEmail = `${cleanId.toLowerCase()}@${domain}`;
         const { data, error } = await supabase.auth.signInWithPassword({
-          email: candidateEmail,
+          email: `${lowerId}@${domain}`,
           password: cleanPass,
         });
         if (!error && data.user) {
-          await finalizeSessionAndRedirect(role, data.user.id);
+          await finalizeSessionAndRedirect(role, { userId: data.user.id });
           return;
         }
       }
 
       throw new Error(
-        "Invalid username/email or password. Please check your credentials and try again."
+        `Could not verify "${cleanId}". Tip: If you created this Admin with an email address, enter that full email above.`
       );
     } catch (err: unknown) {
       const msg =
@@ -338,7 +456,7 @@ export default function ZamoraLoginPage() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "24px 16px",
+        padding: "20px 14px",
         fontFamily:
           'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
         color: "#18223c",
@@ -426,8 +544,8 @@ export default function ZamoraLoginPage() {
         </div>
 
         {/* CARD BODY */}
-        <div style={{ padding: "26px 28px 28px" }}>
-          <div style={{ textAlign: "center", marginBottom: 22 }}>
+        <div style={{ padding: "24px 24px 26px" }}>
+          <div style={{ textAlign: "center", marginBottom: 20 }}>
             <div
               style={{
                 display: "inline-flex",
@@ -517,16 +635,17 @@ export default function ZamoraLoginPage() {
             </span>
           </div>
 
+          {/* COMPACT 4-ROLE PILL BAR (WORKS ON DESKTOP & MOBILE) */}
           <div
             style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(4, 1fr)",
-              gap: 6,
+              display: "flex",
+              flexWrap: "nowrap",
+              gap: 5,
               background: "#f1efe7",
               padding: 5,
               borderRadius: 14,
               border: "1px solid #e3dfd2",
-              marginBottom: 20,
+              marginBottom: 18,
             }}
           >
             {(["owner", "admin", "teacher", "student"] as AccountRole[]).map(
@@ -541,20 +660,23 @@ export default function ZamoraLoginPage() {
                       setErrorMsg(null);
                     }}
                     style={{
-                      padding: "9px 6px",
+                      flex: "1 1 0%",
+                      minWidth: 0,
+                      padding: "9px 4px",
                       borderRadius: 10,
                       border: 0,
                       background: isSelected
                         ? "linear-gradient(135deg, #4f63ac 0%, #374a8f 100%)"
                         : "transparent",
                       color: isSelected ? "#ffffff" : "#515b75",
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: isSelected ? 800 : 700,
                       cursor: "pointer",
                       boxShadow: isSelected
                         ? "0 4px 12px rgba(55, 74, 143, 0.28)"
                         : "none",
                       transition: "all 0.16s ease",
+                      textAlign: "center",
                     }}
                   >
                     {ROLE_CONFIG[item].label}
