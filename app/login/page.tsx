@@ -64,7 +64,7 @@ const ROLE_CONFIG: Record<
   },
 };
 
-function ZamoraCrestLogo({ size = 44 }: { size?: number }) {
+function ZamoraCrestLogo({ size = 46 }: { size?: number }) {
   return (
     <svg
       width={size}
@@ -73,6 +73,7 @@ function ZamoraCrestLogo({ size = 44 }: { size?: number }) {
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-label="ZAMORA Official Emblem"
+      style={{ flexShrink: 0 }}
     >
       <defs>
         <linearGradient
@@ -83,7 +84,7 @@ function ZamoraCrestLogo({ size = 44 }: { size?: number }) {
           y2="58"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#243B7A" />
+          <stop offset="0%" stopColor="#2A448C" />
           <stop offset="100%" stopColor="#121E42" />
         </linearGradient>
         <linearGradient
@@ -105,27 +106,22 @@ function ZamoraCrestLogo({ size = 44 }: { size?: number }) {
           y2="54"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="#F5D78E" />
+          <stop offset="0%" stopColor="#F7DC94" />
           <stop offset="100%" stopColor="#C99B3B" />
         </linearGradient>
       </defs>
 
-      {/* Outer Crest Shield */}
       <path
         d="M32 4L54 12.5V30.5C54 45.2 44.6 56.4 32 60C19.4 56.4 10 45.2 10 30.5V12.5L32 4Z"
         fill="url(#zamoraShieldGrad)"
         stroke="url(#zamoraGoldTrim)"
-        strokeWidth="2.2"
+        strokeWidth="2.4"
       />
-
-      {/* Inner Subtle Frame */}
       <path
         d="M32 8.5L50 15.5V30.2C50 42.5 42.3 52 32 55.3C21.7 52 14 42.5 14 30.2V15.5L32 8.5Z"
-        stroke="rgba(255,255,255,0.14)"
+        stroke="rgba(255,255,255,0.18)"
         strokeWidth="1"
       />
-
-      {/* Stylized 'Z' Ribbon + Upward Growth Arrow */}
       <path
         d="M21 21.5H42.5L22.5 41.5H43.5"
         stroke="#FFFFFF"
@@ -139,9 +135,7 @@ function ZamoraCrestLogo({ size = 44 }: { size?: number }) {
         strokeWidth="4.4"
         strokeLinecap="round"
       />
-
-      {/* Apex Star / Spark of Knowledge */}
-      <circle cx="43.5" cy="20.5" r="2.6" fill="#F5D78E" />
+      <circle cx="43.5" cy="20.5" r="2.8" fill="#F7DC94" />
     </svg>
   );
 }
@@ -156,6 +150,29 @@ export default function ZamoraLoginPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeRole = ROLE_CONFIG[role];
+
+  async function finalizeSessionAndRedirect(
+    targetRole: AccountRole,
+    userId?: string | null
+  ) {
+    if (!supabase) return;
+
+    localStorage.setItem("zamora_role", targetRole);
+
+    if (userId) {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("institution_id, role")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (prof?.institution_id) {
+        localStorage.setItem("zamora_institution_id", prof.institution_id);
+      }
+    }
+
+    router.push(ROLE_CONFIG[targetRole].redirectPath);
+  }
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
@@ -177,20 +194,20 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
-      // 1. Standard Supabase Email Auth (Owner / Admin with email)
+      // 1. If user typed a full email address, sign in directly via Supabase Auth
       if (cleanId.includes("@")) {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanId,
           password: cleanPass,
         });
-        if (!error) {
-          localStorage.setItem("zamora_role", role);
-          router.push(activeRole.redirectPath);
-          return;
+        if (error) {
+          throw new Error(error.message || "Invalid email or password.");
         }
+        await finalizeSessionAndRedirect(role, data.user?.id);
+        return;
       }
 
-      // 2. Portal Username + Access Code Login (Admin / Teacher / Student)
+      // 2. Student Portal Username + Portal Password
       if (role === "student") {
         const { data, error } = await supabase
           .from("students")
@@ -198,17 +215,18 @@ export default function ZamoraLoginPage() {
           .eq("username", cleanId)
           .maybeSingle();
 
-        if (error || !data || data.portal_password !== cleanPass) {
-          throw new Error("Invalid student username or portal password.");
+        if (!error && data && data.portal_password === cleanPass) {
+          localStorage.setItem("zamora_role", "student");
+          localStorage.setItem("zamora_student_id", data.id);
+          if (data.institution_id) {
+            localStorage.setItem("zamora_institution_id", data.institution_id);
+          }
+          router.push("/student");
+          return;
         }
-
-        localStorage.setItem("zamora_role", "student");
-        localStorage.setItem("zamora_student_id", data.id);
-        localStorage.setItem("zamora_institution_id", data.institution_id);
-        router.push("/student");
-        return;
       }
 
+      // 3. Teacher Portal Username + Faculty Password
       if (role === "teacher") {
         const { data, error } = await supabase
           .from("teachers")
@@ -216,48 +234,62 @@ export default function ZamoraLoginPage() {
           .eq("username", cleanId)
           .maybeSingle();
 
-        if (error || !data || data.portal_password !== cleanPass) {
-          throw new Error("Invalid teacher username or faculty password.");
+        if (!error && data && data.portal_password === cleanPass) {
+          localStorage.setItem("zamora_role", "teacher");
+          localStorage.setItem("zamora_teacher_id", data.id);
+          if (data.institution_id) {
+            localStorage.setItem("zamora_institution_id", data.institution_id);
+          }
+          router.push("/teacher");
+          return;
         }
-
-        localStorage.setItem("zamora_role", "teacher");
-        localStorage.setItem("zamora_teacher_id", data.id);
-        localStorage.setItem("zamora_institution_id", data.institution_id);
-        router.push("/teacher");
-        return;
       }
 
-      // Admin / Owner fallback via profiles table
-      const { data: profileRow, error: profileErr } = await supabase
+      // 4. Lookup email from `profiles` by username (if readable)
+      const { data: profileRow } = await supabase
         .from("profiles")
         .select("id, email, username, role, institution_id")
-        .or(`username.eq.${cleanId},email.eq.${cleanId}`)
+        .eq("username", cleanId)
         .maybeSingle();
 
-      if (profileErr || !profileRow) {
-        throw new Error(
-          "Account not found. Please check your username or email."
-        );
-      }
-
-      if (profileRow.email) {
-        const { error: authErr } = await supabase.auth.signInWithPassword({
+      if (profileRow?.email) {
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: profileRow.email,
           password: cleanPass,
         });
-        if (authErr) {
-          throw new Error("Incorrect access code / password.");
+        if (!error) {
+          await finalizeSessionAndRedirect(role, data.user?.id);
+          return;
         }
       }
 
-      localStorage.setItem("zamora_role", role);
-      if (profileRow.institution_id) {
-        localStorage.setItem(
-          "zamora_institution_id",
-          profileRow.institution_id
-        );
+      // 5. Try synthetic portal email domains against Supabase Auth directly
+      // (Works even when `profiles` table has RLS blocking anonymous SELECT)
+      const candidateDomains = [
+        "zamora.local",
+        "zamora.app",
+        "zamora.edu.pk",
+        "noor.local",
+        "noor.app",
+        "school.local",
+        "admin.local",
+      ];
+
+      for (const domain of candidateDomains) {
+        const candidateEmail = `${cleanId.toLowerCase()}@${domain}`;
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: candidateEmail,
+          password: cleanPass,
+        });
+        if (!error && data.user) {
+          await finalizeSessionAndRedirect(role, data.user.id);
+          return;
+        }
       }
-      router.push(activeRole.redirectPath);
+
+      throw new Error(
+        "Invalid username/email or password. Please check your credentials and try again."
+      );
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -302,8 +334,7 @@ export default function ZamoraLoginPage() {
           style={{
             background:
               "linear-gradient(135deg, #16244d 0%, #1e326b 55%, #16244d 100%)",
-            padding: "22px 24px 20px",
-            position: "relative",
+            padding: "22px 20px 20px",
             borderBottom: "3.5px solid #12b89a",
           }}
         >
@@ -321,16 +352,16 @@ export default function ZamoraLoginPage() {
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: 7,
+                  gap: 8,
                 }}
               >
                 <span
                   style={{
                     fontSize: 22,
                     fontWeight: 900,
-                    letterSpacing: "0.09em",
+                    letterSpacing: "0.08em",
                     color: "#ffffff",
-                    lineHeight: 1.05,
+                    lineHeight: 1.1,
                   }}
                 >
                   ZAMORA
@@ -355,7 +386,7 @@ export default function ZamoraLoginPage() {
                 style={{
                   fontSize: 11.5,
                   fontWeight: 600,
-                  letterSpacing: "0.11em",
+                  letterSpacing: "0.1em",
                   color: "#d9e3ff",
                   marginTop: 4,
                 }}
@@ -368,7 +399,6 @@ export default function ZamoraLoginPage() {
 
         {/* CARD BODY */}
         <div style={{ padding: "26px 28px 28px" }}>
-          {/* CONSOLE PILL + HEADING */}
           <div style={{ textAlign: "center", marginBottom: 22 }}>
             <div
               style={{
@@ -413,7 +443,6 @@ export default function ZamoraLoginPage() {
             </p>
           </div>
 
-          {/* ROLE SELECTOR HEADER */}
           <div
             style={{
               display: "flex",
@@ -460,7 +489,6 @@ export default function ZamoraLoginPage() {
             </span>
           </div>
 
-          {/* 4-ROLE SEGMENTED PILL BAR */}
           <div
             style={{
               display: "grid",
@@ -508,7 +536,6 @@ export default function ZamoraLoginPage() {
             )}
           </div>
 
-          {/* ERROR ALERT */}
           {errorMsg && (
             <div
               style={{
@@ -526,9 +553,7 @@ export default function ZamoraLoginPage() {
             </div>
           )}
 
-          {/* LOGIN FORM */}
           <form onSubmit={handleSignIn}>
-            {/* IDENTIFIER FIELD */}
             <div style={{ marginBottom: 15 }}>
               <label
                 style={{
@@ -587,7 +612,6 @@ export default function ZamoraLoginPage() {
               </div>
             </div>
 
-            {/* PASSWORD FIELD */}
             <div style={{ marginBottom: 20 }}>
               <label
                 style={{
@@ -663,7 +687,6 @@ export default function ZamoraLoginPage() {
               </div>
             </div>
 
-            {/* SIGN IN CTA BUTTON */}
             <button
               type="submit"
               disabled={loading}
@@ -701,7 +724,6 @@ export default function ZamoraLoginPage() {
             </button>
           </form>
 
-          {/* FOOTER SECURITY & BRAND BADGE */}
           <div
             style={{
               marginTop: 20,
