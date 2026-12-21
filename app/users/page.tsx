@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
@@ -20,7 +21,9 @@ type UserProfile = {
   username?: string | null;
 };
 
-const ROLES = ["admin", "teacher", "student", "parent"] as const;
+const ALL_ROLES = ["admin", "teacher", "student", "parent"] as const;
+const OWNER_ROLES = ["admin"] as const;
+const ADMIN_ROLES = ["teacher", "student", "parent"] as const;
 
 function generatePassword(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#";
@@ -134,6 +137,11 @@ export default function UsersPage() {
       setCallerRole(currentRole);
       setCallerInstitutionId(currentInstId);
 
+      // Default role selection based on caller role
+      if (currentRole === "platform_owner") {
+        setRole("admin");
+      }
+
       const instQuery = client
         .from("institutions")
         .select("id, name, code")
@@ -143,21 +151,27 @@ export default function UsersPage() {
         instQuery.eq("id", currentInstId);
       }
 
+      // Platform Owner ONLY sees Institution Admin accounts (zero access to student/teacher/parent accounts)
+      // Institution Admin ONLY sees accounts inside their own institution_id
       const usersQuery = client
         .from("profiles")
         .select("id, full_name, email, role, institution_id")
         .neq("role", "platform_owner")
         .order("full_name", { ascending: true });
 
-      if (currentRole === "admin" && currentInstId) {
+      if (currentRole === "platform_owner") {
+        usersQuery.eq("role", "admin");
+      } else if (currentRole === "admin" && currentInstId) {
         usersQuery.eq("institution_id", currentInstId);
       }
 
       const loginQuery = client
         .from("user_login_accounts")
-        .select("user_id, username");
+        .select("user_id, username, role");
 
-      if (currentRole === "admin" && currentInstId) {
+      if (currentRole === "platform_owner") {
+        loginQuery.eq("role", "admin");
+      } else if (currentRole === "admin" && currentInstId) {
         loginQuery.eq("institution_id", currentInstId);
       }
 
@@ -206,6 +220,9 @@ export default function UsersPage() {
     loadData();
   }, [loadData]);
 
+  const isOwner = callerRole === "platform_owner";
+  const availableRoles = isOwner ? OWNER_ROLES : ADMIN_ROLES;
+
   const roleCounts = useMemo(() => {
     let admins = 0;
     let teachers = 0;
@@ -246,9 +263,15 @@ export default function UsersPage() {
     event.preventDefault();
 
     const targetInstId = callerRole === "admin" ? callerInstitutionId : institutionId;
+    const effectiveRole = isOwner ? "admin" : role;
 
     if (!fullName.trim() || !username.trim() || !password || !targetInstId) {
       setError("Please complete all required fields.");
+      return;
+    }
+
+    if (isOwner && effectiveRole !== "admin") {
+      setError("Platform Owner can only issue Institution Admin accounts.");
       return;
     }
 
@@ -266,7 +289,7 @@ export default function UsersPage() {
           full_name: fullName.trim(),
           username: username.trim().toLowerCase(),
           password,
-          role,
+          role: effectiveRole,
           institution_id: targetInstId,
         }),
       });
@@ -283,7 +306,7 @@ export default function UsersPage() {
         fullName: fullName.trim(),
         username: username.trim().toLowerCase(),
         password,
-        role,
+        role: effectiveRole,
         institutionName: instName,
       });
 
@@ -291,7 +314,7 @@ export default function UsersPage() {
       setFullName("");
       setUsername("");
       setPassword("");
-      setRole("teacher");
+      setRole(isOwner ? "admin" : "teacher");
 
       await loadData();
     } catch (err) {
@@ -389,7 +412,7 @@ export default function UsersPage() {
       }}
     >
       <div style={{ maxWidth: "1040px", margin: "0 auto" }}>
-        {/* Clean Top Navigation Bar (matching Institutions Console) */}
+        {/* Clean Top Navigation Bar */}
         <header
           style={{
             display: "flex",
@@ -401,7 +424,7 @@ export default function UsersPage() {
           }}
         >
           <Link
-            href="/dashboard"
+            href="/"
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -418,14 +441,14 @@ export default function UsersPage() {
             }}
           >
             <span>←</span>
-            <span>Back to Sidebar</span>
+            <span>Back to Dashboard</span>
           </Link>
 
           <div
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: "8px",
+              gap: "9px",
               color: "#5C471C",
               fontSize: "12px",
               fontWeight: 800,
@@ -433,7 +456,24 @@ export default function UsersPage() {
               textTransform: "uppercase",
             }}
           >
-            <span>⊞</span>
+            <div
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                overflow: "hidden",
+                border: "1px solid #dfc99f",
+                background: "#fffdf7",
+              }}
+            >
+              <Image
+                src="/IMG_20261221_082200.jpg"
+                alt="ZAMORA Crest"
+                width={28}
+                height={28}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            </div>
             <span>ZAMORA</span>
           </div>
         </header>
@@ -457,7 +497,9 @@ export default function UsersPage() {
               marginBottom: "12px",
             }}
           >
-            ZAMORA IDENTITY &amp; ACCESS CONSOLE
+            {isOwner
+              ? "ZAMORA INSTITUTION ADMIN CREDENTIALS"
+              : "ZAMORA IDENTITY & ACCESS CONSOLE"}
           </div>
 
           <h1
@@ -469,7 +511,9 @@ export default function UsersPage() {
               lineHeight: 1.25,
             }}
           >
-            User Management &amp; Access Control
+            {isOwner
+              ? "Institution Admin Accounts"
+              : "User Management & Access Control"}
           </h1>
 
           <p
@@ -480,79 +524,119 @@ export default function UsersPage() {
               lineHeight: 1.55,
             }}
           >
-            Issue instant username &amp; password credentials and manage role-based accounts scoped strictly to each ZAMORA institution.
+            {isOwner
+              ? "Issue and view Institution Admin login credentials across registered campuses. Internal teacher, student, and parent records remain strictly private to each institution."
+              : "Issue instant username & password credentials and manage role-based accounts scoped strictly to your institution."}
           </p>
 
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
               gap: "12px",
             }}
           >
-            <div style={statTileStyle}>
-              <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
-                Total Accounts
-              </div>
-              <div
-                style={{
-                  fontSize: "24px",
-                  fontWeight: 800,
-                  color: "#18332B",
-                  marginTop: "4px",
-                }}
-              >
-                {roleCounts.total}
-              </div>
-            </div>
+            {isOwner ? (
+              <>
+                <div style={statTileStyle}>
+                  <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                    Institution Admins
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "24px",
+                      fontWeight: 800,
+                      color: "#166534",
+                      marginTop: "4px",
+                    }}
+                  >
+                    {roleCounts.admins}
+                  </div>
+                </div>
 
-            <div style={statTileStyle}>
-              <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
-                Campus Admins
-              </div>
-              <div
-                style={{
-                  fontSize: "24px",
-                  fontWeight: 800,
-                  color: "#166534",
-                  marginTop: "4px",
-                }}
-              >
-                {roleCounts.admins}
-              </div>
-            </div>
+                <div style={statTileStyle}>
+                  <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                    Registered Campuses
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "24px",
+                      fontWeight: 800,
+                      color: "#8C6214",
+                      marginTop: "4px",
+                    }}
+                  >
+                    {institutions.length}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={statTileStyle}>
+                  <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                    Total Accounts
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "24px",
+                      fontWeight: 800,
+                      color: "#18332B",
+                      marginTop: "4px",
+                    }}
+                  >
+                    {roleCounts.total}
+                  </div>
+                </div>
 
-            <div style={statTileStyle}>
-              <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
-                Teachers
-              </div>
-              <div
-                style={{
-                  fontSize: "24px",
-                  fontWeight: 800,
-                  color: "#0C4A6E",
-                  marginTop: "4px",
-                }}
-              >
-                {roleCounts.teachers}
-              </div>
-            </div>
+                <div style={statTileStyle}>
+                  <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                    Campus Admins
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "24px",
+                      fontWeight: 800,
+                      color: "#166534",
+                      marginTop: "4px",
+                    }}
+                  >
+                    {roleCounts.admins}
+                  </div>
+                </div>
 
-            <div style={statTileStyle}>
-              <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
-                Students
-              </div>
-              <div
-                style={{
-                  fontSize: "24px",
-                  fontWeight: 800,
-                  color: "#6B21A8",
-                  marginTop: "4px",
-                }}
-              >
-                {roleCounts.students}
-              </div>
-            </div>
+                <div style={statTileStyle}>
+                  <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                    Teachers
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "24px",
+                      fontWeight: 800,
+                      color: "#0C4A6E",
+                      marginTop: "4px",
+                    }}
+                  >
+                    {roleCounts.teachers}
+                  </div>
+                </div>
+
+                <div style={statTileStyle}>
+                  <div style={{ fontSize: "12px", color: "#6B665B", fontWeight: 600 }}>
+                    Students
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "24px",
+                      fontWeight: 800,
+                      color: "#6B21A8",
+                      marginTop: "4px",
+                    }}
+                  >
+                    {roleCounts.students}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </section>
 
@@ -699,7 +783,7 @@ export default function UsersPage() {
                       fontWeight: 800,
                     }}
                   >
-                    Issue New User Login
+                    {isOwner ? "Issue Institution Admin Login" : "Issue New User Login"}
                   </h2>
                   <p
                     style={{
@@ -709,7 +793,9 @@ export default function UsersPage() {
                       lineHeight: 1.5,
                     }}
                   >
-                    Assign a username and password so staff, students, or campus admins can sign in immediately.
+                    {isOwner
+                      ? "Create an additional Institution Admin login for an existing school or college."
+                      : "Assign a username and password so teachers, students, or parents can sign in immediately."}
                   </p>
                 </div>
 
@@ -741,7 +827,11 @@ export default function UsersPage() {
                         style={fieldStyle}
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="e.g., Principal Ahmad Khan"
+                        placeholder={
+                          isOwner
+                            ? "e.g., Principal Ahmad Khan"
+                            : "e.g., Ustadh Bilal Ahmed"
+                        }
                         required
                       />
                     </div>
@@ -776,10 +866,11 @@ export default function UsersPage() {
                       <label style={labelStyle}>Account Role *</label>
                       <select
                         style={fieldStyle}
-                        value={role}
+                        value={isOwner ? "admin" : role}
                         onChange={(e) => setRole(e.target.value)}
+                        disabled={isOwner}
                       >
-                        {ROLES.map((item) => (
+                        {(availableRoles.length ? availableRoles : ALL_ROLES).map((item) => (
                           <option key={item} value={item}>
                             {item.charAt(0).toUpperCase() + item.slice(1)}
                           </option>
@@ -787,7 +878,7 @@ export default function UsersPage() {
                       </select>
                     </div>
 
-                    {callerRole === "platform_owner" && (
+                    {isOwner && (
                       <div>
                         <label style={labelStyle}>Institution / Campus *</label>
                         <select
@@ -811,7 +902,11 @@ export default function UsersPage() {
                     disabled={saving || institutions.length === 0}
                     style={goldButtonStyle}
                   >
-                    {saving ? "Provisioning Account..." : "+ Create User & Issue Login"}
+                    {saving
+                      ? "Provisioning Account..."
+                      : isOwner
+                      ? "+ Create Institution Admin"
+                      : "+ Create User & Issue Login"}
                   </button>
                 </form>
               )}
@@ -838,10 +933,14 @@ export default function UsersPage() {
                       fontWeight: 800,
                     }}
                   >
-                    Registered Campus Accounts ({filteredUsers.length})
+                    {isOwner
+                      ? `Registered Institution Admins (${filteredUsers.length})`
+                      : `Registered Campus Accounts (${filteredUsers.length})`}
                   </h2>
                   <p style={{ margin: "4px 0 0", color: "#6B665B", fontSize: "13px" }}>
-                    Every account below is strictly isolated to its assigned institution workspace.
+                    {isOwner
+                      ? "Only Institution Admin accounts are visible here. School staff & student accounts remain private."
+                      : "Every account below is strictly isolated to your institution workspace."}
                   </p>
                 </div>
 
@@ -866,23 +965,25 @@ export default function UsersPage() {
                   style={fieldStyle}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search name, username, role..."
+                  placeholder="Search name, username, campus..."
                 />
 
-                <select
-                  style={fieldStyle}
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                >
-                  <option value="all">All Roles</option>
-                  {ROLES.map((item) => (
-                    <option key={item} value={item}>
-                      {item.charAt(0).toUpperCase() + item.slice(1)}
-                    </option>
-                  ))}
-                </select>
+                {!isOwner && (
+                  <select
+                    style={fieldStyle}
+                    value={roleFilter}
+                    onChange={(e) => setRoleFilter(e.target.value)}
+                  >
+                    <option value="all">All Roles</option>
+                    {ADMIN_ROLES.map((item) => (
+                      <option key={item} value={item}>
+                        {item.charAt(0).toUpperCase() + item.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
-                {callerRole === "platform_owner" && (
+                {isOwner && (
                   <select
                     style={fieldStyle}
                     value={institutionFilter}
