@@ -12,11 +12,12 @@ import {
   Trash2,
   Wallet,
   GraduationCap,
-  CalendarCheck,
   ClipboardList,
   ShieldCheck,
   Save,
   Loader2,
+  Calculator,
+  CheckCircle2,
 } from "lucide-react";
 
 export type MasterStudentProfile = {
@@ -51,8 +52,8 @@ type FeeRecordRow = {
   month?: string | null;
   title?: string | null;
   amount: number;
-  paid_amount?: number | null;
-  discount?: number | null;
+  paid_amount: number;
+  discount: number;
   status: string;
   due_date?: string | null;
   paid_at?: string | null;
@@ -77,6 +78,67 @@ type ExamResultRow = {
   grade?: string | null;
 };
 
+type PrintPaperSize = "A4" | "A5" | "A6" | "THERMAL_80" | "THERMAL_58";
+
+const PAPER_CONFIG: Record<
+  PrintPaperSize,
+  {
+    label: string;
+    pageRule: string;
+    widthCss: string;
+    fontSize: string;
+    headingSize: string;
+    padding: string;
+    isThermal: boolean;
+  }
+> = {
+  A4: {
+    label: "A4 Page (210mm)",
+    pageRule: "A4 portrait; margin: 8mm;",
+    widthCss: "194mm",
+    fontSize: "11px",
+    headingSize: "16px",
+    padding: "10px 12px",
+    isThermal: false,
+  },
+  A5: {
+    label: "A5 Slip (148mm)",
+    pageRule: "A5 portrait; margin: 6mm;",
+    widthCss: "136mm",
+    fontSize: "10px",
+    headingSize: "14px",
+    padding: "8px 10px",
+    isThermal: false,
+  },
+  A6: {
+    label: "A6 Mini (105mm)",
+    pageRule: "A6 portrait; margin: 4mm;",
+    widthCss: "97mm",
+    fontSize: "8.8px",
+    headingSize: "12px",
+    padding: "6px 7px",
+    isThermal: false,
+  },
+  THERMAL_80: {
+    label: "Thermal 80mm POS",
+    pageRule: "80mm auto; margin: 2mm;",
+    widthCss: "74mm",
+    fontSize: "8.5px",
+    headingSize: "11.5px",
+    padding: "4px 5px",
+    isThermal: true,
+  },
+  THERMAL_58: {
+    label: "Thermal 58mm POS",
+    pageRule: "58mm auto; margin: 1.5mm;",
+    widthCss: "53mm",
+    fontSize: "7.8px",
+    headingSize: "10.5px",
+    padding: "3px 4px",
+    isThermal: true,
+  },
+};
+
 type Props = {
   student: MasterStudentProfile;
   institutionId: string;
@@ -92,24 +154,16 @@ export default function StudentMasterRecordModal({
 }: Props) {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [printSize, setPrintSize] = useState<PrintPaperSize>("A4");
   const [bannerMsg, setBannerMsg] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
 
-  // Fee records state (Fully Editable)
+  // Fee ledger state
   const [feeRecords, setFeeRecords] = useState<FeeRecordRow[]>([]);
   const [editingFeeId, setEditingFeeId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState<{
-    title: string;
-    month: string;
-    amount: string;
-    paid_amount: string;
-    discount: string;
-    status: string;
-    due_date: string;
-    remarks: string;
-  }>({
+  const [editDraft, setEditDraft] = useState({
     title: "",
     month: "",
     amount: "0",
@@ -120,7 +174,23 @@ export default function StudentMasterRecordModal({
     remarks: "",
   });
 
-  // Add New Fee / Receivable Row state
+  // Auto-Calculating Lump-Sum Payment Calculator State
+  const [receivedInput, setReceivedInput] = useState("");
+  const [extraDiscountInput, setExtraDiscountInput] = useState("0");
+  const [paymentMethod, setPaymentMethod] = useState("Cash");
+  const [paymentNote, setPaymentNote] = useState("");
+  const [applyingPayment, setApplyingPayment] = useState(false);
+  const [lastReceiptSummary, setLastReceiptSummary] = useState<{
+    receiptNo: string;
+    date: string;
+    previousBalance: number;
+    receivedNow: number;
+    discountNow: number;
+    remainingAfter: number;
+    method: string;
+  } | null>(null);
+
+  // Add New Fee / Previous Balance / Fine Form State
   const [showAddFee, setShowAddFee] = useState(false);
   const [addingFee, setAddingFee] = useState(false);
   const [newFee, setNewFee] = useState({
@@ -132,7 +202,6 @@ export default function StudentMasterRecordModal({
     amount: "",
     paid_amount: "0",
     discount: "0",
-    status: "pending",
     due_date: new Date().toISOString().slice(0, 10),
     remarks: "",
   });
@@ -157,7 +226,7 @@ export default function StudentMasterRecordModal({
         .select("*")
         .eq("student_id", student.id)
         .eq("institution_id", institutionId)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: true }),
       supabase
         .from("attendance")
         .select("status")
@@ -175,13 +244,16 @@ export default function StudentMasterRecordModal({
       const normalized = (feesRes.data as Array<Record<string, unknown>>).map(
         (r) => {
           const amt = Number(r.amount || 0);
+          const disc = Number(r.discount || 0);
+          const netDue = Math.max(0, amt - disc);
           const status = String(r.status || "pending").toLowerCase();
           const paid =
             r.paid_amount != null
               ? Number(r.paid_amount)
               : status === "paid"
-              ? amt
+              ? netDue
               : 0;
+
           return {
             id: String(r.id),
             student_id: String(r.student_id),
@@ -193,10 +265,10 @@ export default function StudentMasterRecordModal({
                 ? String(r.title)
                 : r.fee_type != null
                 ? String(r.fee_type)
-                : "Tuition Fee",
+                : "Monthly Tuition Fee",
             amount: amt,
             paid_amount: paid,
-            discount: r.discount != null ? Number(r.discount) : 0,
+            discount: disc,
             status,
             due_date: r.due_date != null ? String(r.due_date) : null,
             paid_at: r.paid_at != null ? String(r.paid_at) : null,
@@ -240,7 +312,7 @@ export default function StudentMasterRecordModal({
     loadStudentFullData();
   }, [loadStudentFullData]);
 
-  // Auto-calculated Fee & Receivable Totals
+  // Real-time Auto-Calculated Totals across entire ledger
   const totals = feeRecords.reduce(
     (acc, item) => {
       const gross = Number(item.amount || 0);
@@ -254,24 +326,177 @@ export default function StudentMasterRecordModal({
 
       acc.totalBilled += gross;
       acc.totalDiscount += disc;
+      acc.totalNetFee += netDue;
       acc.totalPaid += paid;
       acc.netReceivable += balance;
       return acc;
     },
-    { totalBilled: 0, totalDiscount: 0, totalPaid: 0, netReceivable: 0 }
+    {
+      totalBilled: 0,
+      totalDiscount: 0,
+      totalNetFee: 0,
+      totalPaid: 0,
+      netReceivable: 0,
+    }
   );
+
+  // Live Preview Calculations for Lump-Sum Payment Calculator
+  const calcReceivedNow = Math.max(0, Number(receivedInput) || 0);
+  const calcDiscountNow = Math.max(0, Number(extraDiscountInput) || 0);
+  const calcTotalSettled = calcReceivedNow + calcDiscountNow;
+  const calcRemainingAfter = Math.max(
+    0,
+    totals.netReceivable - calcTotalSettled
+  );
+  const calcOverpayment =
+    calcTotalSettled > totals.netReceivable
+      ? calcTotalSettled - totals.netReceivable
+      : 0;
+
+  // Live Preview Calculations for Add New Fee Form
+  const newGross = Math.max(0, Number(newFee.amount) || 0);
+  const newDisc = Math.max(0, Number(newFee.discount) || 0);
+  const newNet = Math.max(0, newGross - newDisc);
+  const newPaid = Math.min(
+    newNet,
+    Math.max(0, Number(newFee.paid_amount) || 0)
+  );
+  const newRemaining = Math.max(0, newNet - newPaid);
+
+  // Apply Auto-Calculated Lump-Sum Payment across Pending / Partial Fee Rows
+  async function handleApplyAutoPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabase) return;
+
+    if (calcReceivedNow <= 0 && calcDiscountNow <= 0) {
+      setBannerMsg({
+        type: "error",
+        text: "Enter the amount received or concession discount to calculate and save.",
+      });
+      return;
+    }
+
+    if (totals.netReceivable <= 0) {
+      setBannerMsg({
+        type: "error",
+        text: "This student has Rs. 0 remaining balance. Add a new fee entry first if needed.",
+      });
+      return;
+    }
+
+    setApplyingPayment(true);
+    setBannerMsg(null);
+
+    const previousBalanceSnapshot = totals.netReceivable;
+    let remainingCashToAllocate = calcReceivedNow;
+    let remainingDiscountToAllocate = calcDiscountNow;
+    const nowIso = new Date().toISOString();
+
+    for (const row of feeRecords) {
+      if (remainingCashToAllocate <= 0 && remainingDiscountToAllocate <= 0) {
+        break;
+      }
+
+      const rowGross = Number(row.amount || 0);
+      const rowExistingDisc = Number(row.discount || 0);
+      const rowExistingPaid =
+        row.status.toLowerCase() === "paid"
+          ? Math.max(0, rowGross - rowExistingDisc)
+          : Number(row.paid_amount || 0);
+      const rowDue = Math.max(0, rowGross - rowExistingDisc - rowExistingPaid);
+
+      if (rowDue <= 0) continue;
+
+      const discApplied = Math.min(rowDue, remainingDiscountToAllocate);
+      remainingDiscountToAllocate -= discApplied;
+
+      const dueAfterDisc = Math.max(0, rowDue - discApplied);
+      const cashApplied = Math.min(dueAfterDisc, remainingCashToAllocate);
+      remainingCashToAllocate -= cashApplied;
+
+      const updatedDiscount = rowExistingDisc + discApplied;
+      const updatedPaid = rowExistingPaid + cashApplied;
+      const updatedNet = Math.max(0, rowGross - updatedDiscount);
+      const updatedStatus =
+        updatedPaid >= updatedNet
+          ? "paid"
+          : updatedPaid > 0
+          ? "partial"
+          : "pending";
+
+      const noteAddition = `[${new Date().toLocaleDateString(
+        "en-PK"
+      )}: Rs. ${cashApplied.toLocaleString("en-PK")} via ${paymentMethod}${
+        paymentNote.trim() ? ` (${paymentNote.trim()})` : ""
+      }]`;
+      const combinedRemarks = [row.remarks, noteAddition]
+        .filter(Boolean)
+        .join(" ");
+
+      const { error } = await supabase
+        .from("fee_records")
+        .update({
+          discount: updatedDiscount,
+          paid_amount: updatedPaid,
+          status: updatedStatus,
+          paid_at: updatedStatus === "paid" ? nowIso : row.paid_at || nowIso,
+          remarks: combinedRemarks,
+        })
+        .eq("id", row.id)
+        .eq("institution_id", institutionId);
+
+      if (error) {
+        await supabase
+          .from("fee_records")
+          .update({
+            status: updatedStatus,
+            paid_at: updatedStatus === "paid" ? nowIso : row.paid_at,
+          })
+          .eq("id", row.id)
+          .eq("institution_id", institutionId);
+      }
+    }
+
+    const receiptNo = `RCP-${Date.now().toString().slice(-6)}`;
+    setLastReceiptSummary({
+      receiptNo,
+      date: new Date().toLocaleString("en-PK"),
+      previousBalance: previousBalanceSnapshot,
+      receivedNow: calcReceivedNow,
+      discountNow: calcDiscountNow,
+      remainingAfter: calcRemainingAfter,
+      method: paymentMethod,
+    });
+
+    setReceivedInput("");
+    setExtraDiscountInput("0");
+    setPaymentNote("");
+    setApplyingPayment(false);
+    setBannerMsg({
+      type: "success",
+      text: `Payment of Rs. ${calcReceivedNow.toLocaleString(
+        "en-PK"
+      )} recorded! Remaining balance auto-updated to Rs. ${calcRemainingAfter.toLocaleString(
+        "en-PK"
+      )}.`,
+    });
+
+    await loadStudentFullData();
+  }
 
   function startEditingFee(fee: FeeRecordRow) {
     setBannerMsg(null);
     setEditingFeeId(fee.id);
+    const netDue = Math.max(
+      0,
+      Number(fee.amount || 0) - Number(fee.discount || 0)
+    );
     setEditDraft({
-      title: fee.title || fee.fee_type || "Tuition Fee",
+      title: fee.title || fee.fee_type || "Monthly Tuition Fee",
       month: fee.month || "",
       amount: String(fee.amount ?? 0),
       paid_amount: String(
-        fee.status.toLowerCase() === "paid"
-          ? Math.max(0, Number(fee.amount || 0) - Number(fee.discount || 0))
-          : fee.paid_amount ?? 0
+        fee.status.toLowerCase() === "paid" ? netDue : fee.paid_amount ?? 0
       ),
       discount: String(fee.discount ?? 0),
       status: fee.status.toLowerCase() || "pending",
@@ -280,40 +505,38 @@ export default function StudentMasterRecordModal({
     });
   }
 
+  const editGross = Math.max(0, Number(editDraft.amount) || 0);
+  const editDisc = Math.max(0, Number(editDraft.discount) || 0);
+  const editNet = Math.max(0, editGross - editDisc);
+  const editPaid = Math.min(
+    editNet,
+    Math.max(0, Number(editDraft.paid_amount) || 0)
+  );
+  const editRemaining = Math.max(0, editNet - editPaid);
+  const editAutoStatus =
+    editNet === 0 || editPaid >= editNet
+      ? "paid"
+      : editPaid > 0
+      ? "partial"
+      : "pending";
+
   async function saveEditedFee(feeId: string) {
     if (!supabase) return;
     setSavingId(feeId);
     setBannerMsg(null);
 
-    const parsedAmount = Math.max(0, Number(editDraft.amount) || 0);
-    const parsedDiscount = Math.max(0, Number(editDraft.discount) || 0);
-    const netDue = Math.max(0, parsedAmount - parsedDiscount);
-    let parsedPaid = Math.max(0, Number(editDraft.paid_amount) || 0);
-    let normalizedStatus = editDraft.status.toLowerCase();
-
-    if (normalizedStatus === "paid") {
-      parsedPaid = netDue;
-    } else if (parsedPaid >= netDue && netDue > 0) {
-      normalizedStatus = "paid";
-      parsedPaid = netDue;
-    } else if (parsedPaid > 0 && parsedPaid < netDue) {
-      normalizedStatus = "partial";
-    }
-
-    const updatePayload: Record<string, unknown> = {
-      amount: parsedAmount,
-      status: normalizedStatus,
-      paid_at: normalizedStatus === "paid" ? new Date().toISOString() : null,
+    const updatePayload = {
+      title: editDraft.title.trim() || "Monthly Tuition Fee",
+      fee_type: editDraft.title.trim() || "Monthly Tuition Fee",
+      month: editDraft.month.trim() || null,
+      amount: editGross,
+      discount: editDisc,
+      paid_amount: editPaid,
+      status: editAutoStatus,
+      due_date: editDraft.due_date || null,
+      paid_at: editAutoStatus === "paid" ? new Date().toISOString() : null,
+      remarks: editDraft.remarks.trim() || null,
     };
-
-    // Safely include extended columns if present on schema
-    updatePayload.title = editDraft.title.trim() || "Tuition Fee";
-    updatePayload.fee_type = editDraft.title.trim() || "Tuition Fee";
-    updatePayload.month = editDraft.month.trim() || null;
-    updatePayload.paid_amount = parsedPaid;
-    updatePayload.discount = parsedDiscount;
-    updatePayload.due_date = editDraft.due_date || null;
-    updatePayload.remarks = editDraft.remarks.trim() || null;
 
     let { error } = await supabase
       .from("fee_records")
@@ -321,14 +544,13 @@ export default function StudentMasterRecordModal({
       .eq("id", feeId)
       .eq("institution_id", institutionId);
 
-    // Fallback if optional columns (like discount/remarks/title) don't exist in older schema
     if (error) {
       const fallbackRes = await supabase
         .from("fee_records")
         .update({
-          amount: parsedAmount,
-          status: normalizedStatus,
-          paid_at: normalizedStatus === "paid" ? new Date().toISOString() : null,
+          amount: editGross,
+          status: editAutoStatus,
+          paid_at: editAutoStatus === "paid" ? new Date().toISOString() : null,
         })
         .eq("id", feeId)
         .eq("institution_id", institutionId);
@@ -348,7 +570,7 @@ export default function StudentMasterRecordModal({
     setEditingFeeId(null);
     setBannerMsg({
       type: "success",
-      text: "Fee & receivable record updated successfully.",
+      text: "Fee row saved and remaining balance recalculated.",
     });
     await loadStudentFullData();
   }
@@ -358,7 +580,10 @@ export default function StudentMasterRecordModal({
     setSavingId(fee.id);
     setBannerMsg(null);
 
-    const netDue = Math.max(0, Number(fee.amount || 0) - Number(fee.discount || 0));
+    const netDue = Math.max(
+      0,
+      Number(fee.amount || 0) - Number(fee.discount || 0)
+    );
 
     let { error } = await supabase
       .from("fee_records")
@@ -391,7 +616,7 @@ export default function StudentMasterRecordModal({
 
     setBannerMsg({
       type: "success",
-      text: "Fee marked as Paid and receivable balance recalculated.",
+      text: "Entry marked Paid and remaining receivable updated.",
     });
     await loadStudentFullData();
   }
@@ -399,7 +624,7 @@ export default function StudentMasterRecordModal({
   async function handleDeleteFee(feeId: string) {
     if (!supabase) return;
     const confirmed = window.confirm(
-      "Delete this fee entry? This will update the student's receivable balance."
+      "Delete this fee record? The student's remaining balance will recalculate automatically."
     );
     if (!confirmed) return;
 
@@ -419,7 +644,7 @@ export default function StudentMasterRecordModal({
 
     setBannerMsg({
       type: "success",
-      text: "Fee entry removed and receivable recalculated.",
+      text: "Fee entry deleted and totals recalculated.",
     });
     await loadStudentFullData();
   }
@@ -428,11 +653,10 @@ export default function StudentMasterRecordModal({
     e.preventDefault();
     if (!supabase) return;
 
-    const amt = Math.max(0, Number(newFee.amount) || 0);
-    if (amt <= 0) {
+    if (newGross <= 0) {
       setBannerMsg({
         type: "error",
-        text: "Please enter a valid fee or receivable amount greater than 0.",
+        text: "Please enter a fee amount greater than Rs. 0.",
       });
       return;
     }
@@ -440,32 +664,25 @@ export default function StudentMasterRecordModal({
     setAddingFee(true);
     setBannerMsg(null);
 
-    const disc = Math.max(0, Number(newFee.discount) || 0);
-    const netDue = Math.max(0, amt - disc);
-    let paid = Math.max(0, Number(newFee.paid_amount) || 0);
-    let status = newFee.status.toLowerCase();
-
-    if (status === "paid") {
-      paid = netDue;
-    } else if (paid >= netDue && netDue > 0) {
-      status = "paid";
-      paid = netDue;
-    } else if (paid > 0) {
-      status = "partial";
-    }
+    const autoStatus =
+      newNet === 0 || newPaid >= newNet
+        ? "paid"
+        : newPaid > 0
+        ? "partial"
+        : "pending";
 
     const fullPayload = {
       institution_id: institutionId,
       student_id: student.id,
-      title: newFee.title.trim() || "Tuition Fee",
-      fee_type: newFee.title.trim() || "Tuition Fee",
+      title: newFee.title.trim() || "Monthly Tuition Fee",
+      fee_type: newFee.title.trim() || "Monthly Tuition Fee",
       month: newFee.month.trim() || null,
-      amount: amt,
-      paid_amount: paid,
-      discount: disc,
-      status,
+      amount: newGross,
+      discount: newDisc,
+      paid_amount: newPaid,
+      status: autoStatus,
       due_date: newFee.due_date || null,
-      paid_at: status === "paid" ? new Date().toISOString() : null,
+      paid_at: autoStatus === "paid" ? new Date().toISOString() : null,
       remarks: newFee.remarks.trim() || null,
     };
 
@@ -475,9 +692,9 @@ export default function StudentMasterRecordModal({
       const minimalInsert = await supabase.from("fee_records").insert({
         institution_id: institutionId,
         student_id: student.id,
-        amount: amt,
-        status,
-        paid_at: status === "paid" ? new Date().toISOString() : null,
+        amount: newGross,
+        status: autoStatus,
+        paid_at: autoStatus === "paid" ? new Date().toISOString() : null,
       });
       error = minimalInsert.error;
     }
@@ -487,7 +704,7 @@ export default function StudentMasterRecordModal({
     if (error) {
       setBannerMsg({
         type: "error",
-        text: `Failed to add fee entry: ${error.message}`,
+        text: `Failed to save fee entry: ${error.message}`,
       });
       return;
     }
@@ -502,13 +719,14 @@ export default function StudentMasterRecordModal({
       amount: "",
       paid_amount: "0",
       discount: "0",
-      status: "pending",
       due_date: new Date().toISOString().slice(0, 10),
       remarks: "",
     });
     setBannerMsg({
       type: "success",
-      text: "New fee / receivable added to student ledger.",
+      text: `Fee added! Paid: Rs. ${newPaid.toLocaleString(
+        "en-PK"
+      )} • Remaining Added: Rs. ${newRemaining.toLocaleString("en-PK")}.`,
     });
     await loadStudentFullData();
   }
@@ -523,42 +741,66 @@ export default function StudentMasterRecordModal({
       ["Institution", institutionName],
       ["Generated On", new Date().toLocaleString("en-PK")],
       [],
-      ["STUDENT PROFILE (VERIFIED RECORD)"],
+      ["STUDENT VERIFIED PROFILE"],
       ["Full Name", student.full_name || "—"],
-      ["Father / Guardian Name", student.father_name || student.guardian_name || "—"],
+      [
+        "Father / Guardian Name",
+        student.father_name || student.guardian_name || "—",
+      ],
       ["Admission No", student.admission_no || "—"],
       ["Roll No", student.roll_no || "—"],
       ["Class", student.class_name || "Unassigned"],
       ["Portal Username", student.username || "—"],
-      ["Contact Phone", student.guardian_phone || student.phone || "—"],
       [],
-      ["FEE & RECEIVABLE SUMMARY"],
-      ["Total Billed", `Rs. ${totals.totalBilled.toLocaleString("en-PK")}`],
-      ["Total Concession / Discount", `Rs. ${totals.totalDiscount.toLocaleString("en-PK")}`],
-      ["Total Paid", `Rs. ${totals.totalPaid.toLocaleString("en-PK")}`],
-      ["Net Receivable Balance", `Rs. ${totals.netReceivable.toLocaleString("en-PK")}`],
+      ["AUTO-CALCULATED FEE & RECEIVABLE SUMMARY"],
+      ["Total Gross Fee", `Rs. ${totals.totalBilled.toLocaleString("en-PK")}`],
+      [
+        "Total Concession / Discount",
+        `Rs. ${totals.totalDiscount.toLocaleString("en-PK")}`,
+      ],
+      ["Total Net Payable", `Rs. ${totals.totalNetFee.toLocaleString("en-PK")}`],
+      ["Total Received / Paid", `Rs. ${totals.totalPaid.toLocaleString("en-PK")}`],
+      [
+        "Total Remaining Balance",
+        `Rs. ${totals.netReceivable.toLocaleString("en-PK")}`,
+      ],
       [],
-      ["FEE LEDGER BREAKDOWN"],
-      ["Fee Head", "Month / Period", "Amount (Rs.)", "Discount (Rs.)", "Paid (Rs.)", "Receivable Balance (Rs.)", "Status"],
+      ["DETAILED FEE LEDGER"],
+      [
+        "Fee Head",
+        "Month / Period",
+        "Billed (Rs.)",
+        "Discount (Rs.)",
+        "Net Fee (Rs.)",
+        "Received / Paid (Rs.)",
+        "Remaining (Rs.)",
+        "Status",
+      ],
       ...feeRecords.map((f) => {
-        const net = Math.max(0, Number(f.amount || 0) - Number(f.discount || 0));
+        const net = Math.max(
+          0,
+          Number(f.amount || 0) - Number(f.discount || 0)
+        );
         const paid =
           f.status.toLowerCase() === "paid"
             ? net
             : Math.min(net, Number(f.paid_amount || 0));
-        const bal = Math.max(0, net - paid);
+        const rem = Math.max(0, net - paid);
         return [
-          f.title || f.fee_type || "Tuition Fee",
+          f.title || f.fee_type || "Monthly Tuition Fee",
           f.month || "—",
           String(f.amount || 0),
           String(f.discount || 0),
+          String(net),
           String(paid),
-          String(bal),
+          String(rem),
           f.status.toUpperCase(),
         ];
       }),
       [],
-      ["Note: This is a computer-generated statement and does not require a physical signature."],
+      [
+        "Note: This is a computer-generated fee statement and does not require a physical signature.",
+      ],
     ];
 
     const csv = rows
@@ -578,67 +820,318 @@ export default function StudentMasterRecordModal({
     URL.revokeObjectURL(url);
   }
 
+  const activePaper = PAPER_CONFIG[printSize];
+
   return (
     <div
       style={{
         position: "fixed",
         inset: 0,
         zIndex: 90,
-        background: "rgba(28, 24, 36, 0.58)",
+        background: "rgba(28, 24, 36, 0.6)",
         backdropFilter: "blur(3px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "16px",
+        padding: "14px",
         overflowY: "auto",
       }}
     >
+      {/* DYNAMIC SINGLE-PAGE MULTI-SIZE PRINT ENGINE (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
       <style>{`
         @media print {
+          @page {
+            size: ${activePaper.pageRule}
+          }
+
+          html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            width: 100% !important;
+            height: auto !important;
+          }
+
           body * {
             visibility: hidden !important;
           }
-          #zamora-printable-master-slip,
-          #zamora-printable-master-slip * {
+
+          #zamora-single-page-print-sheet,
+          #zamora-single-page-print-sheet * {
             visibility: visible !important;
           }
-          #zamora-printable-master-slip {
+
+          #zamora-single-page-print-sheet {
+            display: block !important;
             position: fixed !important;
             left: 0 !important;
             top: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            max-height: none !important;
-            overflow: visible !important;
-            box-shadow: none !important;
-            border: none !important;
-            padding: 12px !important;
+            width: ${activePaper.widthCss} !important;
+            max-width: ${activePaper.widthCss} !important;
+            padding: ${activePaper.padding} !important;
+            margin: 0 auto !important;
             background: #ffffff !important;
+            color: #000000 !important;
+            font-size: ${activePaper.fontSize} !important;
+            line-height: 1.28 !important;
+            box-shadow: none !important;
+            border: ${
+              activePaper.isThermal ? "1px dashed #000000" : "1.5px solid #222222"
+            } !important;
+            border-radius: 0 !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+            page-break-after: avoid !important;
+            break-after: avoid !important;
+            overflow: hidden !important;
           }
+
+          #zamora-single-page-print-sheet * {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+
           .no-print {
             display: none !important;
           }
         }
       `}</style>
 
+      {/* HIDDEN ON SCREEN — STRICT SINGLE-PAGE PRINT VOUCHER (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
       <div
-        id="zamora-printable-master-slip"
+        id="zamora-single-page-print-sheet"
+        style={{
+          display: "none",
+          fontFamily: activePaper.isThermal
+            ? '"Courier New", Courier, monospace'
+            : 'Inter, ui-sans-serif, system-ui, -apple-system, sans-serif',
+        }}
+      >
+        {/* Header */}
+        <div
+          style={{
+            textAlign: "center",
+            borderBottom: activePaper.isThermal
+              ? "1px dashed #000"
+              : "1.5px solid #111",
+            paddingBottom: 4,
+            marginBottom: 5,
+          }}
+        >
+          <div
+            style={{
+              fontWeight: 900,
+              fontSize: activePaper.headingSize,
+              letterSpacing: "0.04em",
+              textTransform: "uppercase",
+            }}
+          >
+            {institutionName}
+          </div>
+          <div style={{ fontWeight: 700, fontSize: "0.9em" }}>
+            OFFICIAL FEE &amp; RECEIVABLE SLIP
+          </div>
+          <div style={{ fontSize: "0.82em" }}>
+            Date: {new Date().toLocaleString("en-PK")}
+            {lastReceiptSummary ? ` • ${lastReceiptSummary.receiptNo}` : ""}
+          </div>
+        </div>
+
+        {/* Student Info Compact Block */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: activePaper.isThermal ? "1fr" : "1fr 1fr",
+            gap: activePaper.isThermal ? "1px" : "2px 10px",
+            borderBottom: activePaper.isThermal
+              ? "1px dashed #000"
+              : "1px solid #333",
+            paddingBottom: 4,
+            marginBottom: 5,
+          }}
+        >
+          <div>
+            <strong>Student:</strong> {student.full_name || "—"}
+          </div>
+          <div>
+            <strong>Father:</strong>{" "}
+            {student.father_name || student.guardian_name || "—"}
+          </div>
+          <div>
+            <strong>Adm / Roll:</strong> {student.admission_no || "—"} /{" "}
+            {student.roll_no || "—"}
+          </div>
+          <div>
+            <strong>Class:</strong> {student.class_name || "Unassigned"}
+          </div>
+          {!activePaper.isThermal && (
+            <>
+              <div>
+                <strong>Username:</strong> {student.username || "—"}
+              </div>
+              <div>
+                <strong>Attendance:</strong> {attendance.presentDays}/
+                {attendance.totalDays} ({attendance.percentage}%)
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Fee Ledger Compact Table */}
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            marginBottom: 5,
+            fontSize: "0.92em",
+          }}
+        >
+          <thead>
+            <tr
+              style={{
+                borderBottom: "1px solid #000",
+                textAlign: "left",
+              }}
+            >
+              <th style={{ padding: "2px 2px" }}>Fee / Month</th>
+              <th style={{ padding: "2px 2px", textAlign: "right" }}>Net</th>
+              <th style={{ padding: "2px 2px", textAlign: "right" }}>Paid</th>
+              <th style={{ padding: "2px 2px", textAlign: "right" }}>Rem.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {feeRecords.length === 0 ? (
+              <tr>
+                <td colSpan={4} style={{ padding: "4px 2px" }}>
+                  No fee entries recorded.
+                </td>
+              </tr>
+            ) : (
+              feeRecords.slice(0, activePaper.isThermal ? 8 : 14).map((f) => {
+                const net = Math.max(
+                  0,
+                  Number(f.amount || 0) - Number(f.discount || 0)
+                );
+                const paid =
+                  f.status.toLowerCase() === "paid"
+                    ? net
+                    : Math.min(net, Number(f.paid_amount || 0));
+                const rem = Math.max(0, net - paid);
+                return (
+                  <tr
+                    key={f.id}
+                    style={{ borderBottom: "1px dotted #999" }}
+                  >
+                    <td style={{ padding: "2px 2px" }}>
+                      {f.title || f.fee_type || "Tuition"}
+                      {f.month ? ` (${f.month})` : ""}
+                    </td>
+                    <td style={{ padding: "2px 2px", textAlign: "right" }}>
+                      {net.toLocaleString("en-PK")}
+                    </td>
+                    <td style={{ padding: "2px 2px", textAlign: "right" }}>
+                      {paid.toLocaleString("en-PK")}
+                    </td>
+                    <td
+                      style={{
+                        padding: "2px 2px",
+                        textAlign: "right",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {rem.toLocaleString("en-PK")}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+
+        {/* Auto-Calculated Totals Summary Box */}
+        <div
+          style={{
+            borderTop: activePaper.isThermal
+              ? "1px dashed #000"
+              : "1.5px solid #000",
+            borderBottom: activePaper.isThermal
+              ? "1px dashed #000"
+              : "1.5px solid #000",
+            padding: "4px 2px",
+            marginBottom: 4,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span>Total Billed Fee:</span>
+            <strong>Rs. {totals.totalBilled.toLocaleString("en-PK")}</strong>
+          </div>
+          {totals.totalDiscount > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Concession / Discount:</span>
+              <strong>
+                - Rs. {totals.totalDiscount.toLocaleString("en-PK")}
+              </strong>
+            </div>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span>Total Received (Paid):</span>
+            <strong>Rs. {totals.totalPaid.toLocaleString("en-PK")}</strong>
+          </div>
+          {lastReceiptSummary && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>
+                Received Today ({lastReceiptSummary.method}):
+              </span>
+              <strong>
+                Rs. {lastReceiptSummary.receivedNow.toLocaleString("en-PK")}
+              </strong>
+            </div>
+          )}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: "1.1em",
+              marginTop: 2,
+              paddingTop: 2,
+              borderTop: "1px solid #000",
+            }}
+          >
+            <strong>REMAINING RECEIVABLE:</strong>
+            <strong>
+              Rs. {totals.netReceivable.toLocaleString("en-PK")}
+            </strong>
+          </div>
+        </div>
+
+        {/* Computer-Generated Footer (No Signature Needed) */}
+        <div style={{ textAlign: "center", fontSize: "0.8em" }}>
+          <div>
+            <strong>Computer-Generated Slip</strong> — No physical signature required.
+          </div>
+          <div>ZAMORA School &amp; College Management System</div>
+        </div>
+      </div>
+
+      {/* ON-SCREEN INTERACTIVE MODAL */}
+      <div
+        className="no-print"
         style={{
           width: "100%",
-          maxWidth: 960,
-          maxHeight: "92vh",
+          maxWidth: 1020,
+          maxHeight: "94vh",
           overflowY: "auto",
           background: "#fffdf9",
           border: "1px solid #dfc99f",
           borderRadius: 22,
-          padding: "24px",
-          boxShadow: "0 24px 60px rgba(25, 20, 12, 0.28)",
+          padding: "22px",
+          boxShadow: "0 24px 60px rgba(25, 20, 12, 0.3)",
           color: "#2b2115",
           fontFamily:
             'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
         }}
       >
-        {/* TOP HEADER */}
+        {/* TOP HEADER WITH PAPER SIZE SELECTOR (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
         <div
           style={{
             display: "flex",
@@ -646,9 +1139,9 @@ export default function StudentMasterRecordModal({
             alignItems: "center",
             justifyContent: "space-between",
             gap: 12,
-            paddingBottom: 16,
+            paddingBottom: 14,
             borderBottom: "2px solid #e6d7b9",
-            marginBottom: 18,
+            marginBottom: 16,
           }}
         >
           <div>
@@ -661,7 +1154,7 @@ export default function StudentMasterRecordModal({
                 color: "#8f6922",
               }}
             >
-              {institutionName} • MASTER STUDENT & FEE LEDGER
+              {institutionName} • STUDENT RECORD &amp; AUTO-CALCULATED FEE LEDGER
             </div>
             <h2
               style={{
@@ -674,14 +1167,62 @@ export default function StudentMasterRecordModal({
               {student.full_name || "Student Record"}
             </h2>
             <p style={{ margin: 0, fontSize: 12.5, color: "#6d5c46" }}>
-              Student personal information is locked (read-only) • Fee & receivable entries are live-editable below
+              Student profile is read-only • Single-page print fits A4, A5, A6 &amp; Thermal POS printers
             </p>
           </div>
 
           <div
-            className="no-print"
-            style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 8,
+              alignItems: "center",
+            }}
           >
+            {/* PAPER SIZE SELECTOR */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: "#f8f3e8",
+                border: "1px solid #dfc99f",
+                borderRadius: 11,
+                padding: "4px 8px",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 800,
+                  color: "#7c5e2c",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                1-Page Size:
+              </span>
+              <select
+                value={printSize}
+                onChange={(e) => setPrintSize(e.target.value as PrintPaperSize)}
+                aria-label="Select printable page size"
+                style={{
+                  border: 0,
+                  background: "transparent",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#2b2115",
+                  outline: "none",
+                  cursor: "pointer",
+                }}
+              >
+                <option value="A4">A4 Page (210mm)</option>
+                <option value="A5">A5 Slip (148mm)</option>
+                <option value="A6">A6 Mini (105mm)</option>
+                <option value="THERMAL_80">Thermal 80mm POS</option>
+                <option value="THERMAL_58">Thermal 58mm POS</option>
+              </select>
+            </div>
+
             <button
               type="button"
               onClick={handleDownloadStatementCSV}
@@ -689,7 +1230,7 @@ export default function StudentMasterRecordModal({
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
-                padding: "9px 14px",
+                padding: "9px 13px",
                 borderRadius: 11,
                 border: "1px solid #dfc99f",
                 background: "#ffffff",
@@ -699,7 +1240,7 @@ export default function StudentMasterRecordModal({
                 cursor: "pointer",
               }}
             >
-              <Download size={15} /> Download Statement
+              <Download size={15} /> CSV
             </button>
 
             <button
@@ -719,7 +1260,7 @@ export default function StudentMasterRecordModal({
                 cursor: "pointer",
               }}
             >
-              <Printer size={15} /> Print Fee Slip
+              <Printer size={15} /> Print 1-Page Slip ({printSize.replace("THERMAL_", "")})
             </button>
 
             <button
@@ -743,14 +1284,13 @@ export default function StudentMasterRecordModal({
           </div>
         </div>
 
-        {/* STATUS NOTIFICATION BANNER */}
+        {/* STATUS BANNER */}
         {bannerMsg && (
           <div
-            className="no-print"
             style={{
               padding: "11px 14px",
               borderRadius: 12,
-              marginBottom: 16,
+              marginBottom: 14,
               fontSize: 13,
               fontWeight: 700,
               background: bannerMsg.type === "success" ? "#e3f4ec" : "#fde8ec",
@@ -779,14 +1319,14 @@ export default function StudentMasterRecordModal({
           </div>
         )}
 
-        {/* SECTION 1: READ-ONLY STUDENT RECORD DETAILS */}
+        {/* SECTION 1: READ-ONLY STUDENT PROFILE */}
         <div
           style={{
             background: "#f8f3e8",
             border: "1px solid #e4d6bc",
             borderRadius: 16,
-            padding: "16px 18px",
-            marginBottom: 18,
+            padding: "14px 18px",
+            marginBottom: 16,
           }}
         >
           <div
@@ -794,12 +1334,12 @@ export default function StudentMasterRecordModal({
               display: "flex",
               alignItems: "center",
               gap: 7,
-              fontSize: 12,
+              fontSize: 11.5,
               fontWeight: 800,
               color: "#7c5e2c",
               textTransform: "uppercase",
               letterSpacing: "0.08em",
-              marginBottom: 12,
+              marginBottom: 10,
             }}
           >
             <GraduationCap size={16} /> Student Verified Profile (Read-Only)
@@ -808,8 +1348,8 @@ export default function StudentMasterRecordModal({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
-              gap: 12,
+              gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))",
+              gap: 10,
               fontSize: 13,
             }}
           >
@@ -823,11 +1363,13 @@ export default function StudentMasterRecordModal({
               <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
                 Father / Guardian Name
               </span>
-              <strong>{student.father_name || student.guardian_name || "—"}</strong>
+              <strong>
+                {student.father_name || student.guardian_name || "—"}
+              </strong>
             </div>
             <div>
               <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
-                Admission No & Roll No
+                Admission No &amp; Roll No
               </span>
               <strong>
                 {student.admission_no || "—"} • Roll: {student.roll_no || "—"}
@@ -835,7 +1377,7 @@ export default function StudentMasterRecordModal({
             </div>
             <div>
               <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
-                Class & Section
+                Class &amp; Section
               </span>
               <strong>{student.class_name || "Unassigned"}</strong>
             </div>
@@ -849,33 +1391,21 @@ export default function StudentMasterRecordModal({
             </div>
             <div>
               <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
-                Contact Number
-              </span>
-              <strong>{student.guardian_phone || student.phone || "—"}</strong>
-            </div>
-            <div>
-              <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
-                CNIC / B-Form
-              </span>
-              <strong>{student.cnic_bform || "—"}</strong>
-            </div>
-            <div>
-              <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
-                Attendance Summary
+                Contact &amp; Attendance
               </span>
               <strong>
-                {attendance.presentDays}/{attendance.totalDays} Days (
+                {student.guardian_phone || student.phone || "—"} (
                 {attendance.percentage}%)
               </strong>
             </div>
           </div>
         </div>
 
-        {/* SECTION 2: LIVE AUTO-CALCULATED FEE & RECEIVABLE SUMMARY CARDS */}
+        {/* SECTION 2: LIVE SUMMARY KPI CARDS (BILLED / RECEIVED / REMAINING) */}
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
             gap: 12,
             marginBottom: 18,
           }}
@@ -891,7 +1421,14 @@ export default function StudentMasterRecordModal({
             <div style={{ fontSize: 11.5, fontWeight: 700, color: "#7d705e" }}>
               Total Fee Billed
             </div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: "#3d3a4f", marginTop: 4 }}>
+            <div
+              style={{
+                fontSize: 19,
+                fontWeight: 800,
+                color: "#3d3a4f",
+                marginTop: 4,
+              }}
+            >
               Rs. {totals.totalBilled.toLocaleString("en-PK")}
             </div>
           </div>
@@ -905,9 +1442,16 @@ export default function StudentMasterRecordModal({
             }}
           >
             <div style={{ fontSize: 11.5, fontWeight: 700, color: "#7d705e" }}>
-              Concession / Discount
+              Discount / Concession
             </div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: "#4b74b8", marginTop: 4 }}>
+            <div
+              style={{
+                fontSize: 19,
+                fontWeight: 800,
+                color: "#4b74b8",
+                marginTop: 4,
+              }}
+            >
               Rs. {totals.totalDiscount.toLocaleString("en-PK")}
             </div>
           </div>
@@ -917,13 +1461,20 @@ export default function StudentMasterRecordModal({
               padding: "14px 16px",
               borderRadius: 14,
               background: "#f1faf5",
-              border: "1px solid #bfe3cf",
+              border: "1.5px solid #bfe3cf",
             }}
           >
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: "#276e56" }}>
-              Total Paid Amount
+            <div style={{ fontSize: 11.5, fontWeight: 800, color: "#276e56" }}>
+              TOTAL RECEIVED (PAID)
             </div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: "#1f6b4e", marginTop: 4 }}>
+            <div
+              style={{
+                fontSize: 20,
+                fontWeight: 900,
+                color: "#1f6b4e",
+                marginTop: 4,
+              }}
+            >
               Rs. {totals.totalPaid.toLocaleString("en-PK")}
             </div>
           </div>
@@ -932,9 +1483,9 @@ export default function StudentMasterRecordModal({
             style={{
               padding: "14px 16px",
               borderRadius: 14,
-              background: totals.netReceivable > 0 ? "#fff5f7" : "#f6f8fa",
+              background: totals.netReceivable > 0 ? "#fff5f7" : "#f3f7f5",
               border: `1.5px solid ${
-                totals.netReceivable > 0 ? "#e59ab0" : "#d8dee6"
+                totals.netReceivable > 0 ? "#e59ab0" : "#b7e2ce"
               }`,
             }}
           >
@@ -942,16 +1493,16 @@ export default function StudentMasterRecordModal({
               style={{
                 fontSize: 11.5,
                 fontWeight: 800,
-                color: totals.netReceivable > 0 ? "#be4b68" : "#5c576b",
+                color: totals.netReceivable > 0 ? "#be4b68" : "#276e56",
               }}
             >
-              NET RECEIVABLE BALANCE
+              TOTAL REMAINING BALANCE
             </div>
             <div
               style={{
-                fontSize: 22,
+                fontSize: 21,
                 fontWeight: 900,
-                color: totals.netReceivable > 0 ? "#be4b68" : "#276e56",
+                color: totals.netReceivable > 0 ? "#be4b68" : "#1f6b4e",
                 marginTop: 4,
               }}
             >
@@ -960,13 +1511,422 @@ export default function StudentMasterRecordModal({
           </div>
         </div>
 
-        {/* SECTION 3: EDITABLE FEE & RECEIVABLE LEDGER */}
+        {/* SECTION 3: AUTO-CALCULATING RECEIVE PAYMENT & REMAINING CALCULATOR */}
+        <div
+          style={{
+            background: "linear-gradient(135deg, #fffdf7 0%, #f7edd6 100%)",
+            border: "2px solid #c59b43",
+            borderRadius: 16,
+            padding: "16px 18px",
+            marginBottom: 18,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              marginBottom: 12,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Calculator size={19} color="#8f6922" />
+              <div>
+                <h3
+                  style={{
+                    margin: 0,
+                    fontSize: 15.5,
+                    fontWeight: 800,
+                    color: "#2b2115",
+                  }}
+                >
+                  Auto-Calculating Fee Receipt &amp; Remaining Balance Calculator
+                </h3>
+                <p style={{ margin: 0, fontSize: 12, color: "#6d5c46" }}>
+                  Enter the cash/payment received below — it automatically calculates remaining balance and clears pending entries oldest-first
+                </p>
+              </div>
+            </div>
+
+            {totals.netReceivable > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setReceivedInput(String(totals.netReceivable));
+                  setExtraDiscountInput("0");
+                }}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: 9,
+                  border: "1px solid #276e56",
+                  background: "#dff0e7",
+                  color: "#1f6b4e",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                Fill Full Balance (Rs.{" "}
+                {totals.netReceivable.toLocaleString("en-PK")})
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={handleApplyAutoPayment}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                gap: 10,
+                marginBottom: 12,
+              }}
+            >
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: 11,
+                    fontWeight: 800,
+                    marginBottom: 4,
+                    color: "#5c4d3c",
+                  }}
+                >
+                  Amount Received Now (Rs.)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={receivedInput}
+                  onChange={(e) => setReceivedInput(e.target.value)}
+                  placeholder="Enter received Rs."
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: 10,
+                    border: "1.5px solid #b68d40",
+                    background: "#ffffff",
+                    fontSize: 14,
+                    fontWeight: 800,
+                    color: "#1f6b4e",
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: 11,
+                    fontWeight: 800,
+                    marginBottom: 4,
+                    color: "#5c4d3c",
+                  }}
+                >
+                  Extra Discount / Waiver (Rs.)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={extraDiscountInput}
+                  onChange={(e) => setExtraDiscountInput(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: 10,
+                    border: "1px solid #d4c2a1",
+                    background: "#ffffff",
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                  }}
+                />
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: 11,
+                    fontWeight: 800,
+                    marginBottom: 4,
+                    color: "#5c4d3c",
+                  }}
+                >
+                  Payment Mode
+                </label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: 10,
+                    border: "1px solid #d4c2a1",
+                    background: "#ffffff",
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                  }}
+                >
+                  <option value="Cash">Cash Counter</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="Easypaisa / JazzCash">
+                    Easypaisa / JazzCash
+                  </option>
+                  <option value="Cheque">Cheque</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  style={{
+                    display: "block",
+                    fontSize: 11,
+                    fontWeight: 800,
+                    marginBottom: 4,
+                    color: "#5c4d3c",
+                  }}
+                >
+                  Receipt / Remarks (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={paymentNote}
+                  onChange={(e) => setPaymentNote(e.target.value)}
+                  placeholder="e.g. Paid by Father"
+                  style={{
+                    width: "100%",
+                    padding: "9px 11px",
+                    borderRadius: 10,
+                    border: "1px solid #d4c2a1",
+                    background: "#ffffff",
+                    fontSize: 13,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* LIVE AUTO-CALCULATION BAR */}
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                padding: "12px 14px",
+                borderRadius: 12,
+                background: "#ffffff",
+                border: "1px solid #e4d6bc",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 18,
+                  fontSize: 13,
+                }}
+              >
+                <div>
+                  <span
+                    style={{ color: "#7d705e", display: "block", fontSize: 11 }}
+                  >
+                    Current Receivable
+                  </span>
+                  <strong>
+                    Rs. {totals.netReceivable.toLocaleString("en-PK")}
+                  </strong>
+                </div>
+
+                <div>
+                  <span
+                    style={{ color: "#1f6b4e", display: "block", fontSize: 11 }}
+                  >
+                    Received + Discount
+                  </span>
+                  <strong style={{ color: "#1f6b4e" }}>
+                    − Rs. {calcTotalSettled.toLocaleString("en-PK")}
+                  </strong>
+                </div>
+
+                <div>
+                  <span
+                    style={{ color: "#be4b68", display: "block", fontSize: 11 }}
+                  >
+                    Auto-Calculated Remaining
+                  </span>
+                  <strong
+                    style={{
+                      fontSize: 15,
+                      color: calcRemainingAfter > 0 ? "#be4b68" : "#1f6b4e",
+                    }}
+                  >
+                    Rs. {calcRemainingAfter.toLocaleString("en-PK")}
+                  </strong>
+                </div>
+
+                {calcOverpayment > 0 && (
+                  <div>
+                    <span
+                      style={{
+                        color: "#8f6922",
+                        display: "block",
+                        fontSize: 11,
+                      }}
+                    >
+                      Excess / Advance
+                    </span>
+                    <strong style={{ color: "#8f6922" }}>
+                      Rs. {calcOverpayment.toLocaleString("en-PK")}
+                    </strong>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={
+                  applyingPayment ||
+                  (calcReceivedNow <= 0 && calcDiscountNow <= 0)
+                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 7,
+                  padding: "10px 18px",
+                  borderRadius: 11,
+                  border: "1px solid #276e56",
+                  background:
+                    calcReceivedNow > 0 || calcDiscountNow > 0
+                      ? "#32866a"
+                      : "#a7b8b1",
+                  color: "#ffffff",
+                  fontSize: 13,
+                  fontWeight: 800,
+                  cursor:
+                    calcReceivedNow > 0 || calcDiscountNow > 0
+                      ? "pointer"
+                      : "not-allowed",
+                }}
+              >
+                {applyingPayment ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <CheckCircle2 size={16} />
+                )}
+                Apply &amp; Record Payment
+              </button>
+            </div>
+          </form>
+        </div>
+
+        {/* INSTANT RECEIPT BANNER WHEN PAYMENT WAS JUST RECORDED */}
+        {lastReceiptSummary && (
+          <div
+            style={{
+              background: "#f1faf5",
+              border: "1.5px solid #32866a",
+              borderRadius: 14,
+              padding: "14px 16px",
+              marginBottom: 18,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <strong style={{ color: "#1f6b4e", fontSize: 14 }}>
+                LATEST PAYMENT RECEIPT ({lastReceiptSummary.receiptNo})
+              </strong>
+              <button
+                type="button"
+                onClick={handlePrintSlip}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  padding: "6px 12px",
+                  borderRadius: 8,
+                  border: 0,
+                  background: "#1f6b4e",
+                  color: "#ffffff",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Printer size={14} /> Print 1-Page Receipt Now
+              </button>
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                gap: 10,
+                fontSize: 13,
+              }}
+            >
+              <div>
+                <span
+                  style={{ color: "#5c4d3c", display: "block", fontSize: 11 }}
+                >
+                  Previous Balance
+                </span>
+                <strong>
+                  Rs.{" "}
+                  {lastReceiptSummary.previousBalance.toLocaleString("en-PK")}
+                </strong>
+              </div>
+              <div>
+                <span
+                  style={{ color: "#1f6b4e", display: "block", fontSize: 11 }}
+                >
+                  Amount Received
+                </span>
+                <strong style={{ color: "#1f6b4e" }}>
+                  Rs. {lastReceiptSummary.receivedNow.toLocaleString("en-PK")}
+                </strong>
+              </div>
+              <div>
+                <span
+                  style={{ color: "#4b74b8", display: "block", fontSize: 11 }}
+                >
+                  Concession / Discount
+                </span>
+                <strong>
+                  Rs. {lastReceiptSummary.discountNow.toLocaleString("en-PK")}
+                </strong>
+              </div>
+              <div>
+                <span
+                  style={{ color: "#be4b68", display: "block", fontSize: 11 }}
+                >
+                  Remaining Balance
+                </span>
+                <strong style={{ color: "#be4b68" }}>
+                  Rs. {lastReceiptSummary.remainingAfter.toLocaleString("en-PK")}
+                </strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 4: FULL EDITABLE FEE LEDGER TABLE */}
         <div
           style={{
             background: "#ffffff",
             border: "1.5px solid #dfc99f",
             borderRadius: 16,
-            padding: "18px",
+            padding: "16px 18px",
             marginBottom: 18,
           }}
         >
@@ -983,18 +1943,17 @@ export default function StudentMasterRecordModal({
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Wallet size={18} color="#8f6922" />
               <div>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>
-                  Editable Fee &amp; Receivable Ledger
+                <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>
+                  Complete Student Fee Ledger (All Entries Editable)
                 </h3>
                 <p style={{ margin: 0, fontSize: 12, color: "#7d705e" }}>
-                  Click <strong>Edit</strong> on any row to modify fee amounts, paid amounts, discounts, or status
+                  Add new monthly fees, arrears, or fines — or edit any row directly
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              className="no-print"
               onClick={() => setShowAddFee((prev) => !prev)}
               style={{
                 display: "inline-flex",
@@ -1012,15 +1971,15 @@ export default function StudentMasterRecordModal({
                 cursor: "pointer",
               }}
             >
-              <Plus size={15} /> {showAddFee ? "Cancel New Entry" : "Add Fee / Receivable"}
+              <Plus size={15} />{" "}
+              {showAddFee ? "Close New Fee Form" : "Add Fee / Arrears / Fine"}
             </button>
           </div>
 
-          {/* ADD NEW FEE / RECEIVABLE FORM */}
+          {/* ADD NEW FEE FORM WITH LIVE AUTO-CALCULATION */}
           {showAddFee && (
             <form
               onSubmit={handleAddNewFee}
-              className="no-print"
               style={{
                 background: "#fbf7ee",
                 border: "1px solid #dfc99f",
@@ -1037,7 +1996,7 @@ export default function StudentMasterRecordModal({
                   marginBottom: 10,
                 }}
               >
-                ADD NEW FEE OR PREVIOUS RECEIVABLE BALANCE
+                ADD NEW FEE ENTRY (AUTO-CALCULATES RECEIVED &amp; REMAINING)
               </div>
               <div
                 style={{
@@ -1047,30 +2006,55 @@ export default function StudentMasterRecordModal({
                 }}
               >
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
-                    Fee Head / Title
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                    }}
+                  >
+                    Fee Category / Head
                   </label>
-                  <input
-                    type="text"
-                    required
+                  <select
                     value={newFee.title}
                     onChange={(e) =>
                       setNewFee({ ...newFee, title: e.target.value })
                     }
-                    placeholder="e.g. Monthly Tuition Fee"
                     style={{
                       width: "100%",
                       padding: "8px 10px",
                       borderRadius: 9,
                       border: "1px solid #d4c2a1",
                       fontSize: 13,
+                      background: "#ffffff",
                     }}
-                  />
+                  >
+                    <option value="Monthly Tuition Fee">
+                      Monthly Tuition Fee
+                    </option>
+                    <option value="Previous Arrears / Balance">
+                      Previous Arrears / Balance
+                    </option>
+                    <option value="Admission Fee">Admission Fee</option>
+                    <option value="Annual / Exam Fee">Annual / Exam Fee</option>
+                    <option value="Transport / Van Fee">
+                      Transport / Van Fee
+                    </option>
+                    <option value="Late Fine / Other">Late Fine / Other</option>
+                  </select>
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
-                    Month / Session
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                    }}
+                  >
+                    Month / Term
                   </label>
                   <input
                     type="text"
@@ -1090,8 +2074,15 @@ export default function StudentMasterRecordModal({
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
-                    Fee Amount (Rs.)
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                    }}
+                  >
+                    Total Fee Amount (Rs.)
                   </label>
                   <input
                     type="number"
@@ -1113,28 +2104,14 @@ export default function StudentMasterRecordModal({
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
-                    Paid Amount (Rs.)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={newFee.paid_amount}
-                    onChange={(e) =>
-                      setNewFee({ ...newFee, paid_amount: e.target.value })
-                    }
+                  <label
                     style={{
-                      width: "100%",
-                      padding: "8px 10px",
-                      borderRadius: 9,
-                      border: "1px solid #d4c2a1",
-                      fontSize: 13,
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
                     }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
+                  >
                     Discount (Rs.)
                   </label>
                   <input
@@ -1155,13 +2132,22 @@ export default function StudentMasterRecordModal({
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: 11, fontWeight: 700, marginBottom: 4 }}>
-                    Status
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                    }}
+                  >
+                    Received / Paid Now (Rs.)
                   </label>
-                  <select
-                    value={newFee.status}
+                  <input
+                    type="number"
+                    min="0"
+                    value={newFee.paid_amount}
                     onChange={(e) =>
-                      setNewFee({ ...newFee, status: e.target.value })
+                      setNewFee({ ...newFee, paid_amount: e.target.value })
                     }
                     style={{
                       width: "100%",
@@ -1169,17 +2155,69 @@ export default function StudentMasterRecordModal({
                       borderRadius: 9,
                       border: "1px solid #d4c2a1",
                       fontSize: 13,
-                      background: "#ffffff",
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
                     }}
                   >
-                    <option value="pending">Pending (Receivable)</option>
-                    <option value="partial">Partial Paid</option>
-                    <option value="paid">Paid</option>
-                  </select>
+                    Due Date
+                  </label>
+                  <input
+                    type="date"
+                    value={newFee.due_date}
+                    onChange={(e) =>
+                      setNewFee({ ...newFee, due_date: e.target.value })
+                    }
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1px solid #d4c2a1",
+                      fontSize: 13,
+                    }}
+                  />
                 </div>
               </div>
 
-              <div style={{ marginTop: 12, display: "flex", justifyContent: "flex-end" }}>
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "#ffffff",
+                  border: "1px solid #e4d6bc",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  fontSize: 12.5,
+                }}
+              >
+                <div>
+                  Net Fee: <strong>Rs. {newNet.toLocaleString("en-PK")}</strong>{" "}
+                  • Received:{" "}
+                  <strong style={{ color: "#1f6b4e" }}>
+                    Rs. {newPaid.toLocaleString("en-PK")}
+                  </strong>{" "}
+                  • Remaining Receivable:{" "}
+                  <strong
+                    style={{
+                      color: newRemaining > 0 ? "#be4b68" : "#1f6b4e",
+                    }}
+                  >
+                    Rs. {newRemaining.toLocaleString("en-PK")}
+                  </strong>
+                </div>
+
                 <button
                   type="submit"
                   disabled={addingFee}
@@ -1187,7 +2225,7 @@ export default function StudentMasterRecordModal({
                     display: "inline-flex",
                     alignItems: "center",
                     gap: 6,
-                    padding: "9px 16px",
+                    padding: "8px 16px",
                     borderRadius: 10,
                     border: "1px solid #276e56",
                     background: "#32866a",
@@ -1202,7 +2240,7 @@ export default function StudentMasterRecordModal({
                   ) : (
                     <Save size={15} />
                   )}
-                  Save Fee Entry
+                  Save Entry
                 </button>
               </div>
             </form>
@@ -1210,12 +2248,14 @@ export default function StudentMasterRecordModal({
 
           {/* FEE TABLE */}
           {loading ? (
-            <p style={{ fontSize: 13, color: "#7d705e", padding: "16px 0" }}>
+            <p style={{ fontSize: 13, color: "#7d705e", padding: "14px 0" }}>
               Loading student fee &amp; receivable records...
             </p>
           ) : feeRecords.length === 0 ? (
             <p style={{ fontSize: 13, color: "#7d705e", padding: "14px 0" }}>
-              No fee records found yet. Click <strong>Add Fee / Receivable</strong> above to add one.
+              No fee records found yet. Click{" "}
+              <strong>Add Fee / Arrears / Fine</strong> above to create the
+              student&apos;s first entry.
             </p>
           ) : (
             <div style={{ overflowX: "auto" }}>
@@ -1235,13 +2275,13 @@ export default function StudentMasterRecordModal({
                       color: "#5c4d3c",
                     }}
                   >
-                    <th style={{ padding: "10px 10px" }}>Fee Head / Month</th>
-                    <th style={{ padding: "10px 10px" }}>Billed (Rs.)</th>
-                    <th style={{ padding: "10px 10px" }}>Discount</th>
-                    <th style={{ padding: "10px 10px" }}>Paid (Rs.)</th>
-                    <th style={{ padding: "10px 10px" }}>Receivable</th>
-                    <th style={{ padding: "10px 10px" }}>Status</th>
-                    <th className="no-print" style={{ padding: "10px 10px", textAlign: "right" }}>
+                    <th style={{ padding: "10px 8px" }}>Fee Head / Month</th>
+                    <th style={{ padding: "10px 8px" }}>Billed</th>
+                    <th style={{ padding: "10px 8px" }}>Discount</th>
+                    <th style={{ padding: "10px 8px" }}>Received (Paid)</th>
+                    <th style={{ padding: "10px 8px" }}>Remaining</th>
+                    <th style={{ padding: "10px 8px" }}>Status</th>
+                    <th style={{ padding: "10px 8px", textAlign: "right" }}>
                       Actions
                     </th>
                   </tr>
@@ -1257,7 +2297,7 @@ export default function StudentMasterRecordModal({
                       fee.status.toLowerCase() === "paid"
                         ? netDue
                         : Math.min(netDue, Number(fee.paid_amount || 0));
-                    const receivableVal = Math.max(0, netDue - paidVal);
+                    const remainingVal = Math.max(0, netDue - paidVal);
 
                     if (isEditing) {
                       return (
@@ -1273,7 +2313,10 @@ export default function StudentMasterRecordModal({
                               type="text"
                               value={editDraft.title}
                               onChange={(e) =>
-                                setEditDraft({ ...editDraft, title: e.target.value })
+                                setEditDraft({
+                                  ...editDraft,
+                                  title: e.target.value,
+                                })
                               }
                               style={{
                                 width: "100%",
@@ -1289,7 +2332,10 @@ export default function StudentMasterRecordModal({
                               type="text"
                               value={editDraft.month}
                               onChange={(e) =>
-                                setEditDraft({ ...editDraft, month: e.target.value })
+                                setEditDraft({
+                                  ...editDraft,
+                                  month: e.target.value,
+                                })
                               }
                               placeholder="Month"
                               style={{
@@ -1309,10 +2355,13 @@ export default function StudentMasterRecordModal({
                               min="0"
                               value={editDraft.amount}
                               onChange={(e) =>
-                                setEditDraft({ ...editDraft, amount: e.target.value })
+                                setEditDraft({
+                                  ...editDraft,
+                                  amount: e.target.value,
+                                })
                               }
                               style={{
-                                width: 88,
+                                width: 84,
                                 padding: "6px 8px",
                                 borderRadius: 7,
                                 border: "1px solid #c5a05d",
@@ -1327,10 +2376,13 @@ export default function StudentMasterRecordModal({
                               min="0"
                               value={editDraft.discount}
                               onChange={(e) =>
-                                setEditDraft({ ...editDraft, discount: e.target.value })
+                                setEditDraft({
+                                  ...editDraft,
+                                  discount: e.target.value,
+                                })
                               }
                               style={{
-                                width: 78,
+                                width: 74,
                                 padding: "6px 8px",
                                 borderRadius: 7,
                                 border: "1px solid #c5a05d",
@@ -1351,7 +2403,7 @@ export default function StudentMasterRecordModal({
                                 })
                               }
                               style={{
-                                width: 88,
+                                width: 84,
                                 padding: "6px 8px",
                                 borderRadius: 7,
                                 border: "1px solid #c5a05d",
@@ -1360,42 +2412,49 @@ export default function StudentMasterRecordModal({
                             />
                           </td>
 
-                          <td style={{ padding: "10px 8px", fontWeight: 800, color: "#be4b68" }}>
-                            Rs.{" "}
-                            {Math.max(
-                              0,
-                              (Number(editDraft.amount) || 0) -
-                                (Number(editDraft.discount) || 0) -
-                                (editDraft.status === "paid"
-                                  ? (Number(editDraft.amount) || 0) -
-                                    (Number(editDraft.discount) || 0)
-                                  : Number(editDraft.paid_amount) || 0)
-                            ).toLocaleString("en-PK")}
+                          <td
+                            style={{
+                              padding: "10px 8px",
+                              fontWeight: 800,
+                              color: editRemaining > 0 ? "#be4b68" : "#1f6b4e",
+                            }}
+                          >
+                            Rs. {editRemaining.toLocaleString("en-PK")}
                           </td>
 
                           <td style={{ padding: "10px 8px" }}>
-                            <select
-                              value={editDraft.status}
-                              onChange={(e) =>
-                                setEditDraft({ ...editDraft, status: e.target.value })
-                              }
+                            <span
                               style={{
-                                padding: "6px 8px",
-                                borderRadius: 7,
-                                border: "1px solid #c5a05d",
-                                fontSize: 12.5,
-                                background: "#ffffff",
+                                display: "inline-block",
+                                padding: "3px 8px",
+                                borderRadius: 999,
+                                fontSize: 11,
+                                fontWeight: 800,
+                                textTransform: "uppercase",
+                                background:
+                                  editAutoStatus === "paid"
+                                    ? "#dff0e7"
+                                    : editAutoStatus === "partial"
+                                    ? "#f8ecd1"
+                                    : "#f8e4ea",
+                                color:
+                                  editAutoStatus === "paid"
+                                    ? "#276e56"
+                                    : editAutoStatus === "partial"
+                                    ? "#8f6922"
+                                    : "#be4b68",
                               }}
                             >
-                              <option value="pending">Pending</option>
-                              <option value="partial">Partial</option>
-                              <option value="paid">Paid</option>
-                            </select>
+                              {editAutoStatus}
+                            </span>
                           </td>
 
                           <td
-                            className="no-print"
-                            style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}
+                            style={{
+                              padding: "10px 8px",
+                              textAlign: "right",
+                              whiteSpace: "nowrap",
+                            }}
                           >
                             <button
                               type="button"
@@ -1444,40 +2503,58 @@ export default function StudentMasterRecordModal({
                         key={fee.id}
                         style={{ borderBottom: "1px solid #efe7d8" }}
                       >
-                        <td style={{ padding: "11px 10px" }}>
+                        <td style={{ padding: "11px 8px" }}>
                           <strong style={{ display: "block", color: "#2b2115" }}>
-                            {fee.title || fee.fee_type || "Tuition Fee"}
+                            {fee.title || fee.fee_type || "Monthly Tuition Fee"}
                           </strong>
                           {fee.month && (
                             <span style={{ fontSize: 11.5, color: "#7d705e" }}>
                               {fee.month}
                             </span>
                           )}
+                          {fee.remarks && (
+                            <div
+                              style={{
+                                fontSize: 11,
+                                color: "#6d5c46",
+                                marginTop: 2,
+                              }}
+                            >
+                              {fee.remarks}
+                            </div>
+                          )}
                         </td>
 
-                        <td style={{ padding: "11px 10px", fontWeight: 700 }}>
+                        <td style={{ padding: "11px 8px", fontWeight: 700 }}>
                           Rs. {Number(fee.amount || 0).toLocaleString("en-PK")}
                         </td>
 
-                        <td style={{ padding: "11px 10px", color: "#4b74b8" }}>
-                          Rs. {Number(fee.discount || 0).toLocaleString("en-PK")}
+                        <td style={{ padding: "11px 8px", color: "#4b74b8" }}>
+                          Rs.{" "}
+                          {Number(fee.discount || 0).toLocaleString("en-PK")}
                         </td>
 
-                        <td style={{ padding: "11px 10px", color: "#1f6b4e", fontWeight: 700 }}>
+                        <td
+                          style={{
+                            padding: "11px 8px",
+                            color: "#1f6b4e",
+                            fontWeight: 800,
+                          }}
+                        >
                           Rs. {paidVal.toLocaleString("en-PK")}
                         </td>
 
                         <td
                           style={{
-                            padding: "11px 10px",
+                            padding: "11px 8px",
                             fontWeight: 800,
-                            color: receivableVal > 0 ? "#be4b68" : "#276e56",
+                            color: remainingVal > 0 ? "#be4b68" : "#276e56",
                           }}
                         >
-                          Rs. {receivableVal.toLocaleString("en-PK")}
+                          Rs. {remainingVal.toLocaleString("en-PK")}
                         </td>
 
-                        <td style={{ padding: "11px 10px" }}>
+                        <td style={{ padding: "11px 8px" }}>
                           <span
                             style={{
                               display: "inline-block",
@@ -1505,9 +2582,8 @@ export default function StudentMasterRecordModal({
                         </td>
 
                         <td
-                          className="no-print"
                           style={{
-                            padding: "11px 10px",
+                            padding: "11px 8px",
                             textAlign: "right",
                             whiteSpace: "nowrap",
                           }}
@@ -1515,7 +2591,7 @@ export default function StudentMasterRecordModal({
                           <button
                             type="button"
                             onClick={() => startEditingFee(fee)}
-                            title="Edit Fee & Receivable"
+                            title="Edit Fee Entry"
                             style={{
                               display: "inline-flex",
                               alignItems: "center",
@@ -1539,7 +2615,7 @@ export default function StudentMasterRecordModal({
                               type="button"
                               disabled={savingId === fee.id}
                               onClick={() => handleQuickMarkPaid(fee)}
-                              title="Mark Full Amount Paid"
+                              title="Mark Entry Paid"
                               style={{
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -1555,7 +2631,7 @@ export default function StudentMasterRecordModal({
                                 marginRight: 6,
                               }}
                             >
-                              <Check size={13} /> Mark Paid
+                              <Check size={13} /> Paid
                             </button>
                           )}
 
@@ -1589,15 +2665,15 @@ export default function StudentMasterRecordModal({
           )}
         </div>
 
-        {/* SECTION 4: EXAM RESULTS SNAPSHOT (READ-ONLY) */}
+        {/* SECTION 5: EXAM RESULTS SNAPSHOT (READ-ONLY) */}
         {examResults.length > 0 && (
           <div
             style={{
               background: "#f8f5ee",
               border: "1px solid #e6dccb",
               borderRadius: 14,
-              padding: "14px 16px",
-              marginBottom: 16,
+              padding: "12px 16px",
+              marginBottom: 14,
             }}
           >
             <div
@@ -1605,7 +2681,7 @@ export default function StudentMasterRecordModal({
                 display: "flex",
                 alignItems: "center",
                 gap: 6,
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: 800,
                 color: "#5c4d3c",
                 marginBottom: 8,
@@ -1636,7 +2712,7 @@ export default function StudentMasterRecordModal({
           </div>
         )}
 
-        {/* COMPUTER-GENERATED FOOTER NOTICE (NO SIGNATURE REQUIRED) */}
+        {/* COMPUTER-GENERATED FOOTER NOTICE */}
         <div
           style={{
             display: "flex",
@@ -1652,7 +2728,8 @@ export default function StudentMasterRecordModal({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <ShieldCheck size={15} color="#32866a" />
-            <strong>Computer-Generated Statement:</strong> Valid without manual stamp or physical signature.
+            <strong>Computer-Generated Fee &amp; Receivable Statement:</strong>{" "}
+            Valid without manual stamp or physical signature.
           </span>
           <span>
             Printed: {new Date().toLocaleString("en-PK")} • ZAMORA Portal
