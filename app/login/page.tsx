@@ -65,7 +65,7 @@ const ROLE_CONFIG: Record<
   },
 };
 
-function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
+function OfficialZamoraCrest({ size = 58 }: { size?: number }) {
   return (
     <svg
       width={size}
@@ -102,21 +102,28 @@ function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
         </linearGradient>
       </defs>
 
+      {/* Outer Shield Body */}
       <path
         d="M40 5C49 11 59 13 67 13V41C67 59 55 71 40 78C25 71 13 59 13 41V13C21 13 31 11 40 5Z"
         fill="url(#zamoraNavyBody)"
         stroke="url(#zamoraSilverRim)"
         strokeWidth="3"
       />
+
+      {/* Inner Academic Trim */}
       <path
         d="M40 10C48 15 56 17 62.5 17V40.5C62.5 55.8 52.3 66.2 40 72.5C27.7 66.2 17.5 55.8 17.5 40.5V17C24 17 32 15 40 10Z"
         stroke="rgba(255,255,255,0.28)"
         strokeWidth="1.1"
       />
+
+      {/* Crest Star */}
       <polygon
         points="40,14 41.4,17.5 45.2,17.7 42.2,20 43.2,23.6 40,21.6 36.8,23.6 37.8,20 34.8,17.7 38.6,17.5"
         fill="#FFFFFF"
       />
+
+      {/* Bold Geometric Z */}
       <path
         d="M28 26.5H52L28 46.5H52"
         stroke="#FFFFFF"
@@ -124,6 +131,8 @@ function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+
+      {/* Open Book */}
       <path
         d="M25 53C30 51 36 52 40 55C44 52 50 51 55 53V60C50 58 44 59 40 62C36 59 30 58 25 60V53Z"
         fill="#15224A"
@@ -139,6 +148,8 @@ function OfficialZamoraCrest({ size = 56 }: { size?: number }) {
         stroke="#FFFFFF"
         strokeWidth="1.5"
       />
+
+      {/* Bottom Ribbon Banner */}
       <path
         d="M17 64.5H63L60 72.5H20L17 64.5Z"
         fill="#0F193B"
@@ -193,14 +204,28 @@ export default function ZamoraLoginPage() {
         localStorage.setItem("institution_id", String(instId));
       }
 
-      if (targetRole === "student" && record.id) {
-        localStorage.setItem("zamora_student_id", String(record.id));
-        localStorage.setItem("student_id", String(record.id));
+      if (targetRole === "student") {
+        const sid =
+          record.student_id ??
+          record.entity_id ??
+          record.user_id ??
+          record.id;
+        if (sid) {
+          localStorage.setItem("zamora_student_id", String(sid));
+          localStorage.setItem("student_id", String(sid));
+        }
       }
 
-      if (targetRole === "teacher" && record.id) {
-        localStorage.setItem("zamora_teacher_id", String(record.id));
-        localStorage.setItem("teacher_id", String(record.id));
+      if (targetRole === "teacher") {
+        const tid =
+          record.teacher_id ??
+          record.entity_id ??
+          record.user_id ??
+          record.id;
+        if (tid) {
+          localStorage.setItem("zamora_teacher_id", String(tid));
+          localStorage.setItem("teacher_id", String(tid));
+        }
       }
     }
 
@@ -230,7 +255,7 @@ export default function ZamoraLoginPage() {
     if (!cleanId || !cleanPass) {
       setErrorMsg(
         activeRole.isEmail
-          ? "Please enter your Owner email and password."
+          ? "Please enter your Owner email address and password."
           : `Please enter your ${activeRole.label} username and password.`
       );
       return;
@@ -244,7 +269,7 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
-      // 1. OWNER: Sign in strictly with Email + Password via Supabase Auth
+      // 1. OWNER: Sign in exclusively with Email + Password via Supabase Auth
       if (role === "owner") {
         if (!cleanId.includes("@")) {
           throw new Error("Owner login requires a valid email address.");
@@ -278,7 +303,7 @@ export default function ZamoraLoginPage() {
       );
 
       if (rpcErr) {
-        throw new Error(`Login service error: ${rpcErr.message}`);
+        throw new Error(`Authentication service error: ${rpcErr.message}`);
       }
 
       if (rpcRes && rpcRes.ok) {
@@ -319,6 +344,7 @@ export default function ZamoraLoginPage() {
         color: "#18223c",
       }}
     >
+      {/* MAIN AUTH CARD */}
       <div
         style={{
           width: "100%",
@@ -445,6 +471,7 @@ export default function ZamoraLoginPage() {
             </p>
           </div>
 
+          {/* ACCOUNT TYPE HEADER */}
           <div
             style={{
               display: "flex",
@@ -491,6 +518,7 @@ export default function ZamoraLoginPage() {
             </span>
           </div>
 
+          {/* RESPONSIVE 4-ROLE PILL BAR */}
           <div
             style={{
               display: "flex",
@@ -541,6 +569,7 @@ export default function ZamoraLoginPage() {
             )}
           </div>
 
+          {/* ERROR BANNER */}
           {errorMsg && (
             <div
               style={{
@@ -558,7 +587,9 @@ export default function ZamoraLoginPage() {
             </div>
           )}
 
+          {/* SIGN-IN FORM */}
           <form onSubmit={handleSignIn}>
+            {/* IDENTIFIER FIELD (EMAIL FOR OWNER, USERNAME FOR OTHERS) */}
             <div style={{ marginBottom: 15 }}>
               <label
                 style={{
@@ -619,6 +650,7 @@ export default function ZamoraLoginPage() {
               </div>
             </div>
 
+            {/* PASSWORD FIELD */}
             <div style={{ marginBottom: 20 }}>
               <label
                 style={{
@@ -694,6 +726,7 @@ export default function ZamoraLoginPage() {
               </div>
             </div>
 
+            {/* SUBMIT BUTTON */}
             <button
               type="submit"
               disabled={loading}
@@ -731,6 +764,7 @@ export default function ZamoraLoginPage() {
             </button>
           </form>
 
+          {/* FOOTER */}
           <div
             style={{
               marginTop: 20,
