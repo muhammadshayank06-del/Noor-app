@@ -18,6 +18,8 @@ import {
   Loader2,
   Calculator,
   CheckCircle2,
+  CalendarPlus,
+  Sparkles,
 } from "lucide-react";
 
 export type MasterStudentProfile = {
@@ -79,6 +81,24 @@ type ExamResultRow = {
 };
 
 type PrintPaperSize = "A4" | "A5" | "A6" | "THERMAL_80" | "THERMAL_58";
+
+type NextMonthSlipData = {
+  challanNo: string;
+  targetMonth: string;
+  dueDate: string;
+  previousRemainingBalance: number;
+  currentMonthTuition: number;
+  transportFee: number;
+  examOrLabFee: number;
+  otherCharges: number;
+  otherChargesLabel: string;
+  discount: number;
+  lateFineAfterDueDate: number;
+  currentMonthNet: number;
+  grandTotalPayable: number;
+  totalAfterDueDate: number;
+  remarks: string;
+};
 
 const PAPER_CONFIG: Record<
   PrintPaperSize,
@@ -176,6 +196,27 @@ type Props = {
   onClose: () => void;
 };
 
+// Ensures DB status always passes fee_records_status_check ('paid' | 'pending' | 'overdue')
+function toDbSafeFeeStatus(uiStatus: string): "paid" | "pending" | "overdue" {
+  const s = uiStatus.toLowerCase();
+  if (s === "paid") return "paid";
+  if (s === "overdue") return "overdue";
+  return "pending";
+}
+
+function getNextMonthLabel(): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() + 1);
+  return d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
+function getNextMonthDefaultDueDate(): string {
+  const d = new Date();
+  d.setMonth(d.getMonth() + 1);
+  d.setDate(10);
+  return d.toISOString().slice(0, 10);
+}
+
 export default function StudentMasterRecordModal({
   student,
   institutionId,
@@ -186,6 +227,7 @@ export default function StudentMasterRecordModal({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [printSize, setPrintSize] = useState<PrintPaperSize>("A4");
   const printSheetRef = useRef<HTMLDivElement | null>(null);
+  const nextMonthSlipRef = useRef<HTMLDivElement | null>(null);
   const [bannerMsg, setBannerMsg] = useState<{
     type: "success" | "error";
     text: string;
@@ -237,6 +279,25 @@ export default function StudentMasterRecordModal({
     remarks: "",
   });
 
+  // Auto Next-Month Fee Slip / Challan Generator State
+  const [showNextMonthGenerator, setShowNextMonthGenerator] = useState(false);
+  const [generatingNextSlip, setGeneratingNextSlip] = useState(false);
+  const [nextMonthForm, setNextMonthForm] = useState({
+    targetMonth: getNextMonthLabel(),
+    dueDate: getNextMonthDefaultDueDate(),
+    currentMonthTuition: "",
+    transportFee: "0",
+    examOrLabFee: "0",
+    otherCharges: "0",
+    otherChargesLabel: "Activity / Misc Fee",
+    discount: "0",
+    lateFineAfterDueDate: "200",
+    saveToLedger: true,
+    remarks: "Payable at Admin Office / Accounts Counter before due date.",
+  });
+  const [generatedNextSlip, setGeneratedNextSlip] =
+    useState<NextMonthSlipData | null>(null);
+
   // Read-only Attendance & Exam summaries
   const [attendance, setAttendance] = useState<AttendanceSummary>({
     totalDays: 0,
@@ -277,13 +338,20 @@ export default function StudentMasterRecordModal({
           const amt = Number(r.amount || 0);
           const disc = Number(r.discount || 0);
           const netDue = Math.max(0, amt - disc);
-          const status = String(r.status || "pending").toLowerCase();
+          const rawStatus = String(r.status || "pending").toLowerCase();
           const paid =
             r.paid_amount != null
               ? Number(r.paid_amount)
-              : status === "paid"
+              : rawStatus === "paid"
               ? netDue
               : 0;
+
+          const displayStatus =
+            rawStatus === "paid" || (netDue > 0 && paid >= netDue)
+              ? "paid"
+              : paid > 0
+              ? "partial"
+              : rawStatus;
 
           return {
             id: String(r.id),
@@ -300,7 +368,7 @@ export default function StudentMasterRecordModal({
             amount: amt,
             paid_amount: paid,
             discount: disc,
-            status,
+            status: displayStatus,
             due_date: r.due_date != null ? String(r.due_date) : null,
             paid_at: r.paid_at != null ? String(r.paid_at) : null,
             remarks: r.remarks != null ? String(r.remarks) : null,
@@ -309,6 +377,20 @@ export default function StudentMasterRecordModal({
         }
       );
       setFeeRecords(normalized);
+
+      // Auto-prefill next month's tuition from latest tuition record if empty
+      const latestTuition = [...normalized]
+        .reverse()
+        .find((x) =>
+          (x.title || x.fee_type || "").toLowerCase().includes("tuition")
+        );
+      if (latestTuition && latestTuition.amount > 0) {
+        setNextMonthForm((prev) => ({
+          ...prev,
+          currentMonthTuition:
+            prev.currentMonthTuition || String(latestTuition.amount),
+        }));
+      }
     }
 
     if (!attRes.error && attRes.data) {
@@ -394,6 +476,22 @@ export default function StudentMasterRecordModal({
   );
   const newRemaining = Math.max(0, newNet - newPaid);
 
+  // Live Preview Calculations for Auto Next-Month Fee Slip Generator
+  const nmTuition = Math.max(0, Number(nextMonthForm.currentMonthTuition) || 0);
+  const nmTransport = Math.max(0, Number(nextMonthForm.transportFee) || 0);
+  const nmExamLab = Math.max(0, Number(nextMonthForm.examOrLabFee) || 0);
+  const nmOther = Math.max(0, Number(nextMonthForm.otherCharges) || 0);
+  const nmDiscount = Math.max(0, Number(nextMonthForm.discount) || 0);
+  const nmLateFine = Math.max(
+    0,
+    Number(nextMonthForm.lateFineAfterDueDate) || 0
+  );
+  const nmCurrentGross = nmTuition + nmTransport + nmExamLab + nmOther;
+  const nmCurrentNet = Math.max(0, nmCurrentGross - nmDiscount);
+  const nmPreviousRemaining = totals.netReceivable;
+  const nmGrandTotal = nmPreviousRemaining + nmCurrentNet;
+  const nmAfterDueDateTotal = nmGrandTotal + nmLateFine;
+
   // Apply Auto-Calculated Lump-Sum Payment across Pending / Partial Fee Rows
   async function handleApplyAutoPayment(e: React.FormEvent) {
     e.preventDefault();
@@ -448,12 +546,8 @@ export default function StudentMasterRecordModal({
       const updatedDiscount = rowExistingDisc + discApplied;
       const updatedPaid = rowExistingPaid + cashApplied;
       const updatedNet = Math.max(0, rowGross - updatedDiscount);
-      const updatedStatus =
-        updatedPaid >= updatedNet
-          ? "paid"
-          : updatedPaid > 0
-          ? "partial"
-          : "pending";
+      const dbSafeStatus: "paid" | "pending" =
+        updatedPaid >= updatedNet ? "paid" : "pending";
 
       const noteAddition = `[${new Date().toLocaleDateString(
         "en-PK"
@@ -469,8 +563,8 @@ export default function StudentMasterRecordModal({
         .update({
           discount: updatedDiscount,
           paid_amount: updatedPaid,
-          status: updatedStatus,
-          paid_at: updatedStatus === "paid" ? nowIso : row.paid_at || nowIso,
+          status: dbSafeStatus,
+          paid_at: dbSafeStatus === "paid" ? nowIso : row.paid_at || nowIso,
           remarks: combinedRemarks,
         })
         .eq("id", row.id)
@@ -480,8 +574,8 @@ export default function StudentMasterRecordModal({
         await supabase
           .from("fee_records")
           .update({
-            status: updatedStatus,
-            paid_at: updatedStatus === "paid" ? nowIso : row.paid_at,
+            status: dbSafeStatus,
+            paid_at: dbSafeStatus === "paid" ? nowIso : row.paid_at,
           })
           .eq("id", row.id)
           .eq("institution_id", institutionId);
@@ -556,6 +650,8 @@ export default function StudentMasterRecordModal({
     setSavingId(feeId);
     setBannerMsg(null);
 
+    const dbSafeStatus = toDbSafeFeeStatus(editAutoStatus);
+
     const updatePayload = {
       title: editDraft.title.trim() || "Monthly Tuition Fee",
       fee_type: editDraft.title.trim() || "Monthly Tuition Fee",
@@ -563,9 +659,9 @@ export default function StudentMasterRecordModal({
       amount: editGross,
       discount: editDisc,
       paid_amount: editPaid,
-      status: editAutoStatus,
+      status: dbSafeStatus,
       due_date: editDraft.due_date || null,
-      paid_at: editAutoStatus === "paid" ? new Date().toISOString() : null,
+      paid_at: dbSafeStatus === "paid" ? new Date().toISOString() : null,
       remarks: editDraft.remarks.trim() || null,
     };
 
@@ -580,8 +676,8 @@ export default function StudentMasterRecordModal({
         .from("fee_records")
         .update({
           amount: editGross,
-          status: editAutoStatus,
-          paid_at: editAutoStatus === "paid" ? new Date().toISOString() : null,
+          status: dbSafeStatus,
+          paid_at: dbSafeStatus === "paid" ? new Date().toISOString() : null,
         })
         .eq("id", feeId)
         .eq("institution_id", institutionId);
@@ -695,12 +791,8 @@ export default function StudentMasterRecordModal({
     setAddingFee(true);
     setBannerMsg(null);
 
-    const autoStatus =
-      newNet === 0 || newPaid >= newNet
-        ? "paid"
-        : newPaid > 0
-        ? "partial"
-        : "pending";
+    const dbSafeStatus: "paid" | "pending" =
+      newNet === 0 || newPaid >= newNet ? "paid" : "pending";
 
     const fullPayload = {
       institution_id: institutionId,
@@ -711,9 +803,9 @@ export default function StudentMasterRecordModal({
       amount: newGross,
       discount: newDisc,
       paid_amount: newPaid,
-      status: autoStatus,
+      status: dbSafeStatus,
       due_date: newFee.due_date || null,
-      paid_at: autoStatus === "paid" ? new Date().toISOString() : null,
+      paid_at: dbSafeStatus === "paid" ? new Date().toISOString() : null,
       remarks: newFee.remarks.trim() || null,
     };
 
@@ -724,8 +816,8 @@ export default function StudentMasterRecordModal({
         institution_id: institutionId,
         student_id: student.id,
         amount: newGross,
-        status: autoStatus,
-        paid_at: autoStatus === "paid" ? new Date().toISOString() : null,
+        status: dbSafeStatus,
+        paid_at: dbSafeStatus === "paid" ? new Date().toISOString() : null,
       });
       error = minimalInsert.error;
     }
@@ -762,9 +854,103 @@ export default function StudentMasterRecordModal({
     await loadStudentFullData();
   }
 
+  // AUTO NEXT-MONTH FEE SLIP GENERATOR (CARRIES REMAINING BALANCE + CURRENT MONTH + GRAND TOTAL)
+  async function handleGenerateNextMonthSlip(e: React.FormEvent) {
+    e.preventDefault();
+    setGeneratingNextSlip(true);
+    setBannerMsg(null);
+
+    const slipSnapshot: NextMonthSlipData = {
+      challanNo: `CHL-${Date.now().toString().slice(-6)}`,
+      targetMonth: nextMonthForm.targetMonth.trim() || getNextMonthLabel(),
+      dueDate: nextMonthForm.dueDate || getNextMonthDefaultDueDate(),
+      previousRemainingBalance: nmPreviousRemaining,
+      currentMonthTuition: nmTuition,
+      transportFee: nmTransport,
+      examOrLabFee: nmExamLab,
+      otherCharges: nmOther,
+      otherChargesLabel:
+        nextMonthForm.otherChargesLabel.trim() || "Activity / Misc Fee",
+      discount: nmDiscount,
+      lateFineAfterDueDate: nmLateFine,
+      currentMonthNet: nmCurrentNet,
+      grandTotalPayable: nmGrandTotal,
+      totalAfterDueDate: nmAfterDueDateTotal,
+      remarks: nextMonthForm.remarks.trim(),
+    };
+
+    if (nextMonthForm.saveToLedger && supabase && nmCurrentGross > 0) {
+      const breakdownParts = [
+        nmTuition > 0
+          ? `Tuition: Rs. ${nmTuition.toLocaleString("en-PK")}`
+          : null,
+        nmTransport > 0
+          ? `Transport: Rs. ${nmTransport.toLocaleString("en-PK")}`
+          : null,
+        nmExamLab > 0
+          ? `Exam/Lab: Rs. ${nmExamLab.toLocaleString("en-PK")}`
+          : null,
+        nmOther > 0
+          ? `${slipSnapshot.otherChargesLabel}: Rs. ${nmOther.toLocaleString(
+              "en-PK"
+            )}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+
+      const dbSafeStatus: "paid" | "pending" =
+        nmCurrentNet === 0 ? "paid" : "pending";
+
+      const { error } = await supabase.from("fee_records").insert({
+        institution_id: institutionId,
+        student_id: student.id,
+        title: `Monthly Fee (${slipSnapshot.targetMonth})`,
+        fee_type: "Monthly Tuition Fee",
+        month: slipSnapshot.targetMonth,
+        amount: nmCurrentGross,
+        discount: nmDiscount,
+        paid_amount: 0,
+        status: dbSafeStatus,
+        due_date: slipSnapshot.dueDate,
+        remarks: `Challan #${slipSnapshot.challanNo}${
+          breakdownParts ? ` [${breakdownParts}]` : ""
+        }`,
+      });
+
+      if (error) {
+        await supabase.from("fee_records").insert({
+          institution_id: institutionId,
+          student_id: student.id,
+          amount: nmCurrentGross,
+          status: dbSafeStatus,
+        });
+      }
+
+      await loadStudentFullData();
+    }
+
+    setGeneratedNextSlip(slipSnapshot);
+    setGeneratingNextSlip(false);
+    setBannerMsg({
+      type: "success",
+      text: `Next-Month Fee Slip (${
+        slipSnapshot.targetMonth
+      }) ready! Previous Remaining: Rs. ${slipSnapshot.previousRemainingBalance.toLocaleString(
+        "en-PK"
+      )} + Current Month: Rs. ${slipSnapshot.currentMonthNet.toLocaleString(
+        "en-PK"
+      )} = Grand Total: Rs. ${slipSnapshot.grandTotalPayable.toLocaleString(
+        "en-PK"
+      )}.`,
+    });
+  }
+
   // ISOLATED SINGLE-SHEET PRINT ENGINE (FIXES 3x DUPLICATE COPIES + FITS A4, A5, A6, 80mm, 58mm)
-  function handlePrintSlip() {
-    const sheetEl = printSheetRef.current;
+  function printElementInIsolatedFrame(
+    sheetEl: HTMLDivElement | null,
+    docTitle: string
+  ) {
     if (!sheetEl) {
       window.print();
       return;
@@ -799,7 +985,7 @@ export default function StudentMasterRecordModal({
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${student.full_name || "Student"} - Fee Slip (${printSize})</title>
+  <title>${docTitle}</title>
   <style>
     @page {
       size: ${cfg.pageSizeCss};
@@ -868,6 +1054,22 @@ export default function StudentMasterRecordModal({
     };
 
     setTimeout(triggerIframePrint, 180);
+  }
+
+  function handlePrintSlip() {
+    printElementInIsolatedFrame(
+      printSheetRef.current,
+      `${student.full_name || "Student"} - Fee Slip (${printSize})`
+    );
+  }
+
+  function handlePrintNextMonthChallan() {
+    printElementInIsolatedFrame(
+      nextMonthSlipRef.current,
+      `${student.full_name || "Student"} - ${
+        generatedNextSlip?.targetMonth || "Next Month"
+      } Fee Challan (${printSize})`
+    );
   }
 
   function handleDownloadStatementCSV() {
@@ -973,7 +1175,7 @@ export default function StudentMasterRecordModal({
         overflowY: "auto",
       }}
     >
-      {/* HIDDEN TEMPLATE FOR ISOLATED SINGLE-SHEET PRINT ENGINE */}
+      {/* HIDDEN TEMPLATE 1: FULL LEDGER STATEMENT FOR ISOLATED SINGLE-SHEET PRINT ENGINE */}
       <div
         ref={printSheetRef}
         style={{
@@ -1315,6 +1517,320 @@ export default function StudentMasterRecordModal({
         </div>
       </div>
 
+      {/* HIDDEN TEMPLATE 2: DEDICATED NEXT-MONTH FEE CHALLAN / SLIP */}
+      {generatedNextSlip && (
+        <div ref={nextMonthSlipRef} style={{ display: "none" }}>
+          <div>
+            <div
+              style={{
+                textAlign: "center",
+                borderBottom: activePaper.isThermal
+                  ? "1.5px dashed #000"
+                  : "2px solid #111",
+                paddingBottom: activePaper.isThermal ? 4 : 6,
+                marginBottom: activePaper.isThermal ? 5 : 8,
+              }}
+            >
+              <div
+                style={{
+                  fontWeight: 900,
+                  fontSize: activePaper.headingSize,
+                  letterSpacing: "0.04em",
+                  textTransform: "uppercase",
+                }}
+              >
+                {institutionName}
+              </div>
+              <div
+                style={{
+                  fontWeight: 800,
+                  fontSize: activePaper.subHeadingSize,
+                  marginTop: 2,
+                }}
+              >
+                MONTHLY FEE CHALLAN —{" "}
+                {generatedNextSlip.targetMonth.toUpperCase()}
+              </div>
+              <div style={{ fontSize: "0.86em", marginTop: 1 }}>
+                Challan #: <strong>{generatedNextSlip.challanNo}</strong> • Due
+                Date: <strong>{generatedNextSlip.dueDate}</strong>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: activePaper.isThermal ? "1fr" : "1fr 1fr",
+                gap: activePaper.isThermal ? "1.5px" : "4px 12px",
+                background: activePaper.isThermal ? "transparent" : "#f7f5f0",
+                border: activePaper.isThermal ? "none" : "1px solid #cccccc",
+                borderBottom: activePaper.isThermal
+                  ? "1.5px dashed #000"
+                  : "1px solid #cccccc",
+                padding: activePaper.isThermal ? "0 0 4px 0" : "6px 8px",
+                marginBottom: activePaper.isThermal ? 5 : 8,
+              }}
+            >
+              <div>
+                <strong>Student:</strong> {student.full_name || "—"}
+              </div>
+              <div>
+                <strong>Father:</strong>{" "}
+                {student.father_name || student.guardian_name || "—"}
+              </div>
+              <div>
+                <strong>Adm / Roll:</strong> {student.admission_no || "—"} /{" "}
+                {student.roll_no || "—"}
+              </div>
+              <div>
+                <strong>Class:</strong> {student.class_name || "Unassigned"}
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "flex-start",
+              marginBottom: activePaper.isThermal ? 5 : 8,
+            }}
+          >
+            <table
+              style={{
+                width: "100%",
+                borderCollapse: "collapse",
+                fontSize: "0.96em",
+              }}
+            >
+              <thead>
+                <tr
+                  style={{
+                    background: activePaper.isThermal
+                      ? "transparent"
+                      : "#ece7dc",
+                    borderTop: "1.5px solid #000",
+                    borderBottom: "1.5px solid #000",
+                    textAlign: "left",
+                  }}
+                >
+                  <th style={{ padding: activePaper.rowPadding }}>
+                    Fee Particulars
+                  </th>
+                  <th
+                    style={{
+                      padding: activePaper.rowPadding,
+                      textAlign: "right",
+                    }}
+                  >
+                    Amount (Rs.)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr style={{ borderBottom: "1px solid #d4d4d4" }}>
+                  <td style={{ padding: activePaper.rowPadding }}>
+                    <strong>Previous Remaining Balance (Arrears)</strong>
+                  </td>
+                  <td
+                    style={{
+                      padding: activePaper.rowPadding,
+                      textAlign: "right",
+                      fontWeight: 800,
+                    }}
+                  >
+                    {generatedNextSlip.previousRemainingBalance.toLocaleString(
+                      "en-PK"
+                    )}
+                  </td>
+                </tr>
+
+                <tr style={{ borderBottom: "1px solid #d4d4d4" }}>
+                  <td style={{ padding: activePaper.rowPadding }}>
+                    Current Month Tuition Fee ({generatedNextSlip.targetMonth})
+                  </td>
+                  <td
+                    style={{
+                      padding: activePaper.rowPadding,
+                      textAlign: "right",
+                    }}
+                  >
+                    {generatedNextSlip.currentMonthTuition.toLocaleString(
+                      "en-PK"
+                    )}
+                  </td>
+                </tr>
+
+                {generatedNextSlip.transportFee > 0 && (
+                  <tr style={{ borderBottom: "1px solid #d4d4d4" }}>
+                    <td style={{ padding: activePaper.rowPadding }}>
+                      Transport / Van Fee
+                    </td>
+                    <td
+                      style={{
+                        padding: activePaper.rowPadding,
+                        textAlign: "right",
+                      }}
+                    >
+                      {generatedNextSlip.transportFee.toLocaleString("en-PK")}
+                    </td>
+                  </tr>
+                )}
+
+                {generatedNextSlip.examOrLabFee > 0 && (
+                  <tr style={{ borderBottom: "1px solid #d4d4d4" }}>
+                    <td style={{ padding: activePaper.rowPadding }}>
+                      Exam / Computer / Lab Fee
+                    </td>
+                    <td
+                      style={{
+                        padding: activePaper.rowPadding,
+                        textAlign: "right",
+                      }}
+                    >
+                      {generatedNextSlip.examOrLabFee.toLocaleString("en-PK")}
+                    </td>
+                  </tr>
+                )}
+
+                {generatedNextSlip.otherCharges > 0 && (
+                  <tr style={{ borderBottom: "1px solid #d4d4d4" }}>
+                    <td style={{ padding: activePaper.rowPadding }}>
+                      {generatedNextSlip.otherChargesLabel}
+                    </td>
+                    <td
+                      style={{
+                        padding: activePaper.rowPadding,
+                        textAlign: "right",
+                      }}
+                    >
+                      {generatedNextSlip.otherCharges.toLocaleString("en-PK")}
+                    </td>
+                  </tr>
+                )}
+
+                {generatedNextSlip.discount > 0 && (
+                  <tr style={{ borderBottom: "1px solid #d4d4d4" }}>
+                    <td style={{ padding: activePaper.rowPadding }}>
+                      Scholarship / Concession Discount
+                    </td>
+                    <td
+                      style={{
+                        padding: activePaper.rowPadding,
+                        textAlign: "right",
+                      }}
+                    >
+                      - {generatedNextSlip.discount.toLocaleString("en-PK")}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div>
+            <div
+              style={{
+                border: activePaper.isThermal
+                  ? "1.5px dashed #000"
+                  : "1.5px solid #111",
+                background: activePaper.isThermal ? "transparent" : "#faf8f3",
+                padding: activePaper.isThermal ? "4px 4px" : "7px 10px",
+                marginBottom: activePaper.isThermal ? 4 : 6,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  marginBottom: 2,
+                }}
+              >
+                <span>Previous Remaining Balance:</span>
+                <strong>
+                  Rs.{" "}
+                  {generatedNextSlip.previousRemainingBalance.toLocaleString(
+                    "en-PK"
+                  )}
+                </strong>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  marginBottom: 2,
+                }}
+              >
+                <span>Current Month Fee ({generatedNextSlip.targetMonth}):</span>
+                <strong>
+                  Rs.{" "}
+                  {generatedNextSlip.currentMonthNet.toLocaleString("en-PK")}
+                </strong>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "1.14em",
+                  marginTop: 3,
+                  paddingTop: 3,
+                  borderTop: "1.5px solid #000",
+                }}
+              >
+                <strong>TOTAL PAYABLE (BY DUE DATE):</strong>
+                <strong>
+                  Rs.{" "}
+                  {generatedNextSlip.grandTotalPayable.toLocaleString("en-PK")}
+                </strong>
+              </div>
+              {generatedNextSlip.lateFineAfterDueDate > 0 && (
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "0.9em",
+                    marginTop: 2,
+                  }}
+                >
+                  <span>
+                    Payable After Due Date (+Rs.{" "}
+                    {generatedNextSlip.lateFineAfterDueDate} fine):
+                  </span>
+                  <strong>
+                    Rs.{" "}
+                    {generatedNextSlip.totalAfterDueDate.toLocaleString(
+                      "en-PK"
+                    )}
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            <div
+              style={{
+                textAlign: "center",
+                fontSize: "0.82em",
+                paddingTop: 3,
+                borderTop: activePaper.isThermal
+                  ? "1px dashed #000"
+                  : "1px solid #bbb",
+              }}
+            >
+              {generatedNextSlip.remarks && (
+                <div style={{ marginBottom: 2 }}>
+                  {generatedNextSlip.remarks}
+                </div>
+              )}
+              <div>
+                <strong>Computer-Generated Fee Challan</strong> — Valid
+                without physical signature.
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ON-SCREEN INTERACTIVE MODAL */}
       <div
         style={{
@@ -1426,6 +1942,26 @@ export default function StudentMasterRecordModal({
 
             <button
               type="button"
+              onClick={() => setShowNextMonthGenerator((prev) => !prev)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "9px 13px",
+                borderRadius: 11,
+                border: "1px solid #295296",
+                background: showNextMonthGenerator ? "#eef4ff" : "#355fa3",
+                color: showNextMonthGenerator ? "#295296" : "#ffffff",
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <CalendarPlus size={15} /> Next-Month Fee Slip
+            </button>
+
+            <button
+              type="button"
               onClick={handleDownloadStatementCSV}
               style={{
                 display: "inline-flex",
@@ -1517,6 +2053,502 @@ export default function StudentMasterRecordModal({
             >
               <X size={15} />
             </button>
+          </div>
+        )}
+
+        {/* AUTO NEXT-MONTH FEE SLIP / CHALLAN GENERATOR PANEL */}
+        {showNextMonthGenerator && (
+          <div
+            style={{
+              background: "linear-gradient(135deg, #f3f7ff 0%, #e5eeff 100%)",
+              border: "2px solid #355fa3",
+              borderRadius: 16,
+              padding: "16px 18px",
+              marginBottom: 18,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                marginBottom: 12,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Sparkles size={19} color="#295296" />
+                <div>
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: 15.5,
+                      fontWeight: 800,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Auto Next-Month Fee Slip / Challan Generator
+                  </h3>
+                  <p style={{ margin: 0, fontSize: 12, color: "#3e5782" }}>
+                    Combines{" "}
+                    <strong>
+                      Previous Remaining Balance (Rs.{" "}
+                      {nmPreviousRemaining.toLocaleString("en-PK")})
+                    </strong>{" "}
+                    + <strong>Current Month Fee</strong> ={" "}
+                    <strong>Grand Total Payable</strong>
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowNextMonthGenerator(false)}
+                style={{
+                  padding: "6px 10px",
+                  borderRadius: 8,
+                  border: "1px solid #9ab7e8",
+                  background: "#ffffff",
+                  color: "#295296",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Hide Generator
+              </button>
+            </div>
+
+            <form onSubmit={handleGenerateNextMonthSlip}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: 10,
+                  marginBottom: 12,
+                }}
+              >
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 800,
+                      marginBottom: 4,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Billing Month
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={nextMonthForm.targetMonth}
+                    onChange={(e) =>
+                      setNextMonthForm({
+                        ...nextMonthForm,
+                        targetMonth: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. January 2027"
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1.5px solid #355fa3",
+                      background: "#ffffff",
+                      fontSize: 13,
+                      fontWeight: 700,
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 800,
+                      marginBottom: 4,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Due Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={nextMonthForm.dueDate}
+                    onChange={(e) =>
+                      setNextMonthForm({
+                        ...nextMonthForm,
+                        dueDate: e.target.value,
+                      })
+                    }
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1px solid #9ab7e8",
+                      background: "#ffffff",
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 800,
+                      marginBottom: 4,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Current Month Tuition (Rs.)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={nextMonthForm.currentMonthTuition}
+                    onChange={(e) =>
+                      setNextMonthForm({
+                        ...nextMonthForm,
+                        currentMonthTuition: e.target.value,
+                      })
+                    }
+                    placeholder="e.g. 3500"
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1.5px solid #355fa3",
+                      background: "#ffffff",
+                      fontSize: 13.5,
+                      fontWeight: 800,
+                      color: "#1b3664",
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Transport / Van Fee (Rs.)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={nextMonthForm.transportFee}
+                    onChange={(e) =>
+                      setNextMonthForm({
+                        ...nextMonthForm,
+                        transportFee: e.target.value,
+                      })
+                    }
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1px solid #9ab7e8",
+                      background: "#ffffff",
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Exam / Lab Fee (Rs.)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={nextMonthForm.examOrLabFee}
+                    onChange={(e) =>
+                      setNextMonthForm({
+                        ...nextMonthForm,
+                        examOrLabFee: e.target.value,
+                      })
+                    }
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1px solid #9ab7e8",
+                      background: "#ffffff",
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Discount / Scholarship (Rs.)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={nextMonthForm.discount}
+                    onChange={(e) =>
+                      setNextMonthForm({
+                        ...nextMonthForm,
+                        discount: e.target.value,
+                      })
+                    }
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1px solid #9ab7e8",
+                      background: "#ffffff",
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Late Fine After Due Date (Rs.)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={nextMonthForm.lateFineAfterDueDate}
+                    onChange={(e) =>
+                      setNextMonthForm({
+                        ...nextMonthForm,
+                        lateFineAfterDueDate: e.target.value,
+                      })
+                    }
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1px solid #9ab7e8",
+                      background: "#ffffff",
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                      color: "#1b3664",
+                    }}
+                  >
+                    Other Charges (Rs.)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={nextMonthForm.otherCharges}
+                    onChange={(e) =>
+                      setNextMonthForm({
+                        ...nextMonthForm,
+                        otherCharges: e.target.value,
+                      })
+                    }
+                    style={{
+                      width: "100%",
+                      padding: "8px 10px",
+                      borderRadius: 9,
+                      border: "1px solid #9ab7e8",
+                      background: "#ffffff",
+                      fontSize: 13,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "12px 14px",
+                  borderRadius: 12,
+                  background: "#ffffff",
+                  border: "1px solid #bdd3f7",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: 16,
+                    fontSize: 13,
+                  }}
+                >
+                  <div>
+                    <span
+                      style={{
+                        color: "#be4b68",
+                        display: "block",
+                        fontSize: 11,
+                      }}
+                    >
+                      Previous Remaining
+                    </span>
+                    <strong style={{ color: "#be4b68" }}>
+                      Rs. {nmPreviousRemaining.toLocaleString("en-PK")}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span
+                      style={{
+                        color: "#295296",
+                        display: "block",
+                        fontSize: 11,
+                      }}
+                    >
+                      Current Month Net
+                    </span>
+                    <strong style={{ color: "#295296" }}>
+                      + Rs. {nmCurrentNet.toLocaleString("en-PK")}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span
+                      style={{
+                        color: "#1f6b4e",
+                        display: "block",
+                        fontSize: 11,
+                      }}
+                    >
+                      Grand Total Payable
+                    </span>
+                    <strong style={{ fontSize: 15.5, color: "#1f6b4e" }}>
+                      Rs. {nmGrandTotal.toLocaleString("en-PK")}
+                    </strong>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: 10,
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: "#1b3664",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={nextMonthForm.saveToLedger}
+                      onChange={(e) =>
+                        setNextMonthForm({
+                          ...nextMonthForm,
+                          saveToLedger: e.target.checked,
+                        })
+                      }
+                    />
+                    Post to Fee Ledger
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={generatingNextSlip}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                      padding: "9px 16px",
+                      borderRadius: 10,
+                      border: "1px solid #295296",
+                      background: "#355fa3",
+                      color: "#ffffff",
+                      fontSize: 13,
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {generatingNextSlip ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <CalendarPlus size={15} />
+                    )}
+                    Generate Fee Slip
+                  </button>
+
+                  {generatedNextSlip && (
+                    <button
+                      type="button"
+                      onClick={handlePrintNextMonthChallan}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "9px 16px",
+                        borderRadius: 10,
+                        border: "1px solid #276e56",
+                        background: "#32866a",
+                        color: "#ffffff",
+                        fontSize: 13,
+                        fontWeight: 800,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Printer size={15} /> Print Challan (
+                      {printSize.replace("THERMAL_", "")})
+                    </button>
+                  )}
+                </div>
+              </div>
+            </form>
           </div>
         )}
 
@@ -2455,7 +3487,8 @@ export default function StudentMasterRecordModal({
           ) : feeRecords.length === 0 ? (
             <p style={{ fontSize: 13, color: "#7d705e", padding: "14px 0" }}>
               No fee records found yet. Click{" "}
-              <strong>Add Fee / Arrears / Fine</strong> above to create the
+              <strong>Add Fee / Arrears / Fine</strong> or{" "}
+              <strong>Next-Month Fee Slip</strong> above to create the
               student&apos;s first entry.
             </p>
           ) : (
