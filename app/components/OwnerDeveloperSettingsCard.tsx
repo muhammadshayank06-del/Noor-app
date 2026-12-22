@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
+import { clearZamoraLogoCache } from "./ZamoraLogo";
 import {
   Code2,
   Phone,
@@ -11,9 +12,14 @@ import {
   Megaphone,
   CheckCircle2,
   Loader2,
+  Upload,
+  RotateCcw,
 } from "lucide-react";
 
+const DEFAULT_LOGO_URL = "/IMG_20261221_082200.jpg";
+
 type PlatformDevSettings = {
+  logo_url: string;
   dev_badge: string;
   dev_title: string;
   dev_name: string;
@@ -24,6 +30,7 @@ type PlatformDevSettings = {
 };
 
 const INITIAL_SETTINGS: PlatformDevSettings = {
+  logo_url: DEFAULT_LOGO_URL,
   dev_badge: "Sponsors & Advertisements",
   dev_title: "Developer & Sponsorship Desk",
   dev_name: "ZAMORA ERP Developer",
@@ -37,6 +44,7 @@ const INITIAL_SETTINGS: PlatformDevSettings = {
 export default function OwnerDeveloperSettingsCard() {
   const [form, setForm] = useState<PlatformDevSettings>(INITIAL_SETTINGS);
   const [loading, setLoading] = useState(true);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{
     type: "ok" | "err";
@@ -51,7 +59,7 @@ export default function OwnerDeveloperSettingsCard() {
       const { data } = await supabase
         .from("platform_settings")
         .select(
-          "dev_badge, dev_title, dev_name, dev_tagline, dev_phone, dev_whatsapp, dev_email"
+          "logo_url, dev_badge, dev_title, dev_name, dev_tagline, dev_phone, dev_whatsapp, dev_email"
         )
         .eq("id", "default")
         .maybeSingle();
@@ -59,6 +67,7 @@ export default function OwnerDeveloperSettingsCard() {
       if (active) {
         if (data) {
           setForm({
+            logo_url: data.logo_url || DEFAULT_LOGO_URL,
             dev_badge: data.dev_badge || INITIAL_SETTINGS.dev_badge,
             dev_title: data.dev_title || INITIAL_SETTINGS.dev_title,
             dev_name: data.dev_name || INITIAL_SETTINGS.dev_name,
@@ -78,6 +87,95 @@ export default function OwnerDeveloperSettingsCard() {
     };
   }, []);
 
+  async function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !supabase) return;
+
+    if (!file.type.startsWith("image/")) {
+      setStatusMsg({ type: "err", text: "Please select a valid image file." });
+      return;
+    }
+
+    setUploadingLogo(true);
+    setStatusMsg(null);
+
+    try {
+      const ext = file.name.split(".").pop() || "jpg";
+      const filePath = `zamora-logo-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("platform-assets")
+        .upload(filePath, file, { upsert: true });
+
+      if (uploadError) {
+        throw new Error(uploadError.message);
+      }
+
+      const { data: publicData } = supabase.storage
+        .from("platform-assets")
+        .getPublicUrl(filePath);
+
+      const newLogoUrl = publicData.publicUrl;
+
+      const { error: saveError } = await supabase
+        .from("platform_settings")
+        .upsert(
+          {
+            id: "default",
+            logo_url: newLogoUrl,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "id" }
+        );
+
+      if (saveError) {
+        throw new Error(saveError.message);
+      }
+
+      setForm((prev) => ({ ...prev, logo_url: newLogoUrl }));
+      clearZamoraLogoCache(newLogoUrl);
+      setStatusMsg({
+        type: "ok",
+        text: "ZAMORA Logo updated! It is now live on the Login Page and everywhere in the app.",
+      });
+    } catch (err: unknown) {
+      setStatusMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Logo upload failed.",
+      });
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = "";
+    }
+  }
+
+  async function handleResetDefaultLogo() {
+    if (!supabase) return;
+    setUploadingLogo(true);
+    setStatusMsg(null);
+
+    const { error } = await supabase.from("platform_settings").upsert(
+      {
+        id: "default",
+        logo_url: DEFAULT_LOGO_URL,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "id" }
+    );
+
+    if (error) {
+      setStatusMsg({ type: "err", text: error.message });
+    } else {
+      setForm((prev) => ({ ...prev, logo_url: DEFAULT_LOGO_URL }));
+      clearZamoraLogoCache(DEFAULT_LOGO_URL);
+      setStatusMsg({
+        type: "ok",
+        text: "Restored original ZAMORA logo across the Login Page and app.",
+      });
+    }
+    setUploadingLogo(false);
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) return;
@@ -90,6 +188,7 @@ export default function OwnerDeveloperSettingsCard() {
     const { error } = await supabase.from("platform_settings").upsert(
       {
         id: "default",
+        logo_url: form.logo_url.trim() || DEFAULT_LOGO_URL,
         dev_badge: form.dev_badge.trim() || INITIAL_SETTINGS.dev_badge,
         dev_title: form.dev_title.trim() || INITIAL_SETTINGS.dev_title,
         dev_name: form.dev_name.trim() || INITIAL_SETTINGS.dev_name,
@@ -106,9 +205,10 @@ export default function OwnerDeveloperSettingsCard() {
       setStatusMsg({ type: "err", text: error.message });
     } else {
       setForm((prev) => ({ ...prev, dev_whatsapp: cleanWhatsapp }));
+      clearZamoraLogoCache(form.logo_url.trim() || DEFAULT_LOGO_URL);
       setStatusMsg({
         type: "ok",
-        text: "Developer & Sponsorship contact saved! Live on the Login Page now.",
+        text: "Logo & Developer Contact saved! Live on the Login Page and across the app.",
       });
     }
 
@@ -158,7 +258,7 @@ export default function OwnerDeveloperSettingsCard() {
               color: "#141f3d",
             }}
           >
-            Login Page — Developer &amp; Sponsorship Contact Settings
+            Platform Branding (Logo) &amp; Login Page Developer Contact
           </h2>
           <p
             style={{
@@ -167,8 +267,8 @@ export default function OwnerDeveloperSettingsCard() {
               color: "#69738c",
             }}
           >
-            Only Owner can edit. Updates appear live in the &ldquo;Contact
-            Developer • Sponsors &amp; Ads&rdquo; button on the main login page.
+            Only Owner can edit. Updating the ZAMORA logo or contact info here
+            updates the main Login Page and everywhere in the app automatically.
           </p>
         </div>
       </div>
@@ -203,6 +303,118 @@ export default function OwnerDeveloperSettingsCard() {
         </div>
       ) : (
         <form onSubmit={handleSave}>
+          {/* GLOBAL ZAMORA LOGO UPDATER */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: "14px",
+              padding: "14px 16px",
+              marginBottom: "18px",
+              borderRadius: "14px",
+              background: "#ffffff",
+              border: "1px solid #dce3f5",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+              <div
+                style={{
+                  width: 64,
+                  height: 64,
+                  borderRadius: 16,
+                  overflow: "hidden",
+                  border: "2px solid #dfc99f",
+                  background: "#fffdf7",
+                  flexShrink: 0,
+                }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={form.logo_url || DEFAULT_LOGO_URL}
+                  alt="Current ZAMORA Logo"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: "13.5px",
+                    fontWeight: 800,
+                    color: "#141f3d",
+                  }}
+                >
+                  Global ZAMORA Logo (Login Page &amp; App-Wide)
+                </div>
+                <div
+                  style={{
+                    fontSize: "12px",
+                    color: "#69738c",
+                    marginTop: "2px",
+                  }}
+                >
+                  Upload a square PNG/JPG crest to replace the logo across all
+                  pages at once.
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "9px 14px",
+                  borderRadius: "10px",
+                  background:
+                    "linear-gradient(135deg, #c59b43 0%, #9f782d 100%)",
+                  color: "#ffffff",
+                  fontSize: "12.5px",
+                  fontWeight: 700,
+                  cursor: uploadingLogo ? "not-allowed" : "pointer",
+                }}
+              >
+                <Upload size={14} />
+                <span>
+                  {uploadingLogo ? "Uploading..." : "Upload New Logo"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={uploadingLogo}
+                  onChange={handleLogoFileChange}
+                  style={{ display: "none" }}
+                />
+              </label>
+
+              {form.logo_url !== DEFAULT_LOGO_URL && (
+                <button
+                  type="button"
+                  disabled={uploadingLogo}
+                  onClick={handleResetDefaultLogo}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "9px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid #d5dceb",
+                    background: "#f8f9fc",
+                    color: "#3d496b",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <RotateCcw size={13} />
+                  <span>Reset Default</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           <div
             style={{
               display: "grid",
@@ -477,7 +689,7 @@ export default function OwnerDeveloperSettingsCard() {
           >
             <Save size={16} />
             <span>
-              {saving ? "Saving Settings..." : "Save Developer Contact Info"}
+              {saving ? "Saving Settings..." : "Save Logo & Contact Info"}
             </span>
           </button>
         </form>
