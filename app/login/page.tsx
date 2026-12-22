@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import {
@@ -61,7 +62,8 @@ const PORTAL_CARDS: {
   identifierPlaceholder: string;
   passwordLabel: string;
   accentBg: string;
-  accentColor: string;
+  accentGlow: string;
+  borderHover: string;
 }[] = [
   {
     id: "admin",
@@ -71,8 +73,9 @@ const PORTAL_CARDS: {
     identifierLabel: "Admin Username or Owner Email",
     identifierPlaceholder: "admin01 or owner@zamora.edu.pk",
     passwordLabel: "Password",
-    accentBg: "linear-gradient(135deg, #1b2d63 0%, #2a438c 100%)",
-    accentColor: "#ffffff",
+    accentBg: "linear-gradient(135deg, #1b2d63 0%, #2d4899 100%)",
+    accentGlow: "rgba(33, 54, 115, 0.36)",
+    borderHover: "#3b56a8",
   },
   {
     id: "teacher",
@@ -83,7 +86,8 @@ const PORTAL_CARDS: {
     identifierPlaceholder: "sardar1122",
     passwordLabel: "Teacher Password",
     accentBg: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
-    accentColor: "#ffffff",
+    accentGlow: "rgba(37, 99, 235, 0.36)",
+    borderHover: "#2563eb",
   },
   {
     id: "student",
@@ -94,105 +98,229 @@ const PORTAL_CARDS: {
     identifierPlaceholder: "shayan1234",
     passwordLabel: "Student Password",
     accentBg: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-    accentColor: "#ffffff",
+    accentGlow: "rgba(16, 185, 129, 0.36)",
+    borderHover: "#10b981",
   },
 ];
 
-function OfficialZamoraCrest({ size = 64 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 80 84"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-label="ZAMORA Official Crest"
-      style={{ flexShrink: 0 }}
-    >
-      <defs>
-        <linearGradient
-          id="zamoraNavyBody"
-          x1="12"
-          y1="8"
-          x2="68"
-          y2="76"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#1B2A59" />
-          <stop offset="100%" stopColor="#0D1633" />
-        </linearGradient>
-        <linearGradient
-          id="zamoraSilverRim"
-          x1="10"
-          y1="6"
-          x2="70"
-          y2="78"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#F5F7FA" />
-          <stop offset="50%" stopColor="#B8C2D6" />
-          <stop offset="100%" stopColor="#E6ECF5" />
-        </linearGradient>
-      </defs>
+const ZAMORA_LOGIN_ANIMATIONS_CSS = `
+  @keyframes zamoraCardEntrance {
+    0% {
+      opacity: 0;
+      transform: translateY(22px) scale(0.97);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
 
-      <path
-        d="M40 5C49 11 59 13 67 13V41C67 59 55 71 40 78C25 71 13 59 13 41V13C21 13 31 11 40 5Z"
-        fill="url(#zamoraNavyBody)"
-        stroke="url(#zamoraSilverRim)"
-        strokeWidth="3"
-      />
-      <path
-        d="M40 10C48 15 56 17 62.5 17V40.5C62.5 55.8 52.3 66.2 40 72.5C27.7 66.2 17.5 55.8 17.5 40.5V17C24 17 32 15 40 10Z"
-        stroke="rgba(255,255,255,0.28)"
-        strokeWidth="1.1"
-      />
-      <polygon
-        points="40,14 41.4,17.5 45.2,17.7 42.2,20 43.2,23.6 40,21.6 36.8,23.6 37.8,20 34.8,17.7 38.6,17.5"
-        fill="#FFFFFF"
-      />
-      <path
-        d="M28 26.5H52L28 46.5H52"
-        stroke="#FFFFFF"
-        strokeWidth="4.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M25 53C30 51 36 52 40 55C44 52 50 51 55 53V60C50 58 44 59 40 62C36 59 30 58 25 60V53Z"
-        fill="#15224A"
-        stroke="#FFFFFF"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <line
-        x1="40"
-        y1="55"
-        x2="40"
-        y2="62"
-        stroke="#FFFFFF"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M17 64.5H63L60 72.5H20L17 64.5Z"
-        fill="#0F193B"
-        stroke="#D5DCE8"
-        strokeWidth="1.5"
-      />
-      <text
-        x="40"
-        y="70.2"
-        textAnchor="middle"
-        fill="#FFFFFF"
-        fontSize="6.8"
-        fontWeight="800"
-        letterSpacing="1.3"
-        fontFamily="Inter, system-ui, sans-serif"
-      >
-        ZAMORA
-      </text>
-    </svg>
-  );
-}
+  @keyframes zamoraItemSlideUp {
+    0% {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes zamoraCrestFloat {
+    0%, 100% {
+      transform: translateY(0px);
+    }
+    50% {
+      transform: translateY(-4px);
+    }
+  }
+
+  @keyframes zamoraRingPulse {
+    0%, 100% {
+      box-shadow:
+        0 0 0 3px rgba(217, 189, 131, 0.28),
+        0 14px 30px rgba(8, 15, 38, 0.55);
+    }
+    50% {
+      box-shadow:
+        0 0 0 6px rgba(18, 184, 154, 0.24),
+        0 18px 36px rgba(8, 15, 38, 0.65);
+    }
+  }
+
+  @keyframes zamoraSheenSweep {
+    0% {
+      transform: translateX(-140%) skewX(-20deg);
+    }
+    45%, 100% {
+      transform: translateX(260%) skewX(-20deg);
+    }
+  }
+
+  @keyframes zamoraModalPop {
+    0% {
+      opacity: 0;
+      transform: scale(0.92) translateY(14px);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  .zamora-login-shell-card {
+    animation: zamoraCardEntrance 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .zamora-crest-frame {
+    animation:
+      zamoraCrestFloat 4.2s ease-in-out infinite,
+      zamoraRingPulse 3.6s ease-in-out infinite;
+    transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .zamora-crest-frame:hover {
+    transform: scale(1.06) rotate(-1.5deg);
+  }
+
+  .zamora-portal-btn {
+    position: relative;
+    overflow: hidden;
+    animation: zamoraItemSlideUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+    transition:
+      transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.26s ease,
+      border-color 0.26s ease,
+      background 0.26s ease;
+  }
+
+  .zamora-portal-btn::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      115deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.65) 48%,
+      transparent 100%
+    );
+    transform: translateX(-140%) skewX(-20deg);
+    transition: transform 0.7s ease;
+    pointer-events: none;
+  }
+
+  .zamora-portal-btn:hover {
+    transform: translateY(-3px) scale(1.012);
+    background: #ffffff !important;
+    box-shadow: 0 14px 28px -8px rgba(19, 32, 71, 0.16) !important;
+  }
+
+  .zamora-portal-btn:hover::before {
+    transform: translateX(240%) skewX(-20deg);
+  }
+
+  .zamora-portal-btn:active {
+    transform: translateY(0px) scale(0.985);
+  }
+
+  .zamora-portal-btn .zamora-portal-icon {
+    transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .zamora-portal-btn:hover .zamora-portal-icon {
+    transform: scale(1.09) rotate(-4deg);
+  }
+
+  .zamora-portal-btn .zamora-portal-chevron {
+    transition: transform 0.24s ease, color 0.24s ease;
+  }
+
+  .zamora-portal-btn:hover .zamora-portal-chevron {
+    transform: translateX(5px);
+    color: #141f3d !important;
+  }
+
+  .zamora-dev-cta {
+    position: relative;
+    overflow: hidden;
+    animation: zamoraItemSlideUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.26s both;
+    transition:
+      transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.25s ease,
+      border-color 0.25s ease;
+  }
+
+  .zamora-dev-cta::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 45%;
+    height: 100%;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.72),
+      transparent
+    );
+    animation: zamoraSheenSweep 4.8s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  .zamora-dev-cta:hover {
+    transform: translateY(-2px) scale(1.01);
+    border-color: #b88a36 !important;
+    box-shadow: 0 10px 22px rgba(145, 110, 48, 0.22) !important;
+  }
+
+  .zamora-dev-cta:active {
+    transform: scale(0.985);
+  }
+
+  .zamora-submit-btn {
+    position: relative;
+    overflow: hidden;
+    transition:
+      transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.24s ease;
+  }
+
+  .zamora-submit-btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 30px -8px rgba(33, 54, 115, 0.55) !important;
+  }
+
+  .zamora-submit-btn:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .zamora-input-field {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  }
+
+  .zamora-input-field:focus {
+    border-color: #25418f !important;
+    background: #ffffff !important;
+    box-shadow: 0 0 0 3.5px rgba(37, 65, 143, 0.12);
+  }
+
+  .zamora-form-stage {
+    animation: zamoraItemSlideUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .zamora-modal-dialog {
+    animation: zamoraModalPop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .zamora-contact-tile {
+    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  }
+
+  .zamora-contact-tile:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 20px -8px rgba(19, 32, 71, 0.18);
+  }
+`;
 
 export default function ZamoraLoginPage() {
   const router = useRouter();
@@ -455,7 +583,7 @@ export default function ZamoraLoginPage() {
       style={{
         minHeight: "100vh",
         background:
-          "radial-gradient(circle at 18% 15%, #eef2fb 0%, #f6f4ee 48%, #ebe8df 100%)",
+          "radial-gradient(circle at 15% 12%, #e6ecfa 0%, #f6f3ea 48%, #eae4d6 100%)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -465,28 +593,60 @@ export default function ZamoraLoginPage() {
         color: "#18223c",
       }}
     >
+      <style
+        dangerouslySetInnerHTML={{ __html: ZAMORA_LOGIN_ANIMATIONS_CSS }}
+      />
+
       <div
+        className="zamora-login-shell-card"
         style={{
           width: "100%",
           maxWidth: 460,
           background: "#fffdf8",
-          borderRadius: 26,
+          borderRadius: 28,
           overflow: "hidden",
-          border: "1px solid rgba(25, 40, 84, 0.12)",
+          border: "1px solid rgba(25, 40, 84, 0.14)",
           boxShadow:
-            "0 28px 65px -15px rgba(18, 30, 66, 0.22), 0 8px 20px -8px rgba(18, 30, 66, 0.08)",
+            "0 30px 70px -15px rgba(18, 30, 66, 0.25), 0 10px 24px -8px rgba(18, 30, 66, 0.1)",
         }}
       >
-        {/* TOP BRAND HEADER WITH OFFICIAL ZAMORA CREST */}
+        {/* TOP BRAND HEADER WITH ORIGINAL ZAMORA CREST */}
         <div
           style={{
             background:
-              "linear-gradient(135deg, #132047 0%, #1c3069 55%, #132047 100%)",
-            padding: selectedPortal ? "20px 20px 18px" : "26px 20px 22px",
+              "radial-gradient(circle at 85% 15%, rgba(18, 184, 154, 0.22) 0%, transparent 45%), radial-gradient(circle at 15% 85%, rgba(217, 189, 131, 0.22) 0%, transparent 45%), linear-gradient(135deg, #101b3d 0%, #1d326e 55%, #111d42 100%)",
+            padding: selectedPortal ? "20px 20px 18px" : "28px 20px 24px",
             borderBottom: "3.5px solid #12b89a",
             position: "relative",
+            overflow: "hidden",
           }}
         >
+          {/* Decorative Luxury Rings */}
+          <div
+            style={{
+              position: "absolute",
+              top: -55,
+              right: -45,
+              width: 170,
+              height: 170,
+              borderRadius: "50%",
+              border: "1px solid rgba(255,255,255,0.09)",
+              pointerEvents: "none",
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              bottom: -65,
+              left: -35,
+              width: 150,
+              height: 150,
+              borderRadius: "50%",
+              border: "1px solid rgba(217, 189, 131, 0.14)",
+              pointerEvents: "none",
+            }}
+          />
+
           {selectedPortal && (
             <button
               type="button"
@@ -500,13 +660,15 @@ export default function ZamoraLoginPage() {
                 position: "absolute",
                 left: 14,
                 top: 14,
+                zIndex: 2,
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 4,
-                padding: "5px 10px",
+                padding: "5px 11px",
                 borderRadius: 999,
-                border: "1px solid rgba(255,255,255,0.22)",
-                background: "rgba(255,255,255,0.1)",
+                border: "1px solid rgba(255,255,255,0.24)",
+                background: "rgba(255,255,255,0.12)",
+                backdropFilter: "blur(6px)",
                 color: "#ffffff",
                 fontSize: 11,
                 fontWeight: 700,
@@ -518,31 +680,60 @@ export default function ZamoraLoginPage() {
           )}
 
           {!selectedPortal ? (
-            /* LANDING HEADER: CENTERED CREST + ZAMORA ERP */
+            /* LANDING HEADER: ORIGINAL LOGO + ZAMORA ERP */
             <div
               style={{
+                position: "relative",
+                zIndex: 1,
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "center",
                 textAlign: "center",
               }}
             >
-              <OfficialZamoraCrest size={68} />
+              <div
+                className="zamora-crest-frame"
+                style={{
+                  width: 82,
+                  height: 82,
+                  borderRadius: 22,
+                  overflow: "hidden",
+                  border: "2.5px solid #e3c88d",
+                  background: "#fffdf7",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <Image
+                  src="/IMG_20261221_082200.jpg"
+                  alt="ZAMORA Original Logo"
+                  width={82}
+                  height={82}
+                  priority
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                  }}
+                />
+              </div>
+
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
-                  marginTop: 10,
+                  marginTop: 13,
                 }}
               >
                 <span
                   style={{
-                    fontSize: 25,
+                    fontSize: 26,
                     fontWeight: 900,
-                    letterSpacing: "0.08em",
+                    letterSpacing: "0.09em",
                     color: "#ffffff",
                     lineHeight: 1.1,
+                    textShadow: "0 2px 10px rgba(0,0,0,0.25)",
                   }}
                 >
                   ZAMORA
@@ -553,40 +744,68 @@ export default function ZamoraLoginPage() {
                     fontWeight: 800,
                     letterSpacing: "0.08em",
                     textTransform: "uppercase",
-                    padding: "3px 8px",
+                    padding: "3px 8.5px",
                     borderRadius: 999,
-                    background: "rgba(18, 184, 154, 0.22)",
-                    color: "#5ef2d6",
-                    border: "1px solid rgba(94, 242, 214, 0.35)",
+                    background: "rgba(18, 184, 154, 0.24)",
+                    color: "#6ef7dc",
+                    border: "1px solid rgba(110, 247, 220, 0.4)",
                   }}
                 >
                   ERP
                 </span>
               </div>
+
               <div
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  letterSpacing: "0.1em",
-                  color: "#d9e3ff",
-                  marginTop: 5,
+                  letterSpacing: "0.12em",
+                  color: "#e6d6b3",
+                  marginTop: 6,
                 }}
               >
-                Learn • Grow • Succeed
+                LEARN • GROW • SUCCEED
               </div>
             </div>
           ) : (
             /* COMPACT HEADER WHEN LOGIN FORM IS OPEN */
             <div
               style={{
+                position: "relative",
+                zIndex: 1,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 gap: 14,
-                paddingTop: 12,
+                paddingTop: 14,
               }}
             >
-              <OfficialZamoraCrest size={54} />
+              <div
+                className="zamora-crest-frame"
+                style={{
+                  width: 58,
+                  height: 58,
+                  borderRadius: 16,
+                  overflow: "hidden",
+                  border: "2px solid #e3c88d",
+                  background: "#fffdf7",
+                  flexShrink: 0,
+                }}
+              >
+                <Image
+                  src="/IMG_20261221_082200.jpg"
+                  alt="ZAMORA Original Logo"
+                  width={58}
+                  height={58}
+                  priority
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                  }}
+                />
+              </div>
+
               <div style={{ textAlign: "left" }}>
                 <div
                   style={{
@@ -614,9 +833,9 @@ export default function ZamoraLoginPage() {
                       textTransform: "uppercase",
                       padding: "2.5px 7px",
                       borderRadius: 999,
-                      background: "rgba(18, 184, 154, 0.22)",
-                      color: "#5ef2d6",
-                      border: "1px solid rgba(94, 242, 214, 0.35)",
+                      background: "rgba(18, 184, 154, 0.24)",
+                      color: "#6ef7dc",
+                      border: "1px solid rgba(110, 247, 220, 0.4)",
                     }}
                   >
                     ERP
@@ -624,14 +843,14 @@ export default function ZamoraLoginPage() {
                 </div>
                 <div
                   style={{
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: 600,
-                    letterSpacing: "0.09em",
-                    color: "#d9e3ff",
+                    letterSpacing: "0.1em",
+                    color: "#e6d6b3",
                     marginTop: 4,
                   }}
                 >
-                  Learn • Grow • Succeed
+                  LEARN • GROW • SUCCEED
                 </div>
               </div>
             </div>
@@ -641,7 +860,7 @@ export default function ZamoraLoginPage() {
         {/* CARD BODY */}
         <div style={{ padding: "24px 22px 24px" }}>
           {!selectedPortal ? (
-            /* VIEW 1: 3-PORTAL SELECTION SCREEN */
+            /* VIEW 1: 3-PORTAL SELECTION SCREEN (EXACT SAME SEQUENCE) */
             <>
               <div style={{ textAlign: "center", marginBottom: 20 }}>
                 <div
@@ -651,23 +870,23 @@ export default function ZamoraLoginPage() {
                     gap: 6,
                     padding: "5px 13px",
                     borderRadius: 999,
-                    background: "#eef2fb",
-                    border: "1px solid #d7e0f5",
+                    background: "linear-gradient(135deg, #eef2fb, #f7f0df)",
+                    border: "1px solid #d7d4c8",
                     fontSize: 10.5,
                     fontWeight: 800,
                     letterSpacing: "0.12em",
                     textTransform: "uppercase",
-                    color: "#364b8a",
+                    color: "#2c3f7a",
                     marginBottom: 10,
                   }}
                 >
-                  <Building2 size={12} /> INSTITUTION CONSOLE
+                  <Building2 size={12} color="#9e7b3f" /> INSTITUTION CONSOLE
                 </div>
 
                 <h1
                   style={{
                     margin: "0 0 5px",
-                    fontSize: 24,
+                    fontSize: 24.5,
                     fontWeight: 900,
                     letterSpacing: "-0.02em",
                     color: "#141f3d",
@@ -687,6 +906,7 @@ export default function ZamoraLoginPage() {
                 </p>
               </div>
 
+              {/* SEQUENCE: 1. ADMIN -> 2. TEACHER -> 3. STUDENT */}
               <div
                 style={{
                   display: "flex",
@@ -695,10 +915,11 @@ export default function ZamoraLoginPage() {
                   marginBottom: 18,
                 }}
               >
-                {PORTAL_CARDS.map((portal) => (
+                {PORTAL_CARDS.map((portal, idx) => (
                   <button
                     key={portal.id}
                     type="button"
+                    className="zamora-portal-btn"
                     onClick={() => {
                       setSelectedPortal(portal.id);
                       setIdentifier("");
@@ -711,25 +932,27 @@ export default function ZamoraLoginPage() {
                       alignItems: "center",
                       gap: 14,
                       padding: "14px 15px",
-                      borderRadius: 16,
+                      borderRadius: 17,
                       border: "1.5px solid #e3dfd2",
-                      background: "#faf8f2",
+                      background:
+                        "linear-gradient(135deg, #fffefb 0%, #f8f5ec 100%)",
                       textAlign: "left",
                       cursor: "pointer",
-                      boxShadow: "0 4px 14px -4px rgba(18, 30, 66, 0.07)",
-                      transition: "all 0.16s ease",
+                      boxShadow: "0 6px 16px -4px rgba(18, 30, 66, 0.08)",
+                      animationDelay: `${0.07 * (idx + 1)}s`,
                     }}
                   >
                     <div
+                      className="zamora-portal-icon"
                       style={{
-                        width: 46,
-                        height: 46,
-                        borderRadius: 13,
+                        width: 48,
+                        height: 48,
+                        borderRadius: 14,
                         background: portal.accentBg,
                         display: "grid",
                         placeItems: "center",
                         flexShrink: 0,
-                        boxShadow: "0 6px 14px -4px rgba(19, 32, 71, 0.32)",
+                        boxShadow: `0 8px 16px -4px ${portal.accentGlow}`,
                       }}
                     >
                       {renderPortalIcon(portal.id)}
@@ -751,14 +974,18 @@ export default function ZamoraLoginPage() {
                           fontSize: 12,
                           fontWeight: 500,
                           color: "#69738c",
-                          marginTop: 2,
+                          marginTop: 2.5,
                         }}
                       >
                         {portal.subtitle}
                       </div>
                     </div>
 
-                    <ChevronRight size={18} color="#7d87a1" />
+                    <ChevronRight
+                      size={19}
+                      color="#7d87a1"
+                      className="zamora-portal-chevron"
+                    />
                   </button>
                 ))}
               </div>
@@ -776,7 +1003,7 @@ export default function ZamoraLoginPage() {
             </>
           ) : (
             /* VIEW 2: LOGIN FORM FOR SELECTED PORTAL */
-            <>
+            <div className="zamora-form-stage">
               <div style={{ textAlign: "center", marginBottom: 18 }}>
                 <div
                   style={{
@@ -891,6 +1118,7 @@ export default function ZamoraLoginPage() {
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
                       placeholder={activePortal?.identifierPlaceholder}
+                      className="zamora-input-field"
                       style={{
                         width: "100%",
                         padding: "12px 14px 12px 40px",
@@ -943,6 +1171,7 @@ export default function ZamoraLoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••••"
+                      className="zamora-input-field"
                       style={{
                         width: "100%",
                         padding: "12px 66px 12px 40px",
@@ -984,6 +1213,7 @@ export default function ZamoraLoginPage() {
                 <button
                   type="submit"
                   disabled={loading}
+                  className="zamora-submit-btn"
                   style={{
                     width: "100%",
                     padding: "13.5px 18px",
@@ -991,7 +1221,7 @@ export default function ZamoraLoginPage() {
                     border: 0,
                     background: loading
                       ? "#8b98c7"
-                      : "linear-gradient(135deg, #213673 0%, #485ca8 100%)",
+                      : "linear-gradient(135deg, #1b2f69 0%, #3a529c 100%)",
                     color: "#ffffff",
                     fontSize: 13.5,
                     fontWeight: 800,
@@ -1017,10 +1247,10 @@ export default function ZamoraLoginPage() {
                   )}
                 </button>
               </form>
-            </>
+            </div>
           )}
 
-          {/* DEVELOPER / SPONSORS & ADVERTISEMENT CONTACT BUTTON */}
+          {/* 4. DEVELOPER / SPONSORS & ADVERTISEMENT CONTACT BUTTON */}
           <div
             style={{
               marginTop: 18,
@@ -1030,6 +1260,7 @@ export default function ZamoraLoginPage() {
           >
             <button
               type="button"
+              className="zamora-dev-cta"
               onClick={() => {
                 setShowDevContact(true);
                 void fetchPlatformContact();
@@ -1040,17 +1271,16 @@ export default function ZamoraLoginPage() {
                 alignItems: "center",
                 justifyContent: "center",
                 gap: 8,
-                padding: "10.5px 16px",
-                borderRadius: 13,
-                border: "1px solid #d5c191",
+                padding: "11px 16px",
+                borderRadius: 14,
+                border: "1.5px solid #d5c191",
                 background:
-                  "linear-gradient(135deg, #fffdf7 0%, #f9efd8 100%)",
-                color: "#6f4e1d",
+                  "linear-gradient(135deg, #fffdf7 0%, #f8ebd0 100%)",
+                color: "#6b4b1b",
                 fontSize: 12.5,
                 fontWeight: 800,
                 cursor: "pointer",
-                boxShadow: "0 4px 12px rgba(145, 110, 48, 0.12)",
-                transition: "all 0.18s ease",
+                boxShadow: "0 5px 14px rgba(145, 110, 48, 0.14)",
               }}
             >
               <Megaphone size={15} color="#a87c32" />
@@ -1095,14 +1325,15 @@ export default function ZamoraLoginPage() {
             position: "fixed",
             inset: 0,
             zIndex: 9999,
-            background: "rgba(19, 32, 71, 0.58)",
-            backdropFilter: "blur(4px)",
+            background: "rgba(19, 32, 71, 0.62)",
+            backdropFilter: "blur(5px)",
             display: "grid",
             placeItems: "center",
             padding: 16,
           }}
         >
           <div
+            className="zamora-modal-dialog"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: "100%",
@@ -1111,7 +1342,7 @@ export default function ZamoraLoginPage() {
               overflow: "hidden",
               background: "#fffdf8",
               border: "1px solid rgba(25, 40, 84, 0.15)",
-              boxShadow: "0 24px 60px rgba(13, 22, 51, 0.35)",
+              boxShadow: "0 26px 65px rgba(13, 22, 51, 0.38)",
               position: "relative",
             }}
           >
@@ -1228,6 +1459,7 @@ export default function ZamoraLoginPage() {
                 {devContact.phoneDisplay && (
                   <a
                     href={`tel:${devContact.phoneRaw}`}
+                    className="zamora-contact-tile"
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -1280,6 +1512,7 @@ export default function ZamoraLoginPage() {
                     href={whatsappHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    className="zamora-contact-tile"
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -1332,6 +1565,7 @@ export default function ZamoraLoginPage() {
                     href={`mailto:${devContact.email}?subject=${encodeURIComponent(
                       "Sponsorship / Advertisement Inquiry — ZAMORA ERP"
                     )}`}
+                    className="zamora-contact-tile"
                     style={{
                       display: "flex",
                       alignItems: "center",
