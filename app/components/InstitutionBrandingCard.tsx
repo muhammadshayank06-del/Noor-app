@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
-import { supabase } from "../lib/supabase";
+import { supabase } from "../../lib/supabase";
 
 export type InstitutionBranding = {
   id: string;
@@ -141,11 +141,7 @@ export default function InstitutionBrandingCard({
   if (!branding) return null;
 
   // Hide completely on Student/Teacher dashboards if Admin hasn't added a uniform yet
-  if (
-    !editable &&
-    !branding.uniform_image_url &&
-    !branding.uniform_notes
-  ) {
+  if (!editable && !branding.uniform_image_url && !branding.uniform_notes) {
     return null;
   }
 
