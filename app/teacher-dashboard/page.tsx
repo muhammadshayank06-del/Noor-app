@@ -20,6 +20,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import InstitutionBrandingCard from "../components/InstitutionBrandingCard";
 
 type TeacherData = {
   id: string;
@@ -151,6 +152,7 @@ const ZAMORA_TEACHER_PORTAL_CSS = `
     width: 44px;
     height: 44px;
     flex-shrink: 0;
+    overflow: hidden;
     border-radius: 13px;
     border: 1px solid #dec694;
     background: linear-gradient(145deg, #fffaf0, #f3e2be);
@@ -279,6 +281,7 @@ const ZAMORA_TEACHER_PORTAL_CSS = `
       width: 104px;
       height: 104px;
       flex-shrink: 0;
+      overflow: hidden;
       border-radius: 28px;
       border: 1px solid #e2cfa8;
       background: linear-gradient(145deg, #fffdf9, #f5e6c8);
@@ -866,7 +869,11 @@ const ZAMORA_TEACHER_PORTAL_CSS = `
 export default function TeacherDashboard() {
   const router = useRouter();
 
+  const [institutionId, setInstitutionId] = useState("");
   const [institutionName, setInstitutionName] = useState("ZAMORA");
+  const [institutionLogoUrl, setInstitutionLogoUrl] = useState<string | null>(
+    null
+  );
   const [teacher, setTeacher] = useState<TeacherData | null>(null);
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [loading, setLoading] = useState(true);
@@ -981,14 +988,16 @@ export default function TeacherDashboard() {
 
         const { data: inst } = await client
           .from("institutions")
-          .select("name")
+          .select("name, logo_url")
           .eq("id", activeInstitutionId)
           .maybeSingle();
 
         if (active) {
+          setInstitutionId(activeInstitutionId);
           if (inst?.name) {
             setInstitutionName(inst.name);
           }
+          setInstitutionLogoUrl(inst?.logo_url || null);
           setTeacher(teacherData as TeacherData);
         }
 
@@ -1189,7 +1198,15 @@ export default function TeacherDashboard() {
         <header className="ztd-topbar">
           <div className="ztd-brand">
             <div className="ztd-brand-icon">
-              <GraduationCap size={24} />
+              {institutionLogoUrl ? (
+                <img
+                  src={institutionLogoUrl}
+                  alt={`${institutionName} Logo`}
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              ) : (
+                <GraduationCap size={24} />
+              )}
             </div>
             <div>
               <h1 className="ztd-brand-title">{institutionName}</h1>
@@ -1229,7 +1246,15 @@ export default function TeacherDashboard() {
           </div>
 
           <div className="ztd-hero-emblem" aria-hidden="true">
-            <GraduationCap size={52} strokeWidth={1.5} />
+            {institutionLogoUrl ? (
+              <img
+                src={institutionLogoUrl}
+                alt={`${institutionName} Logo`}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              <GraduationCap size={52} strokeWidth={1.5} />
+            )}
           </div>
         </section>
 
@@ -1327,6 +1352,14 @@ export default function TeacherDashboard() {
             </div>
           </div>
         </section>
+
+        {/* OFFICIAL UNIFORM SAMPLE & DRESS CODE (READ-ONLY FROM ADMIN) */}
+        {institutionId && (
+          <InstitutionBrandingCard
+            institutionId={institutionId}
+            editable={false}
+          />
+        )}
 
         {/* MY TIMETABLE SECTION */}
         <section className="ztd-card-section" id="my-timetable">
