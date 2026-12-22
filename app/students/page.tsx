@@ -23,6 +23,7 @@ import {
   Upload,
   UserCheck,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
@@ -33,6 +34,7 @@ type SchoolClass = {
   name: string;
   section: string | null;
   institution_id: string | null;
+  default_monthly_fee?: number | null;
 };
 
 type InstitutionOption = {
@@ -67,6 +69,7 @@ type Student = {
   cnic_bform: string | null;
   blood_group: string | null;
   address: string | null;
+  monthly_fee: number;
   status: string;
   created_at?: string | null;
 };
@@ -89,6 +92,23 @@ const CLASS_ORDER = [
   "Class 11",
   "Class 12",
 ];
+
+function getBillingMonthLabel(dateStr?: string | null): string {
+  const base = dateStr ? new Date(dateStr) : new Date();
+  const valid = Number.isNaN(base.getTime()) ? new Date() : base;
+  return valid.toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function getDefaultDueDateForMonth(dateStr?: string | null): string {
+  const base = dateStr ? new Date(dateStr) : new Date();
+  const valid = Number.isNaN(base.getTime()) ? new Date() : base;
+  const yyyy = valid.getFullYear();
+  const mm = String(valid.getMonth() + 1).padStart(2, "0");
+  return `${yyyy}-${mm}-10`;
+}
 
 export default function StudentsManagementPage() {
   const router = useRouter();
@@ -127,6 +147,8 @@ export default function StudentsManagementPage() {
   const [cnicBform, setCnicBform] = useState("");
   const [bloodGroup, setBloodGroup] = useState("");
   const [address, setAddress] = useState("");
+  const [monthlyFee, setMonthlyFee] = useState("");
+  const [autoCreateFirstBill, setAutoCreateFirstBill] = useState(true);
   const [status, setStatus] = useState("active");
 
   // Student Quick-View Modal
@@ -198,7 +220,7 @@ export default function StudentsManagementPage() {
     const [classRes, studentRes, profilesRes] = await Promise.all([
       supabase
         .from("classes")
-        .select("id, name, section, institution_id")
+        .select("*")
         .eq("institution_id", targetInstitutionId)
         .order("name"),
       supabase
@@ -222,11 +244,20 @@ export default function StudentsManagementPage() {
           "Could not load student records.",
       });
     } else {
-      const loadedClasses = ((classRes.data || []) as SchoolClass[]).sort((a, b) => {
-        const idxA = CLASS_ORDER.indexOf(a.name);
-        const idxB = CLASS_ORDER.indexOf(b.name);
-        return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
-      });
+      const loadedClasses = ((classRes.data || []) as Array<Record<string, unknown>>)
+        .map((c) => ({
+          id: String(c.id ?? ""),
+          name: String(c.name ?? ""),
+          section: c.section != null ? String(c.section) : null,
+          institution_id: c.institution_id != null ? String(c.institution_id) : null,
+          default_monthly_fee:
+            c.default_monthly_fee != null ? Number(c.default_monthly_fee) : 0,
+        }))
+        .sort((a, b) => {
+          const idxA = CLASS_ORDER.indexOf(a.name);
+          const idxB = CLASS_ORDER.indexOf(b.name);
+          return (idxA === -1 ? 999 : idxA) - (idxB === -1 ? 999 : idxB);
+        });
 
       const profileMap = new Map<string, { username?: string | null; email?: string | null }>();
       if (!profilesRes.error && Array.isArray(profilesRes.data)) {
@@ -319,6 +350,7 @@ export default function StudentsManagementPage() {
               : null,
           blood_group: row.blood_group != null ? String(row.blood_group) : null,
           address: row.address != null ? String(row.address) : null,
+          monthly_fee: Number(row.monthly_fee || 0),
           status: row.status != null ? String(row.status).toLowerCase() : "active",
           created_at: row.created_at != null ? String(row.created_at) : null,
         };
@@ -434,9 +466,31 @@ export default function StudentsManagementPage() {
     return "Not saved yet (Edit to set)";
   }
 
+  function suggestMonthlyFeeForClass(targetClassId: string): string {
+    if (!targetClassId) return "";
+    const cls = classes.find((c) => c.id === targetClassId);
+    if (cls && cls.default_monthly_fee && cls.default_monthly_fee > 0) {
+      return String(cls.default_monthly_fee);
+    }
+    // Fallback: check if another active student in this class already has a monthly fee
+    const peerWithFee = students.find(
+      (s) => s.class_id === targetClassId && Number(s.monthly_fee || 0) > 0
+    );
+    return peerWithFee ? String(peerWithFee.monthly_fee) : "";
+  }
+
+  function handleFormClassChange(newClassId: string) {
+    setClassId(newClassId);
+    if (!editingStudentId && (!monthlyFee || Number(monthlyFee) === 0)) {
+      const suggested = suggestMonthlyFeeForClass(newClassId);
+      if (suggested) setMonthlyFee(suggested);
+    }
+  }
+
   function openNewAdmissionForm() {
     const nextAdm = generateNextAdmissionNo(1);
     const cleanDefaultUser = nextAdm.toLowerCase().replace(/[^a-z0-9._-]+/g, "");
+    const initialCls = selectedClassId || (classes[0]?.id ?? "");
     setEditingStudentId(null);
     setAdmissionNo(nextAdm);
     setFullName("");
@@ -444,7 +498,7 @@ export default function StudentsManagementPage() {
     setDateOfBirth("");
     setAdmissionDate(new Date().toISOString().slice(0, 10));
     setGender("Male");
-    setClassId(selectedClassId || (classes[0]?.id ?? ""));
+    setClassId(initialCls);
     setRollNo("");
     setGuardianPhone("");
     setEmail("");
@@ -453,6 +507,8 @@ export default function StudentsManagementPage() {
     setCnicBform("");
     setBloodGroup("");
     setAddress("");
+    setMonthlyFee(suggestMonthlyFeeForClass(initialCls));
+    setAutoCreateFirstBill(true);
     setStatus("active");
     setShowForm(true);
     setTimeout(() => {
@@ -479,6 +535,8 @@ export default function StudentsManagementPage() {
     setCnicBform(st.cnic_bform || "");
     setBloodGroup(st.blood_group || "");
     setAddress(st.address || "");
+    setMonthlyFee(st.monthly_fee > 0 ? String(st.monthly_fee) : "");
+    setAutoCreateFirstBill(false);
     setStatus(st.status || "active");
     setShowForm(true);
     setTimeout(() => {
@@ -493,7 +551,51 @@ export default function StudentsManagementPage() {
     setShowForm(false);
   }
 
+  async function createInitialMonthlyFeeBill(params: {
+    institutionId: string;
+    studentId: string;
+    monthlyFeeAmount: number;
+    admissionDateStr: string;
+  }): Promise<string | null> {
+    if (!supabase || params.monthlyFeeAmount <= 0) return null;
+
+    const billMonth = getBillingMonthLabel(params.admissionDateStr);
+    const dueDate = getDefaultDueDateForMonth(params.admissionDateStr);
+
+    const { data, error } = await supabase
+      .from("fee_records")
+      .insert({
+        institution_id: params.institutionId,
+        student_id: params.studentId,
+        amount: params.monthlyFeeAmount,
+        due_date: dueDate,
+        status: "unpaid",
+        billing_month: billMonth,
+      })
+      .select("receipt_no")
+      .maybeSingle();
+
+    if (error && error.message.includes("billing_month")) {
+      const { data: fallbackData } = await supabase
+        .from("fee_records")
+        .insert({
+          institution_id: params.institutionId,
+          student_id: params.studentId,
+          amount: params.monthlyFeeAmount,
+          due_date: dueDate,
+          status: "unpaid",
+        })
+        .select("receipt_no")
+        .maybeSingle();
+      return fallbackData?.receipt_no || null;
+    }
+
+    return data?.receipt_no || null;
+  }
+
   function buildSafeStudentPayload(targetInstitutionId: string) {
+    const parsedFee = Math.max(0, Number(monthlyFee) || 0);
+
     const basePayload: Record<string, unknown> = {
       admission_no: admissionNo.trim(),
       full_name: fullName.trim(),
@@ -516,6 +618,7 @@ export default function StudentsManagementPage() {
       ["portal_password", portalPassword.trim() || null],
       ["cnic_bform", cnicBform.trim() || null],
       ["blood_group", bloodGroup || null],
+      ["monthly_fee", parsedFee],
     ];
 
     for (const [col, val] of optionalFields) {
@@ -547,6 +650,7 @@ export default function StudentsManagementPage() {
       return;
     }
 
+    const parsedFee = Math.max(0, Number(monthlyFee) || 0);
     const cleanUsername = username.trim().toLowerCase();
     if (!editingStudentId) {
       if (!/^[a-z0-9._-]{3,30}$/.test(cleanUsername)) {
@@ -640,7 +744,9 @@ export default function StudentsManagementPage() {
 
         setNotice({
           type: "ok",
-          text: `Updated profile & login credentials for ${fullName.trim()} (${admissionNo.trim()})!`,
+          text: `Updated profile & monthly fee (Rs. ${parsedFee.toLocaleString(
+            "en-PK"
+          )}/mo) for ${fullName.trim()} (${admissionNo.trim()})!`,
         });
       } else {
         let insertedStudentId: string | null = null;
@@ -702,20 +808,39 @@ export default function StudentsManagementPage() {
               .eq("id", insertedStudentId)
               .eq("institution_id", activeInstitutionId);
             throw new Error(
-              result.error || "Login account creation failed. Student admission was cancelled."
+              result.error ||
+                "Login account creation failed. Student admission was cancelled."
             );
           }
+        }
 
-          setNotice({
-            type: "ok",
-            text: `Admitted ${fullName.trim()} (${admissionNo.trim()})! Login username: ${result.username || cleanUsername}`,
-          });
-        } else {
-          setNotice({
-            type: "ok",
-            text: `Enrolled new student ${fullName.trim()} (${admissionNo.trim()})!`,
+        // Auto-post the student's first monthly fee bill to fee_records (synced with Student Portal)
+        let firstBillReceipt: string | null = null;
+        if (
+          insertedStudentId &&
+          autoCreateFirstBill &&
+          parsedFee > 0 &&
+          (status || "active") === "active"
+        ) {
+          firstBillReceipt = await createInitialMonthlyFeeBill({
+            institutionId: activeInstitutionId,
+            studentId: insertedStudentId,
+            monthlyFeeAmount: parsedFee,
+            admissionDateStr: admissionDate,
           });
         }
+
+        setNotice({
+          type: "ok",
+          text:
+            parsedFee > 0 && autoCreateFirstBill
+              ? `Admitted ${fullName.trim()} (${admissionNo.trim()})! Monthly Fee Rs. ${parsedFee.toLocaleString(
+                  "en-PK"
+                )} saved & first fee bill (${
+                  firstBillReceipt || getBillingMonthLabel(admissionDate)
+                }) added to Student Portal.`
+              : `Admitted ${fullName.trim()} (${admissionNo.trim()})! Login username: ${cleanUsername}`,
+        });
       }
 
       resetForm();
@@ -879,6 +1004,7 @@ export default function StudentsManagementPage() {
       "Age",
       "Gender",
       "Class_Section",
+      "Monthly_Fee",
       "Guardian_Phone",
       "B_Form_CNIC",
       "Blood_Group",
@@ -900,6 +1026,7 @@ export default function StudentsManagementPage() {
       `"${calculateAge(st.date_of_birth)}"`,
       `"${(st.gender || "").replace(/"/g, '""')}"`,
       `"${classLabel(st.class_id).replace(/"/g, '""')}"`,
+      `"${String(st.monthly_fee || 0)}"`,
       `"${(st.guardian_phone || st.phone || "").replace(/"/g, '""')}"`,
       `"${(st.cnic_bform || "").replace(/"/g, '""')}"`,
       `"${(st.blood_group || "").replace(/"/g, '""')}"`,
@@ -921,6 +1048,7 @@ export default function StudentsManagementPage() {
         '"14 yrs"',
         '"Male"',
         `"${clsName}"`,
+        '"4500"',
         '"0300-1234567"',
         '"15302-1234567-1"',
         '"O+"',
@@ -947,7 +1075,7 @@ export default function StudentsManagementPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel sheet for "${clsName}" (${rowsToExport.length} student(s)). Edit or add student records on your laptop, save, and click "Add Student Records (Excel)" to upload!`,
+      text: `Downloaded Excel sheet for "${clsName}" (${rowsToExport.length} student(s)). Edit or add student records on your laptop, save, and click "Add Student Records" to upload!`,
     });
   }
 
@@ -1013,9 +1141,25 @@ export default function StudentsManagementPage() {
       }
 
       const headerCols = parseCsvLine(lines[0]).map((h) => h.toLowerCase().trim());
-      const hasStudentIdCol = headerCols[0] === "student_id";
-      const hasLoginCols = headerCols.includes("login_username");
-      const offset = hasStudentIdCol ? 1 : 0;
+      const colIndex = (name: string) => headerCols.indexOf(name);
+
+      const idxId = colIndex("student_id");
+      const idxAdm = colIndex("admission_no");
+      const idxRoll = colIndex("roll_no");
+      const idxName = colIndex("student_name");
+      const idxFather = colIndex("father_name");
+      const idxDob = colIndex("date_of_birth");
+      const idxGender = colIndex("gender");
+      const idxClass = colIndex("class_section");
+      const idxFee = colIndex("monthly_fee");
+      const idxPhone = colIndex("guardian_phone");
+      const idxCnic = colIndex("b_form_cnic");
+      const idxBlood = colIndex("blood_group");
+      const idxEmail = colIndex("email");
+      const idxUser = colIndex("login_username");
+      const idxPass = colIndex("login_password");
+      const idxAddr = colIndex("residential_address");
+      const idxStatus = colIndex("enrollment_status");
 
       const dataLines = lines.slice(1);
       let updatedCount = 0;
@@ -1023,33 +1167,25 @@ export default function StudentsManagementPage() {
 
       for (let idx = 0; idx < dataLines.length; idx++) {
         const cols = parseCsvLine(dataLines[idx]);
-        const rowStudentId = hasStudentIdCol ? (cols[0] || "").trim() : "";
-        const adm =
-          (cols[offset + 0] || "").trim() || generateNextAdmissionNo(idx + 1);
-        const rNo = (cols[offset + 1] || "").trim();
-        const sName = (cols[offset + 2] || "").trim();
-        const fName = (cols[offset + 3] || "").trim();
-        const rawDob = (cols[offset + 4] || "").trim();
-        const dobVal = normalizeExcelDate(rawDob);
-        const genVal = (cols[offset + 6] || "").trim();
-        const clsText = (cols[offset + 7] || "").trim();
-        const phoneVal = (cols[offset + 8] || "").trim();
-        const cnicVal = (cols[offset + 9] || "").trim();
-        const bloodVal = (cols[offset + 10] || "").trim();
-        const emailVal = (cols[offset + 11] || "").trim();
+        const getVal = (i: number) => (i >= 0 ? (cols[i] || "").trim() : "");
 
-        const loginUserVal = hasLoginCols
-          ? (cols[offset + 12] || "").trim().toLowerCase()
-          : "";
-        const loginPassVal = hasLoginCols ? (cols[offset + 13] || "").trim() : "";
-        const addrVal = hasLoginCols
-          ? (cols[offset + 14] || "").trim()
-          : (cols[offset + 12] || "").trim();
-        const statusRaw = (
-          hasLoginCols ? cols[offset + 15] || "" : cols[offset + 13] || ""
-        )
-          .trim()
-          .toLowerCase();
+        const rowStudentId = getVal(idxId);
+        const adm = getVal(idxAdm) || generateNextAdmissionNo(idx + 1);
+        const rNo = getVal(idxRoll);
+        const sName = getVal(idxName);
+        const fName = getVal(idxFather);
+        const dobVal = normalizeExcelDate(getVal(idxDob));
+        const genVal = getVal(idxGender);
+        const clsText = getVal(idxClass);
+        const feeVal = Math.max(0, Number(getVal(idxFee)) || 0);
+        const phoneVal = getVal(idxPhone);
+        const cnicVal = getVal(idxCnic);
+        const bloodVal = getVal(idxBlood);
+        const emailVal = getVal(idxEmail);
+        const loginUserVal = getVal(idxUser).toLowerCase();
+        const loginPassVal = getVal(idxPass);
+        const addrVal = getVal(idxAddr);
+        const statusRaw = getVal(idxStatus).toLowerCase();
 
         if (!sName) continue;
 
@@ -1094,6 +1230,7 @@ export default function StudentsManagementPage() {
           ["roll_no", rNo || null],
           ["cnic_bform", cnicVal || null],
           ["blood_group", bloodVal || null],
+          ["monthly_fee", feeVal || existing?.monthly_fee || 0],
           ["username", loginUserVal || existing?.username || null],
           ["portal_password", loginPassVal || existing?.portal_password || null],
         ];
@@ -1207,6 +1344,15 @@ export default function StudentsManagementPage() {
                 institution_id: activeInstitutionId,
               }),
             }).catch(() => null);
+          }
+
+          if (newInsertedId && feeVal > 0 && resolvedStatus === "active") {
+            await createInitialMonthlyFeeBill({
+              institutionId: activeInstitutionId,
+              studentId: newInsertedId,
+              monthlyFeeAmount: feeVal,
+              admissionDateStr: new Date().toISOString().slice(0, 10),
+            });
           }
 
           insertedCount++;
@@ -1539,8 +1685,8 @@ export default function StudentsManagementPage() {
       { label: "Date of Birth", x: 44 + Math.round(innerWidth * 0.45) },
       { label: "Gender", x: 44 + Math.round(innerWidth * 0.56) },
       { label: "Class", x: 44 + Math.round(innerWidth * 0.64) },
-      { label: "Guardian Phone", x: 44 + Math.round(innerWidth * 0.76) },
-      { label: "B-Form / Status", x: 44 + Math.round(innerWidth * 0.89) },
+      { label: "Monthly Fee", x: 44 + Math.round(innerWidth * 0.76) },
+      { label: "Guardian Phone", x: 44 + Math.round(innerWidth * 0.87) },
     ];
 
     ctx.textAlign = "left";
@@ -1576,15 +1722,18 @@ export default function StudentsManagementPage() {
         ctx.fillText(formatDateDisplay(st.date_of_birth), cols[3].x, y + 22);
         ctx.fillText(st.gender || "—", cols[4].x, y + 22);
         ctx.fillText(classLabel(st.class_id), cols[5].x, y + 22);
-        ctx.fillText(st.guardian_phone || st.phone || "—", cols[6].x, y + 22);
 
-        ctx.fillStyle = st.status === "active" ? "#1e5b3f" : "#8a621b";
-        ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
+        ctx.fillStyle = "#1e5b3f";
+        ctx.font = "700 12px system-ui, -apple-system, sans-serif";
         ctx.fillText(
-          st.cnic_bform || (st.status || "ACTIVE").toUpperCase(),
-          cols[7].x,
+          st.monthly_fee > 0 ? `Rs. ${st.monthly_fee.toLocaleString("en-PK")}` : "—",
+          cols[6].x,
           y + 22
         );
+
+        ctx.fillStyle = "#4a3b28";
+        ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.guardian_phone || st.phone || "—", cols[7].x, y + 22);
 
         y += rowHeight;
       });
@@ -1650,6 +1799,9 @@ export default function StudentsManagementPage() {
   const activeCount = students.filter((s) => (s.status || "active") === "active").length;
   const maleCount = students.filter((s) => (s.gender || "").toLowerCase() === "male").length;
   const femaleCount = students.filter((s) => (s.gender || "").toLowerCase() === "female").length;
+
+  const parsedFormMonthlyFee = Math.max(0, Number(monthlyFee) || 0);
+  const annualFeePreview = parsedFormMonthlyFee * 12;
 
   if (!authorized) {
     return (
@@ -1798,7 +1950,7 @@ export default function StudentsManagementPage() {
               </div>
               <h1 style={titleStyle}>Student Directory & Class Rosters</h1>
               <p style={subtitleStyle}>
-                Use the quick actions below to add a new student, upload student records from Excel, download the Student Award List, or export Usernames & Passwords.
+                Admit students with their fixed monthly class fee, upload records from Excel, or export class rosters & credentials.
               </p>
             </div>
             <Link href="/" style={backBtn}>
@@ -1871,7 +2023,7 @@ export default function StudentsManagementPage() {
             }}
           >
             <span>
-              Want to prepare or edit student records in Excel first? Download the spreadsheet template, fill it in, and click <strong>Add Student Records</strong> above.
+              Want to prepare or edit student records in Excel first? Download the spreadsheet template (includes <strong>Monthly_Fee</strong>), fill it in, and click <strong>Add Student Records</strong> above.
             </span>
             <button
               type="button"
@@ -1980,7 +2132,7 @@ export default function StudentsManagementPage() {
                   </span>
                 </h2>
                 <p style={mutedText}>
-                  Enter complete student, guardian, and portal login details for official records and class-wise exports.
+                  Set the student&apos;s class, monthly fee, and login credentials. Their monthly fee is used automatically for monthly fee slip generation.
                 </p>
               </div>
               <button type="button" onClick={resetForm} style={backBtn}>
@@ -2036,6 +2188,61 @@ export default function StudentsManagementPage() {
                 </label>
 
                 <label style={labelStyle}>
+                  Assigned Class / Section *
+                  <select
+                    required
+                    value={classId}
+                    onChange={(e) => handleFormClassChange(e.target.value)}
+                    style={inputStyle}
+                  >
+                    <option value="">Select Class</option>
+                    {classes.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name} {cls.section ? `- ${cls.section}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {/* MONTHLY FEE FOR THIS CLASS + AUTOMATIC ANNUAL CALCULATION */}
+                <label style={labelStyle}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#1e5b3f", fontWeight: 800 }}>
+                    <Wallet size={13} /> Monthly Tuition Fee (Rs.) *
+                  </span>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={monthlyFee}
+                    onChange={(e) => setMonthlyFee(e.target.value)}
+                    placeholder="e.g., 4500"
+                    style={{
+                      ...inputStyle,
+                      borderColor: "#2b6e49",
+                      fontWeight: 800,
+                      color: "#1e5b3f",
+                    }}
+                  />
+                  <span style={{ display: "block", marginTop: 4, fontSize: 11.5, color: "#6d5c46" }}>
+                    Annual Total (12 Months):{" "}
+                    <strong style={{ color: "#1e5b3f" }}>
+                      Rs. {annualFeePreview.toLocaleString("en-PK")} / year
+                    </strong>
+                  </span>
+                </label>
+
+                <label style={labelStyle}>
+                  Class Roll Number
+                  <input
+                    value={rollNo}
+                    onChange={(e) => setRollNo(e.target.value)}
+                    placeholder="e.g., 01"
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
                   Date of Birth
                   <input
                     type="date"
@@ -2066,33 +2273,6 @@ export default function StudentsManagementPage() {
                     <option value="Female">Female</option>
                     <option value="Other">Other</option>
                   </select>
-                </label>
-
-                <label style={labelStyle}>
-                  Assigned Class / Section *
-                  <select
-                    required
-                    value={classId}
-                    onChange={(e) => setClassId(e.target.value)}
-                    style={inputStyle}
-                  >
-                    <option value="">Select Class</option>
-                    {classes.map((cls) => (
-                      <option key={cls.id} value={cls.id}>
-                        {cls.name} {cls.section ? `- ${cls.section}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label style={labelStyle}>
-                  Class Roll Number
-                  <input
-                    value={rollNo}
-                    onChange={(e) => setRollNo(e.target.value)}
-                    placeholder="e.g., 01"
-                    style={inputStyle}
-                  />
                 </label>
 
                 <label style={labelStyle}>
@@ -2193,14 +2373,53 @@ export default function StudentsManagementPage() {
                 </label>
               </div>
 
+              {/* AUTO-POST FIRST MONTHLY FEE BILL TOGGLE FOR NEW ADMISSIONS */}
+              {!editingStudentId && parsedFormMonthlyFee > 0 && (
+                <div
+                  style={{
+                    marginTop: 14,
+                    padding: "11px 14px",
+                    borderRadius: 12,
+                    background: "#eef8f2",
+                    border: "1px solid #b7dec8",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    fontSize: 13,
+                    color: "#1e5b3f",
+                  }}
+                >
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={autoCreateFirstBill}
+                      onChange={(e) => setAutoCreateFirstBill(e.target.checked)}
+                    />
+                    Automatically create first monthly fee bill (Rs.{" "}
+                    {parsedFormMonthlyFee.toLocaleString("en-PK")} for{" "}
+                    {getBillingMonthLabel(admissionDate)}) in Fee Records &amp; Student Portal
+                  </label>
+                </div>
+              )}
+
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
                 <button type="submit" disabled={saving} style={goldPrimaryBtn}>
                   <Plus size={16} />
                   {saving
                     ? "Saving Record..."
                     : editingStudentId
-                    ? "Update Student Profile"
-                    : "Save & Create Student Login"}
+                    ? "Update Student Profile & Fee"
+                    : "Save Student & Create Fee Record"}
                 </button>
                 <button type="button" onClick={resetForm} style={backBtn}>
                   Cancel
@@ -2296,7 +2515,7 @@ export default function StudentsManagementPage() {
                   : `All Enrolled Students (${filteredStudents.length})`}
               </h2>
               <p style={{ ...mutedText, marginTop: 4 }}>
-                Official ZAMORA Student Nominal Roll & Portal Access • Session 2026-2027
+                Official ZAMORA Student Nominal Roll, Monthly Fee &amp; Portal Access • Session 2026-2027
               </p>
             </div>
 
@@ -2347,8 +2566,8 @@ export default function StudentsManagementPage() {
                       <th style={thStyle}>Adm / Roll No</th>
                       <th style={thStyle}>Student Name</th>
                       <th style={thStyle}>Father Name</th>
-                      <th style={thStyle}>Date of Birth</th>
                       <th style={thStyle}>Class</th>
+                      <th style={thStyle}>Monthly Fee</th>
                       <th style={thStyle}>Login Username & Password</th>
                       <th style={thStyle}>Status</th>
                       <th style={thStyle} className="no-print">
@@ -2384,15 +2603,21 @@ export default function StudentsManagementPage() {
                             {st.father_name || st.guardian_name || "—"}
                           </td>
                           <td style={tdStyle}>
-                            <span>{formatDateDisplay(st.date_of_birth)}</span>
-                            {st.date_of_birth && (
-                              <div style={{ fontSize: 11.5, color: "#7a6850" }}>
-                                {calculateAge(st.date_of_birth)}
-                              </div>
-                            )}
+                            <span style={classPill}>{classLabel(st.class_id)}</span>
                           </td>
                           <td style={tdStyle}>
-                            <span style={classPill}>{classLabel(st.class_id)}</span>
+                            {st.monthly_fee > 0 ? (
+                              <div>
+                                <strong style={{ color: "#1e5b3f" }}>
+                                  Rs. {st.monthly_fee.toLocaleString("en-PK")}/mo
+                                </strong>
+                                <div style={{ fontSize: 11, color: "#7a6850" }}>
+                                  Rs. {(st.monthly_fee * 12).toLocaleString("en-PK")}/yr
+                                </div>
+                              </div>
+                            ) : (
+                              <span style={{ color: "#8c7a64", fontSize: 12 }}>Not set</span>
+                            )}
                           </td>
                           <td style={tdStyle}>
                             <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1e5b3f" }}>
@@ -2421,7 +2646,7 @@ export default function StudentsManagementPage() {
                                 type="button"
                                 onClick={() => startEditStudent(st)}
                                 style={iconActionBtn}
-                                title="Edit Student Profile"
+                                title="Edit Student Profile & Fee"
                               >
                                 <Edit3 size={14} />
                               </button>
@@ -2469,19 +2694,20 @@ export default function StudentsManagementPage() {
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, marginTop: 10, padding: "8px 10px", background: "#faf6ed", borderRadius: 10, border: "1px solid #eadec6", fontSize: 12 }}>
                         <div>
                           <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
-                            Date of Birth
-                          </span>
-                          <strong>
-                            {formatDateDisplay(st.date_of_birth)}{" "}
-                            {st.date_of_birth ? `(${calculateAge(st.date_of_birth)})` : ""}
-                          </strong>
-                        </div>
-                        <div>
-                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
                             Class & Gender
                           </span>
                           <strong>
                             {classLabel(st.class_id)} {st.gender ? `• ${st.gender}` : ""}
+                          </strong>
+                        </div>
+                        <div>
+                          <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
+                            Monthly / Annual Fee
+                          </span>
+                          <strong style={{ color: "#1e5b3f" }}>
+                            {st.monthly_fee > 0
+                              ? `Rs. ${st.monthly_fee.toLocaleString("en-PK")}/mo`
+                              : "Not set"}
                           </strong>
                         </div>
                         <div>
@@ -2573,10 +2799,15 @@ export default function StudentsManagementPage() {
                   <strong>{viewingStudent.father_name || viewingStudent.guardian_name || "—"}</strong>
                 </div>
                 <div>
-                  <span style={modalFieldLabel}>Date of Birth & Age</span>
-                  <strong>
-                    {formatDateDisplay(viewingStudent.date_of_birth)} (
-                    {calculateAge(viewingStudent.date_of_birth)})
+                  <span style={modalFieldLabel}>Monthly / Annual Fee</span>
+                  <strong style={{ color: "#1e5b3f" }}>
+                    {viewingStudent.monthly_fee > 0
+                      ? `Rs. ${viewingStudent.monthly_fee.toLocaleString(
+                          "en-PK"
+                        )}/mo (Rs. ${(viewingStudent.monthly_fee * 12).toLocaleString(
+                          "en-PK"
+                        )}/yr)`
+                      : "Not set"}
                   </strong>
                 </div>
                 <div>
@@ -2596,8 +2827,11 @@ export default function StudentsManagementPage() {
                   <strong>{viewingStudent.guardian_phone || viewingStudent.phone || "—"}</strong>
                 </div>
                 <div>
-                  <span style={modalFieldLabel}>B-Form / CNIC</span>
-                  <strong>{viewingStudent.cnic_bform || "—"}</strong>
+                  <span style={modalFieldLabel}>Date of Birth & Age</span>
+                  <strong>
+                    {formatDateDisplay(viewingStudent.date_of_birth)} (
+                    {calculateAge(viewingStudent.date_of_birth)})
+                  </strong>
                 </div>
                 <div style={{ gridColumn: "1 / -1" }}>
                   <span style={modalFieldLabel}>Residential Address</span>
@@ -2615,7 +2849,7 @@ export default function StudentsManagementPage() {
                   }}
                   style={goldPrimaryBtn}
                 >
-                  <Edit3 size={15} /> Edit Profile & Login
+                  <Edit3 size={15} /> Edit Profile & Monthly Fee
                 </button>
                 <Link href="/results" style={goldOutlineBtn}>
                   <Calendar size={15} /> View Exam Results
