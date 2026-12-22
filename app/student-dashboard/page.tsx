@@ -24,6 +24,7 @@ import {
   Send,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import InstitutionBrandingCard from "../components/InstitutionBrandingCard";
 
 type StudentData = {
   id: string;
@@ -302,6 +303,7 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
     width: 44px;
     height: 44px;
     flex-shrink: 0;
+    overflow: hidden;
     border-radius: 13px;
     border: 1px solid #dec694;
     background: linear-gradient(145deg, #fffaf0, #f3e2be);
@@ -493,6 +495,7 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
       width: 104px;
       height: 104px;
       flex-shrink: 0;
+      overflow: hidden;
       border-radius: 28px;
       border: 1px solid #e2cfa8;
       background: linear-gradient(145deg, #fffdf9, #f5e6c8);
@@ -1168,7 +1171,11 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
 export default function StudentDashboard() {
   const router = useRouter();
 
+  const [institutionId, setInstitutionId] = useState("");
   const [institutionName, setInstitutionName] = useState("ZAMORA");
+  const [institutionLogoUrl, setInstitutionLogoUrl] = useState<string | null>(
+    null
+  );
   const [student, setStudent] = useState<StudentData | null>(null);
   const [className, setClassName] = useState("Not assigned");
   const [section, setSection] = useState("");
@@ -1312,16 +1319,18 @@ export default function StudentDashboard() {
       }
 
       setStudent(currentStudent);
+      setInstitutionId(activeInstitutionId);
 
       const { data: inst } = await supabase
         .from("institutions")
-        .select("name")
+        .select("name, logo_url")
         .eq("id", activeInstitutionId)
         .maybeSingle();
 
       if (inst?.name) {
         setInstitutionName(inst.name);
       }
+      setInstitutionLogoUrl(inst?.logo_url || null);
 
       let currentClassName = "Not assigned";
       let currentSection = "";
@@ -1641,7 +1650,15 @@ export default function StudentDashboard() {
         <header className="zsd-topbar">
           <div className="zsd-brand">
             <div className="zsd-brand-icon">
-              <GraduationCap size={24} />
+              {institutionLogoUrl ? (
+                <img
+                  src={institutionLogoUrl}
+                  alt={`${institutionName} Logo`}
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              ) : (
+                <GraduationCap size={24} />
+              )}
             </div>
 
             <div>
@@ -1722,7 +1739,15 @@ export default function StudentDashboard() {
           </div>
 
           <div className="zsd-hero-emblem" aria-hidden="true">
-            <GraduationCap size={52} strokeWidth={1.5} />
+            {institutionLogoUrl ? (
+              <img
+                src={institutionLogoUrl}
+                alt={`${institutionName} Logo`}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              <GraduationCap size={52} strokeWidth={1.5} />
+            )}
           </div>
         </section>
 
@@ -1762,6 +1787,14 @@ export default function StudentDashboard() {
             </div>
           </div>
         </section>
+
+        {/* OFFICIAL UNIFORM SAMPLE & DRESS CODE (READ-ONLY FROM ADMIN) */}
+        {institutionId && (
+          <InstitutionBrandingCard
+            institutionId={institutionId}
+            editable={false}
+          />
+        )}
 
         {/* KPI STATS GRID */}
         <section className="zsd-stats-grid">
