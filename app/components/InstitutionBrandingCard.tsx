@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
+import Link from "next/link";
 import { supabase } from "../../lib/supabase";
 
 export type InstitutionBranding = {
@@ -140,11 +141,6 @@ export default function InstitutionBrandingCard({
 
   if (!branding) return null;
 
-  // Hide completely on Student/Teacher dashboards if Admin hasn't added a uniform yet
-  if (!editable && !branding.uniform_image_url && !branding.uniform_notes) {
-    return null;
-  }
-
   return (
     <section
       style={{
@@ -192,7 +188,7 @@ export default function InstitutionBrandingCard({
             >
               {editable
                 ? "Institution Branding & Official Uniform Sample"
-                : `${branding.name} — Official Uniform Sample`}
+                : `${branding.name} — Official Profile & Uniform`}
             </h2>
             <p
               style={{
@@ -203,10 +199,33 @@ export default function InstitutionBrandingCard({
             >
               {editable
                 ? "Only admins can edit. Changes appear automatically on Main, Student & Teacher dashboards."
-                : "Official dress code & uniform reference provided by administration."}
+                : "Official institution handbook, rules, and dress code provided by administration."}
             </p>
           </div>
         </div>
+
+        {/* BUTTON TO OPEN FULL INSTITUTION PROFILE & HANDBOOK PAGE */}
+        <Link
+          href="/institution-profile"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            padding: "10px 16px",
+            borderRadius: "10px",
+            border: "1px solid #b9985d",
+            background: "linear-gradient(135deg, #d9bd83, #b99250)",
+            color: "#fffdf7",
+            fontSize: "13px",
+            fontWeight: 700,
+            textDecoration: "none",
+            boxShadow: "0 4px 12px rgba(185, 146, 80, 0.22)",
+          }}
+        >
+          {editable
+            ? "Edit Full Institution Profile & Rules →"
+            : "View Full Institution Profile & Rules →"}
+        </Link>
       </div>
 
       {message && (
@@ -226,17 +245,108 @@ export default function InstitutionBrandingCard({
         </div>
       )}
 
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: editable
-            ? "repeat(auto-fit, minmax(260px, 1fr))"
-            : "1fr",
-          gap: "16px",
-        }}
-      >
-        {/* LOGO UPLOAD CARD (ADMIN ONLY) */}
-        {editable && (
+      {(editable || branding.uniform_image_url || branding.uniform_notes) && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: editable
+              ? "repeat(auto-fit, minmax(260px, 1fr))"
+              : "1fr",
+            gap: "16px",
+          }}
+        >
+          {/* LOGO UPLOAD CARD (ADMIN ONLY) */}
+          {editable && (
+            <div
+              style={{
+                padding: "16px",
+                borderRadius: "12px",
+                border: "1px solid #e6dcc8",
+                background: "#ffffff",
+              }}
+            >
+              <strong
+                style={{
+                  display: "block",
+                  fontSize: "12px",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.5px",
+                  color: "#5c576b",
+                  marginBottom: "10px",
+                }}
+              >
+                1. Institution Logo
+              </strong>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "14px",
+                  marginBottom: "12px",
+                }}
+              >
+                {branding.logo_url ? (
+                  <img
+                    src={branding.logo_url}
+                    alt="Institution Logo"
+                    style={{
+                      width: 68,
+                      height: 68,
+                      borderRadius: 12,
+                      objectFit: "cover",
+                      border: "1px solid #dfc99f",
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      width: 68,
+                      height: 68,
+                      borderRadius: 12,
+                      border: "1px dashed #c5a05d",
+                      display: "grid",
+                      placeItems: "center",
+                      fontSize: "11px",
+                      color: "#8c682b",
+                      textAlign: "center",
+                      padding: "4px",
+                    }}
+                  >
+                    No Logo
+                  </div>
+                )}
+
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    padding: "9px 14px",
+                    borderRadius: "10px",
+                    background: "linear-gradient(135deg, #d9bd83, #b99250)",
+                    color: "#fff",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    cursor: uploadingLogo ? "not-allowed" : "pointer",
+                  }}
+                >
+                  {uploadingLogo ? "Uploading Logo..." : "Upload / Change Logo"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingLogo}
+                    style={{ display: "none" }}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                      const file = e.target.files?.[0];
+                      if (file) void uploadAsset(file, "logos", "logo_url");
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* UNIFORM SAMPLE CARD (ADMIN EDITABLE / STUDENT & TEACHER READ-ONLY) */}
           <div
             style={{
               padding: "16px",
@@ -245,247 +355,158 @@ export default function InstitutionBrandingCard({
               background: "#ffffff",
             }}
           >
-            <strong
-              style={{
-                display: "block",
-                fontSize: "12px",
-                textTransform: "uppercase",
-                letterSpacing: "0.5px",
-                color: "#5c576b",
-                marginBottom: "10px",
-              }}
-            >
-              1. Institution Logo
-            </strong>
+            {editable && (
+              <strong
+                style={{
+                  display: "block",
+                  fontSize: "12px",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.5px",
+                  color: "#5c576b",
+                  marginBottom: "10px",
+                }}
+              >
+                2. Uniform Sample &amp; Guidelines
+              </strong>
+            )}
 
             <div
               style={{
                 display: "flex",
-                alignItems: "center",
-                gap: "14px",
-                marginBottom: "12px",
+                flexWrap: "wrap",
+                gap: "16px",
+                alignItems: "flex-start",
               }}
             >
-              {branding.logo_url ? (
-                <img
-                  src={branding.logo_url}
-                  alt="Institution Logo"
-                  style={{
-                    width: 68,
-                    height: 68,
-                    borderRadius: 12,
-                    objectFit: "cover",
-                    border: "1px solid #dfc99f",
-                  }}
-                />
-              ) : (
-                <div
-                  style={{
-                    width: 68,
-                    height: 68,
-                    borderRadius: 12,
-                    border: "1px dashed #c5a05d",
-                    display: "grid",
-                    placeItems: "center",
-                    fontSize: "11px",
-                    color: "#8c682b",
-                    textAlign: "center",
-                    padding: "4px",
-                  }}
+              {branding.uniform_image_url ? (
+                <a
+                  href={branding.uniform_image_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Click to view full uniform image"
                 >
-                  No Logo
-                </div>
-              )}
-
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  padding: "9px 14px",
-                  borderRadius: "10px",
-                  background: "linear-gradient(135deg, #d9bd83, #b99250)",
-                  color: "#fff",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  cursor: uploadingLogo ? "not-allowed" : "pointer",
-                }}
-              >
-                {uploadingLogo ? "Uploading Logo..." : "Upload / Change Logo"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={uploadingLogo}
-                  style={{ display: "none" }}
-                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                    const file = e.target.files?.[0];
-                    if (file) void uploadAsset(file, "logos", "logo_url");
-                  }}
-                />
-              </label>
-            </div>
-          </div>
-        )}
-
-        {/* UNIFORM SAMPLE CARD (ADMIN EDITABLE / STUDENT & TEACHER READ-ONLY) */}
-        <div
-          style={{
-            padding: "16px",
-            borderRadius: "12px",
-            border: "1px solid #e6dcc8",
-            background: "#ffffff",
-          }}
-        >
-          {editable && (
-            <strong
-              style={{
-                display: "block",
-                fontSize: "12px",
-                textTransform: "uppercase",
-                letterSpacing: "0.5px",
-                color: "#5c576b",
-                marginBottom: "10px",
-              }}
-            >
-              2. Uniform Sample &amp; Guidelines
-            </strong>
-          )}
-
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "16px",
-              alignItems: "flex-start",
-            }}
-          >
-            {branding.uniform_image_url ? (
-              <a
-                href={branding.uniform_image_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Click to view full uniform image"
-              >
-                <img
-                  src={branding.uniform_image_url}
-                  alt="Official School Uniform Sample"
+                  <img
+                    src={branding.uniform_image_url}
+                    alt="Official School Uniform Sample"
+                    style={{
+                      width: 140,
+                      height: 165,
+                      borderRadius: 12,
+                      objectFit: "cover",
+                      border: "1.5px solid #dfc99f",
+                    }}
+                  />
+                </a>
+              ) : editable ? (
+                <div
                   style={{
                     width: 140,
                     height: 165,
                     borderRadius: 12,
-                    objectFit: "cover",
-                    border: "1.5px solid #dfc99f",
-                  }}
-                />
-              </a>
-            ) : editable ? (
-              <div
-                style={{
-                  width: 140,
-                  height: 165,
-                  borderRadius: 12,
-                  border: "1px dashed #c5a05d",
-                  display: "grid",
-                  placeItems: "center",
-                  fontSize: "12px",
-                  color: "#8c682b",
-                  textAlign: "center",
-                  padding: "8px",
-                }}
-              >
-                No Uniform Sample Uploaded
-              </div>
-            ) : null}
-
-            <div style={{ flex: 1, minWidth: 200 }}>
-              {editable ? (
-                <>
-                  <label
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      padding: "8px 14px",
-                      marginBottom: "10px",
-                      borderRadius: "10px",
-                      background: "#fdf8ee",
-                      border: "1px solid #c5a05d",
-                      color: "#7c5e2c",
-                      fontSize: "12.5px",
-                      fontWeight: 700,
-                      cursor: uploadingUniform ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    {uploadingUniform
-                      ? "Uploading Sample..."
-                      : "Upload Uniform Sample Photo"}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingUniform}
-                      style={{ display: "none" }}
-                      onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          void uploadAsset(
-                            file,
-                            "uniforms",
-                            "uniform_image_url"
-                          );
-                        }
-                      }}
-                    />
-                  </label>
-
-                  <textarea
-                    rows={3}
-                    value={uniformNotes}
-                    onChange={(e) => setUniformNotes(e.target.value)}
-                    placeholder="e.g., White shirt, navy blue trousers/skirt, black shoes, and institution badge on pocket."
-                    style={{
-                      width: "100%",
-                      padding: "10px 12px",
-                      borderRadius: "10px",
-                      border: "1px solid #e3d8c5",
-                      fontFamily: "inherit",
-                      fontSize: "13px",
-                      marginBottom: "8px",
-                    }}
-                  />
-
-                  <button
-                    type="button"
-                    disabled={savingNotes}
-                    onClick={() => void handleSaveNotes()}
-                    style={{
-                      padding: "8px 16px",
-                      borderRadius: "10px",
-                      border: "1px solid #b9985d",
-                      background: "linear-gradient(135deg, #d9bd83, #b99250)",
-                      color: "#fff",
-                      fontSize: "13px",
-                      fontWeight: 700,
-                      cursor: savingNotes ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    {savingNotes ? "Saving..." : "Save Uniform Details"}
-                  </button>
-                </>
-              ) : (
-                <div
-                  style={{
-                    fontSize: "13.5px",
-                    lineHeight: 1.6,
-                    color: "#3d3a4f",
-                    whiteSpace: "pre-line",
+                    border: "1px dashed #c5a05d",
+                    display: "grid",
+                    placeItems: "center",
+                    fontSize: "12px",
+                    color: "#8c682b",
+                    textAlign: "center",
+                    padding: "8px",
                   }}
                 >
-                  {branding.uniform_notes ||
-                    "Please follow the official uniform sample shown on the left."}
+                  No Uniform Sample Uploaded
                 </div>
-              )}
+              ) : null}
+
+              <div style={{ flex: 1, minWidth: 200 }}>
+                {editable ? (
+                  <>
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        padding: "8px 14px",
+                        marginBottom: "10px",
+                        borderRadius: "10px",
+                        background: "#fdf8ee",
+                        border: "1px solid #c5a05d",
+                        color: "#7c5e2c",
+                        fontSize: "12.5px",
+                        fontWeight: 700,
+                        cursor: uploadingUniform ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      {uploadingUniform
+                        ? "Uploading Sample..."
+                        : "Upload Uniform Sample Photo"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingUniform}
+                        style={{ display: "none" }}
+                        onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            void uploadAsset(
+                              file,
+                              "uniforms",
+                              "uniform_image_url"
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+
+                    <textarea
+                      rows={3}
+                      value={uniformNotes}
+                      onChange={(e) => setUniformNotes(e.target.value)}
+                      placeholder="e.g., White shirt, navy blue trousers/skirt, black shoes, and institution badge on pocket."
+                      style={{
+                        width: "100%",
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        border: "1px solid #e3d8c5",
+                        fontFamily: "inherit",
+                        fontSize: "13px",
+                        marginBottom: "8px",
+                      }}
+                    />
+
+                    <button
+                      type="button"
+                      disabled={savingNotes}
+                      onClick={() => void handleSaveNotes()}
+                      style={{
+                        padding: "8px 16px",
+                        borderRadius: "10px",
+                        border: "1px solid #b9985d",
+                        background: "linear-gradient(135deg, #d9bd83, #b99250)",
+                        color: "#fff",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        cursor: savingNotes ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      {savingNotes ? "Saving..." : "Save Uniform Details"}
+                    </button>
+                  </>
+                ) : (
+                  <div
+                    style={{
+                      fontSize: "13.5px",
+                      lineHeight: 1.6,
+                      color: "#3d3a4f",
+                      whiteSpace: "pre-line",
+                    }}
+                  >
+                    {branding.uniform_notes ||
+                      "Please follow the official uniform sample shown on the left."}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
