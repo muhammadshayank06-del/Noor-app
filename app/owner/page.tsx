@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   Building2,
@@ -19,6 +18,8 @@ import {
   Users,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import ZamoraLogo from "../components/ZamoraLogo";
+import OwnerInstitutionStatsCard from "../components/OwnerInstitutionStatsCard";
 import OwnerDeveloperSettingsCard from "../components/OwnerDeveloperSettingsCard";
 
 type Institution = {
@@ -346,14 +347,7 @@ export default function PlatformOwnerInstitutionsPage() {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 14, flex: "1 1 300px" }}>
               <div style={crestWrap}>
-                <Image
-                  src="/IMG_20261221_082200.jpg"
-                  alt="ZAMORA Crest"
-                  width={54}
-                  height={54}
-                  priority
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                <ZamoraLogo size={54} alt="ZAMORA Crest" />
               </div>
               <div>
                 <div style={eyebrowBadge}>
@@ -436,6 +430,9 @@ export default function PlatformOwnerInstitutionsPage() {
             </button>
           </div>
         )}
+
+        {/* TOTAL & PER-INSTITUTION STUDENTS / TEACHERS / INSTITUTIONS OVERVIEW */}
+        <OwnerInstitutionStatsCard />
 
         {/* LOGIN PAGE — DEVELOPER & SPONSORSHIP CONTACT SETTINGS (OWNER ONLY) */}
         <div id="developer-contact-settings">
