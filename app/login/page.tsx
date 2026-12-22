@@ -10,62 +10,67 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
+  ArrowLeft,
   ShieldCheck,
   GraduationCap,
   BookOpen,
   Building2,
   Loader2,
   Sparkles,
+  UserCog,
+  ChevronRight,
 } from "lucide-react";
 
+type PortalChoice = "admin" | "teacher" | "student";
 type AccountRole = "owner" | "admin" | "teacher" | "student";
 
-const ROLE_CONFIG: Record<
-  AccountRole,
+const PORTAL_CARDS: {
+  id: PortalChoice;
+  title: string;
+  subtitle: string;
+  badgeText: string;
+  identifierLabel: string;
+  identifierPlaceholder: string;
+  passwordLabel: string;
+  accentBg: string;
+  accentColor: string;
+}[] = [
   {
-    label: string;
-    modeText: string;
-    identifierLabel: string;
-    identifierPlaceholder: string;
-    passwordLabel: string;
-    isEmail: boolean;
-  }
-> = {
-  owner: {
-    label: "Owner",
-    modeText: "Owner Mode",
-    identifierLabel: "Owner Email Address",
-    identifierPlaceholder: "owner@zamora.edu.pk",
-    passwordLabel: "Owner Password",
-    isEmail: true,
+    id: "admin",
+    title: "Login as Admin",
+    subtitle: "Owner or Institution Administrator access",
+    badgeText: "Admin & Owner Access",
+    identifierLabel: "Admin Username or Owner Email",
+    identifierPlaceholder: "admin01 or owner@zamora.edu.pk",
+    passwordLabel: "Password",
+    accentBg: "linear-gradient(135deg, #1b2d63 0%, #2a438c 100%)",
+    accentColor: "#ffffff",
   },
-  admin: {
-    label: "Admin",
-    modeText: "Admin Mode",
-    identifierLabel: "Admin Username",
-    identifierPlaceholder: "admin01",
-    passwordLabel: "Admin Password",
-    isEmail: false,
-  },
-  teacher: {
-    label: "Teacher",
-    modeText: "Faculty Mode",
+  {
+    id: "teacher",
+    title: "Login as Teacher",
+    subtitle: "Classroom, attendance & grading portal",
+    badgeText: "Faculty Mode",
     identifierLabel: "Teacher Username",
     identifierPlaceholder: "sardar1122",
     passwordLabel: "Teacher Password",
-    isEmail: false,
+    accentBg: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+    accentColor: "#ffffff",
   },
-  student: {
-    label: "Student",
-    modeText: "Student Mode",
+  {
+    id: "student",
+    title: "Login as Student",
+    subtitle: "Academic dashboard & fee records",
+    badgeText: "Student Mode",
     identifierLabel: "Student Username",
     identifierPlaceholder: "shayan1234",
     passwordLabel: "Student Password",
-    isEmail: false,
+    accentBg: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
+    accentColor: "#ffffff",
   },
-};
+];
 
-function OfficialZamoraCrest({ size = 58 }: { size?: number }) {
+function OfficialZamoraCrest({ size = 64 }: { size?: number }) {
   return (
     <svg
       width={size}
@@ -163,14 +168,18 @@ function OfficialZamoraCrest({ size = 58 }: { size?: number }) {
 
 export default function ZamoraLoginPage() {
   const router = useRouter();
-  const [role, setRole] = useState<AccountRole>("admin");
+  const [selectedPortal, setSelectedPortal] = useState<PortalChoice | null>(
+    null
+  );
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const activeRole = ROLE_CONFIG[role];
+  const activePortal = selectedPortal
+    ? PORTAL_CARDS.find((p) => p.id === selectedPortal)!
+    : null;
 
   async function saveSessionAndGo(
     targetRole: AccountRole,
@@ -237,6 +246,7 @@ export default function ZamoraLoginPage() {
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
+    if (!selectedPortal) return;
     setErrorMsg(null);
 
     const cleanId = identifier.trim();
@@ -244,9 +254,11 @@ export default function ZamoraLoginPage() {
 
     if (!cleanId || !cleanPass) {
       setErrorMsg(
-        activeRole.isEmail
-          ? "Please enter your Owner email address and password."
-          : `Please enter your ${activeRole.label} username and password.`
+        selectedPortal === "admin"
+          ? "Please enter your Admin username or Owner email and password."
+          : `Please enter your ${
+              selectedPortal === "teacher" ? "Teacher" : "Student"
+            } username and password.`
       );
       return;
     }
@@ -259,12 +271,8 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
-      // 1. OWNER: Sign in exclusively with Email + Password via Supabase Auth
-      if (role === "owner") {
-        if (!cleanId.includes("@")) {
-          throw new Error("Owner login requires a valid email address.");
-        }
-
+      // 1. ADMIN PORTAL: Dual Authority (Email -> Owner Dashboard | Username -> Admin Dashboard)
+      if (selectedPortal === "admin" && cleanId.includes("@")) {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanId,
           password: cleanPass,
@@ -282,11 +290,13 @@ export default function ZamoraLoginPage() {
         return;
       }
 
-      // 2. ADMIN, TEACHER, STUDENT: Resolve Username via RPC
+      // 2. ADMIN (Username), TEACHER (Username), STUDENT (Username): Resolve via RPC
+      const targetRole: AccountRole = selectedPortal;
+
       const { data: rpcRes, error: rpcErr } = await supabase.rpc(
         "zamora_portal_login",
         {
-          p_role: role,
+          p_role: targetRole,
           p_identifier: cleanId,
           p_password: cleanPass,
         }
@@ -306,13 +316,19 @@ export default function ZamoraLoginPage() {
 
         if (authErr || !authData.user) {
           throw new Error(
-            `Invalid ${activeRole.label} username or password. Please check and try again.`
+            `Invalid ${
+              targetRole === "admin"
+                ? "Admin"
+                : targetRole === "teacher"
+                ? "Teacher"
+                : "Student"
+            } username or password. Please check and try again.`
           );
         }
 
         const rec = (rpcRes.record as Record<string, unknown>) || {};
         await saveSessionAndGo(
-          role,
+          targetRole,
           {
             ...rec,
             id: authData.user.id,
@@ -327,7 +343,7 @@ export default function ZamoraLoginPage() {
       // Otherwise direct DB match (institutions / students / login_credentials)
       if (rpcRes && rpcRes.ok) {
         await saveSessionAndGo(
-          role,
+          targetRole,
           rpcRes.record as Record<string, unknown>,
           null
         );
@@ -335,7 +351,13 @@ export default function ZamoraLoginPage() {
       }
 
       throw new Error(
-        `Invalid ${activeRole.label} username or password. Please check and try again.`
+        `Invalid ${
+          targetRole === "admin"
+            ? "Admin"
+            : targetRole === "teacher"
+            ? "Teacher"
+            : "Student"
+        } username or password. Please check and try again.`
       );
     } catch (err: unknown) {
       const msg =
@@ -346,6 +368,12 @@ export default function ZamoraLoginPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  function renderPortalIcon(id: PortalChoice) {
+    if (id === "admin") return <UserCog size={23} color="#ffffff" />;
+    if (id === "teacher") return <BookOpen size={22} color="#ffffff" />;
+    return <GraduationCap size={23} color="#ffffff" />;
   }
 
   return (
@@ -380,30 +408,63 @@ export default function ZamoraLoginPage() {
           style={{
             background:
               "linear-gradient(135deg, #132047 0%, #1c3069 55%, #132047 100%)",
-            padding: "20px 20px 18px",
+            padding: selectedPortal ? "20px 20px 18px" : "26px 20px 22px",
             borderBottom: "3.5px solid #12b89a",
+            position: "relative",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 14,
-            }}
-          >
-            <OfficialZamoraCrest size={58} />
-            <div style={{ textAlign: "left" }}>
+          {selectedPortal && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPortal(null);
+                setIdentifier("");
+                setPassword("");
+                setErrorMsg(null);
+              }}
+              style={{
+                position: "absolute",
+                left: 14,
+                top: 14,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "5px 10px",
+                borderRadius: 999,
+                border: "1px solid rgba(255,255,255,0.22)",
+                background: "rgba(255,255,255,0.1)",
+                color: "#ffffff",
+                fontSize: 11,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <ArrowLeft size={13} /> Portals
+            </button>
+          )}
+
+          {!selectedPortal ? (
+            /* LANDING HEADER: CENTERED CREST + ZAMORA ERP */
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                textAlign: "center",
+              }}
+            >
+              <OfficialZamoraCrest size={68} />
               <div
                 style={{
                   display: "flex",
                   alignItems: "center",
                   gap: 8,
+                  marginTop: 10,
                 }}
               >
                 <span
                   style={{
-                    fontSize: 23,
+                    fontSize: 25,
                     fontWeight: 900,
                     letterSpacing: "0.08em",
                     color: "#ffffff",
@@ -414,11 +475,11 @@ export default function ZamoraLoginPage() {
                 </span>
                 <span
                   style={{
-                    fontSize: 9.5,
+                    fontSize: 10,
                     fontWeight: 800,
                     letterSpacing: "0.08em",
                     textTransform: "uppercase",
-                    padding: "2.5px 7px",
+                    padding: "3px 8px",
                     borderRadius: 999,
                     background: "rgba(18, 184, 154, 0.22)",
                     color: "#5ef2d6",
@@ -430,351 +491,462 @@ export default function ZamoraLoginPage() {
               </div>
               <div
                 style={{
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: 600,
-                  letterSpacing: "0.09em",
+                  letterSpacing: "0.1em",
                   color: "#d9e3ff",
-                  marginTop: 4,
+                  marginTop: 5,
                 }}
               >
                 Learn • Grow • Succeed
               </div>
             </div>
-          </div>
-        </div>
-
-        {/* CARD BODY */}
-        <div style={{ padding: "24px 24px 26px" }}>
-          <div style={{ textAlign: "center", marginBottom: 20 }}>
+          ) : (
+            /* COMPACT HEADER WHEN LOGIN FORM IS OPEN */
             <div
               style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "5px 13px",
-                borderRadius: 999,
-                background: "#eef2fb",
-                border: "1px solid #d7e0f5",
-                fontSize: 10.5,
-                fontWeight: 800,
-                letterSpacing: "0.12em",
-                textTransform: "uppercase",
-                color: "#364b8a",
-                marginBottom: 10,
-              }}
-            >
-              <Building2 size={12} /> INSTITUTION CONSOLE
-            </div>
-
-            <h1
-              style={{
-                margin: "0 0 5px",
-                fontSize: 25,
-                fontWeight: 900,
-                letterSpacing: "-0.02em",
-                color: "#141f3d",
-              }}
-            >
-              Welcome Back
-            </h1>
-            <p
-              style={{
-                margin: 0,
-                fontSize: 13,
-                color: "#69738c",
-                fontWeight: 500,
-              }}
-            >
-              Sign in to continue to your ZAMORA workspace
-            </p>
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginBottom: 8,
-            }}
-          >
-            <span
-              style={{
-                fontSize: 10.5,
-                fontWeight: 800,
-                letterSpacing: "0.09em",
-                textTransform: "uppercase",
-                color: "#5c6680",
-              }}
-            >
-              SELECT ACCOUNT TYPE
-            </span>
-
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                fontSize: 11,
-                fontWeight: 800,
-                color: "#0f8c76",
-                background: "#e6f8f4",
-                padding: "3px 9px",
-                borderRadius: 999,
-                border: "1px solid #bcebe1",
-              }}
-            >
-              <span
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  background: "#12b89a",
-                }}
-              />
-              {activeRole.modeText}
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "nowrap",
-              gap: 5,
-              background: "#f1efe7",
-              padding: 5,
-              borderRadius: 14,
-              border: "1px solid #e3dfd2",
-              marginBottom: 18,
-            }}
-          >
-            {(["owner", "admin", "teacher", "student"] as AccountRole[]).map(
-              (item) => {
-                const isSelected = role === item;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => {
-                      setRole(item);
-                      setErrorMsg(null);
-                    }}
-                    style={{
-                      flex: "1 1 0%",
-                      minWidth: 0,
-                      padding: "9px 4px",
-                      borderRadius: 10,
-                      border: 0,
-                      background: isSelected
-                        ? "linear-gradient(135deg, #4f63ac 0%, #374a8f 100%)"
-                        : "transparent",
-                      color: isSelected ? "#ffffff" : "#515b75",
-                      fontSize: 12,
-                      fontWeight: isSelected ? 800 : 700,
-                      cursor: "pointer",
-                      boxShadow: isSelected
-                        ? "0 4px 12px rgba(55, 74, 143, 0.28)"
-                        : "none",
-                      transition: "all 0.16s ease",
-                      textAlign: "center",
-                    }}
-                  >
-                    {ROLE_CONFIG[item].label}
-                  </button>
-                );
-              }
-            )}
-          </div>
-
-          {errorMsg && (
-            <div
-              style={{
-                padding: "10px 13px",
-                borderRadius: 12,
-                background: "#fff1f3",
-                border: "1px solid #fecdd6",
-                color: "#be123c",
-                fontSize: 12.5,
-                fontWeight: 700,
-                marginBottom: 16,
-              }}
-            >
-              {errorMsg}
-            </div>
-          )}
-
-          <form onSubmit={handleSignIn}>
-            <div style={{ marginBottom: 15 }}>
-              <label
-                style={{
-                  display: "block",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: "#2b3654",
-                  marginBottom: 6,
-                }}
-              >
-                {activeRole.identifierLabel}
-              </label>
-              <div
-                style={{
-                  position: "relative",
-                  display: "flex",
-                  alignItems: "center",
-                }}
-              >
-                <span
-                  style={{
-                    position: "absolute",
-                    left: 13,
-                    color: "#6b7794",
-                    display: "grid",
-                    placeItems: "center",
-                  }}
-                >
-                  {activeRole.isEmail ? (
-                    <Mail size={16} />
-                  ) : role === "student" ? (
-                    <GraduationCap size={17} />
-                  ) : role === "teacher" ? (
-                    <BookOpen size={17} />
-                  ) : (
-                    <User size={17} />
-                  )}
-                </span>
-                <input
-                  type={activeRole.isEmail ? "email" : "text"}
-                  autoComplete={activeRole.isEmail ? "email" : "username"}
-                  required
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder={activeRole.identifierPlaceholder}
-                  style={{
-                    width: "100%",
-                    padding: "12px 14px 12px 40px",
-                    borderRadius: 12,
-                    border: "1.5px solid #dcd8cc",
-                    background: "#faf8f2",
-                    fontSize: 13.5,
-                    fontWeight: 600,
-                    color: "#141f3d",
-                    outline: "none",
-                  }}
-                />
-              </div>
-            </div>
-
-            <div style={{ marginBottom: 20 }}>
-              <label
-                style={{
-                  display: "block",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: "#2b3654",
-                  marginBottom: 6,
-                }}
-              >
-                {activeRole.passwordLabel}
-              </label>
-              <div
-                style={{
-                  position: "relative",
-                  display: "flex",
-                  alignItems: "center",
-                }}
-              >
-                <span
-                  style={{
-                    position: "absolute",
-                    left: 13,
-                    color: "#6b7794",
-                    display: "grid",
-                    placeItems: "center",
-                  }}
-                >
-                  <Lock size={16} />
-                </span>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••"
-                  style={{
-                    width: "100%",
-                    padding: "12px 66px 12px 40px",
-                    borderRadius: 12,
-                    border: "1.5px solid #dcd8cc",
-                    background: "#faf8f2",
-                    fontSize: 13.5,
-                    fontWeight: 600,
-                    color: "#141f3d",
-                    outline: "none",
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  style={{
-                    position: "absolute",
-                    right: 10,
-                    border: 0,
-                    background: "#ece9df",
-                    color: "#3d496b",
-                    borderRadius: 8,
-                    padding: "4px 8px",
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    letterSpacing: "0.06em",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                    cursor: "pointer",
-                  }}
-                >
-                  {showPassword ? <EyeOff size={12} /> : <Eye size={12} />}
-                  {showPassword ? "HIDE" : "SHOW"}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                width: "100%",
-                padding: "13.5px 18px",
-                borderRadius: 14,
-                border: 0,
-                background: loading
-                  ? "#8b98c7"
-                  : "linear-gradient(135deg, #213673 0%, #485ca8 100%)",
-                color: "#ffffff",
-                fontSize: 13.5,
-                fontWeight: 800,
-                letterSpacing: "0.08em",
-                textTransform: "uppercase",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 8,
-                cursor: loading ? "not-allowed" : "pointer",
-                boxShadow: "0 12px 24px -8px rgba(33, 54, 115, 0.45)",
+                gap: 14,
+                paddingTop: 12,
               }}
             >
-              {loading ? (
-                <>
-                  <Loader2 size={17} className="animate-spin" /> Authenticating...
-                </>
-              ) : (
-                <>
-                  Sign In to {activeRole.label} Portal{" "}
-                  <ArrowRight size={17} />
-                </>
-              )}
-            </button>
-          </form>
+              <OfficialZamoraCrest size={54} />
+              <div style={{ textAlign: "left" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 22,
+                      fontWeight: 900,
+                      letterSpacing: "0.08em",
+                      color: "#ffffff",
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    ZAMORA
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 9.5,
+                      fontWeight: 800,
+                      letterSpacing: "0.08em",
+                      textTransform: "uppercase",
+                      padding: "2.5px 7px",
+                      borderRadius: 999,
+                      background: "rgba(18, 184, 154, 0.22)",
+                      color: "#5ef2d6",
+                      border: "1px solid rgba(94, 242, 214, 0.35)",
+                    }}
+                  >
+                    ERP
+                  </span>
+                </div>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    letterSpacing: "0.09em",
+                    color: "#d9e3ff",
+                    marginTop: 4,
+                  }}
+                >
+                  Learn • Grow • Succeed
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
 
+        {/* CARD BODY */}
+        <div style={{ padding: "24px 22px 24px" }}>
+          {!selectedPortal ? (
+            /* VIEW 1: 3-PORTAL SELECTION SCREEN */
+            <>
+              <div style={{ textAlign: "center", marginBottom: 20 }}>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    padding: "5px 13px",
+                    borderRadius: 999,
+                    background: "#eef2fb",
+                    border: "1px solid #d7e0f5",
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    letterSpacing: "0.12em",
+                    textTransform: "uppercase",
+                    color: "#364b8a",
+                    marginBottom: 10,
+                  }}
+                >
+                  <Building2 size={12} /> INSTITUTION CONSOLE
+                </div>
+
+                <h1
+                  style={{
+                    margin: "0 0 5px",
+                    fontSize: 24,
+                    fontWeight: 900,
+                    letterSpacing: "-0.02em",
+                    color: "#141f3d",
+                  }}
+                >
+                  Welcome to ZAMORA
+                </h1>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 13,
+                    color: "#69738c",
+                    fontWeight: 500,
+                  }}
+                >
+                  Select your portal to continue
+                </p>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                  marginBottom: 18,
+                }}
+              >
+                {PORTAL_CARDS.map((portal) => (
+                  <button
+                    key={portal.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPortal(portal.id);
+                      setIdentifier("");
+                      setPassword("");
+                      setErrorMsg(null);
+                    }}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 14,
+                      padding: "14px 15px",
+                      borderRadius: 16,
+                      border: "1.5px solid #e3dfd2",
+                      background: "#faf8f2",
+                      textAlign: "left",
+                      cursor: "pointer",
+                      boxShadow: "0 4px 14px -4px rgba(18, 30, 66, 0.07)",
+                      transition: "all 0.16s ease",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: 13,
+                        background: portal.accentBg,
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                        boxShadow: "0 6px 14px -4px rgba(19, 32, 71, 0.32)",
+                      }}
+                    >
+                      {renderPortalIcon(portal.id)}
+                    </div>
+
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 15.5,
+                          fontWeight: 800,
+                          color: "#141f3d",
+                          lineHeight: 1.25,
+                        }}
+                      >
+                        {portal.title}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 500,
+                          color: "#69738c",
+                          marginTop: 2,
+                        }}
+                      >
+                        {portal.subtitle}
+                      </div>
+                    </div>
+
+                    <ChevronRight size={18} color="#7d87a1" />
+                  </button>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  textAlign: "center",
+                  fontSize: 11.5,
+                  color: "#737d96",
+                  fontWeight: 500,
+                }}
+              >
+                Need assistance? Contact your institution support.
+              </div>
+            </>
+          ) : (
+            /* VIEW 2: LOGIN FORM FOR SELECTED PORTAL */
+            <>
+              <div style={{ textAlign: "center", marginBottom: 18 }}>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: 11,
+                    fontWeight: 800,
+                    color: "#0f8c76",
+                    background: "#e6f8f4",
+                    padding: "4px 11px",
+                    borderRadius: 999,
+                    border: "1px solid #bcebe1",
+                    marginBottom: 9,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      background: "#12b89a",
+                    }}
+                  />
+                  {activePortal?.badgeText}
+                </div>
+
+                <h1
+                  style={{
+                    margin: "0 0 4px",
+                    fontSize: 23,
+                    fontWeight: 900,
+                    letterSpacing: "-0.02em",
+                    color: "#141f3d",
+                  }}
+                >
+                  {activePortal?.title}
+                </h1>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 12.5,
+                    color: "#69738c",
+                    fontWeight: 500,
+                  }}
+                >
+                  {activePortal?.subtitle}
+                </p>
+              </div>
+
+              {errorMsg && (
+                <div
+                  style={{
+                    padding: "10px 13px",
+                    borderRadius: 12,
+                    background: "#fff1f3",
+                    border: "1px solid #fecdd6",
+                    color: "#be123c",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    marginBottom: 16,
+                  }}
+                >
+                  {errorMsg}
+                </div>
+              )}
+
+              <form onSubmit={handleSignIn}>
+                <div style={{ marginBottom: 15 }}>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 12,
+                      fontWeight: 800,
+                      color: "#2b3654",
+                      marginBottom: 6,
+                    }}
+                  >
+                    {activePortal?.identifierLabel}
+                  </label>
+                  <div
+                    style={{
+                      position: "relative",
+                      display: "flex",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        left: 13,
+                        color: "#6b7794",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      {selectedPortal === "admin" &&
+                      identifier.includes("@") ? (
+                        <Mail size={16} />
+                      ) : selectedPortal === "student" ? (
+                        <GraduationCap size={17} />
+                      ) : selectedPortal === "teacher" ? (
+                        <BookOpen size={17} />
+                      ) : (
+                        <User size={17} />
+                      )}
+                    </span>
+                    <input
+                      type="text"
+                      autoComplete="username"
+                      required
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder={activePortal?.identifierPlaceholder}
+                      style={{
+                        width: "100%",
+                        padding: "12px 14px 12px 40px",
+                        borderRadius: 12,
+                        border: "1.5px solid #dcd8cc",
+                        background: "#faf8f2",
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        color: "#141f3d",
+                        outline: "none",
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: 20 }}>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: 12,
+                      fontWeight: 800,
+                      color: "#2b3654",
+                      marginBottom: 6,
+                    }}
+                  >
+                    {activePortal?.passwordLabel}
+                  </label>
+                  <div
+                    style={{
+                      position: "relative",
+                      display: "flex",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span
+                      style={{
+                        position: "absolute",
+                        left: 13,
+                        color: "#6b7794",
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                    >
+                      <Lock size={16} />
+                    </span>
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••"
+                      style={{
+                        width: "100%",
+                        padding: "12px 66px 12px 40px",
+                        borderRadius: 12,
+                        border: "1.5px solid #dcd8cc",
+                        background: "#faf8f2",
+                        fontSize: 13.5,
+                        fontWeight: 600,
+                        color: "#141f3d",
+                        outline: "none",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      style={{
+                        position: "absolute",
+                        right: 10,
+                        border: 0,
+                        background: "#ece9df",
+                        color: "#3d496b",
+                        borderRadius: 8,
+                        padding: "4px 8px",
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        letterSpacing: "0.06em",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {showPassword ? <EyeOff size={12} /> : <Eye size={12} />}
+                      {showPassword ? "HIDE" : "SHOW"}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  style={{
+                    width: "100%",
+                    padding: "13.5px 18px",
+                    borderRadius: 14,
+                    border: 0,
+                    background: loading
+                      ? "#8b98c7"
+                      : "linear-gradient(135deg, #213673 0%, #485ca8 100%)",
+                    color: "#ffffff",
+                    fontSize: 13.5,
+                    fontWeight: 800,
+                    letterSpacing: "0.08em",
+                    textTransform: "uppercase",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    cursor: loading ? "not-allowed" : "pointer",
+                    boxShadow: "0 12px 24px -8px rgba(33, 54, 115, 0.45)",
+                  }}
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 size={17} className="animate-spin" />{" "}
+                      Authenticating...
+                    </>
+                  ) : (
+                    <>
+                      Sign In to Portal <ArrowRight size={17} />
+                    </>
+                  )}
+                </button>
+              </form>
+            </>
+          )}
+
+          {/* SHARED FOOTER */}
           <div
             style={{
               marginTop: 20,
