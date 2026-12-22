@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
+import { sendFeeReceiptToGuardianWhatsApp } from "../../lib/whatsappFeeReceipt";
 
 type Institution = {
   id: string;
@@ -168,6 +169,7 @@ const ZAMORA_FEES_CSS = `
   /* Notice Banner */
   .zf-notice {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -189,6 +191,31 @@ const ZAMORA_FEES_CSS = `
     font-weight: 700;
     cursor: pointer;
     line-height: 1;
+  }
+
+  /* WhatsApp Action Button */
+  .zf-btn-whatsapp {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 7px 14px;
+    border: 1px solid #16803c;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #25d366, #128c7e);
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 800;
+    text-decoration: none;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(18, 140, 126, 0.24);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .zf-btn-whatsapp:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(18, 140, 126, 0.34);
   }
 
   /* KPI Summary Cards */
@@ -734,6 +761,7 @@ export default function FeesPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [lastWhatsappUrl, setLastWhatsappUrl] = useState<string | null>(null);
 
   const [userId, setUserId] = useState("");
   const [userRole, setUserRole] = useState("");
@@ -789,7 +817,6 @@ export default function FeesPage() {
     }
 
     setLoading(true);
-    setNotice("");
     setBalances({});
 
     const [studentResult, feeResult, paymentResult] = await Promise.all([
@@ -987,6 +1014,7 @@ export default function FeesPage() {
     setSelectedFeeId("");
     setReceiptPayment(null);
     setNotice("");
+    setLastWhatsappUrl(null);
 
     const selectedInstitution = institutions.find(
       (item) => item.id === institutionId
@@ -1026,6 +1054,7 @@ export default function FeesPage() {
 
     setSaving(true);
     setNotice("");
+    setLastWhatsappUrl(null);
 
     const { error } = await client.from("fee_records").insert({
       institution_id: selectedInstitutionId,
@@ -1090,6 +1119,10 @@ export default function FeesPage() {
 
     setSaving(true);
     setNotice("");
+    setLastWhatsappUrl(null);
+
+    const paymentIsoDate = new Date(`${paymentDate}T12:00:00`).toISOString();
+    const cleanNotes = paymentNotes.trim() || undefined;
 
     const { data, error } = await client
       .from("fee_payments")
@@ -1099,9 +1132,9 @@ export default function FeesPage() {
         student_id: selectedRecord.student_id,
         amount: amountToPay,
         payment_method: paymentMethod,
-        payment_date: new Date(`${paymentDate}T12:00:00`).toISOString(),
+        payment_date: paymentIsoDate,
         received_by: userId,
-        notes: paymentNotes.trim() || null,
+        notes: cleanNotes || null,
       })
       .select("receipt_no")
       .single();
@@ -1109,20 +1142,56 @@ export default function FeesPage() {
     if (error) {
       setNotice(error.message);
     } else {
+      // Send complete student & fee receipt directly to Guardian's WhatsApp
+      const waResult = await sendFeeReceiptToGuardianWhatsApp({
+        studentId: selectedRecord.student_id,
+        feeRecordId: selectedRecord.id,
+        paidAmount: amountToPay,
+        paymentMethod,
+        receiptNo: data?.receipt_no || undefined,
+        paymentDate: paymentIsoDate,
+        notes: cleanNotes,
+      });
+
+      if (waResult.whatsappUrl) {
+        setLastWhatsappUrl(waResult.whatsappUrl);
+      }
+
       setPaymentAmount("");
       setPaymentNotes("");
       setSelectedFeeId("");
 
       setNotice(
-        `Payment recorded successfully. Receipt: ${
-          data?.receipt_no || "Generated"
-        }`
+        waResult.ok
+          ? `Payment recorded (Receipt: ${
+              data?.receipt_no || "Generated"
+            }). Opening Guardian's WhatsApp with full student & fee details...`
+          : `Payment recorded (Receipt: ${
+              data?.receipt_no || "Generated"
+            }). ${waResult.error || ""}`
       );
 
       await loadData(selectedInstitutionId, client);
     }
 
     setSaving(false);
+  }
+
+  async function handleSendPaymentWhatsApp(payment: Payment) {
+    const waResult = await sendFeeReceiptToGuardianWhatsApp({
+      studentId: payment.student_id,
+      feeRecordId: payment.fee_record_id,
+      paidAmount: payment.amount,
+      paymentMethod: payment.payment_method,
+      receiptNo: payment.receipt_no,
+      paymentDate: payment.payment_date,
+    });
+
+    if (!waResult.ok && waResult.error) {
+      setNotice(waResult.error);
+    } else if (waResult.whatsappUrl) {
+      setLastWhatsappUrl(waResult.whatsappUrl);
+    }
   }
 
   function printReceipt() {
@@ -1199,18 +1268,33 @@ export default function FeesPage() {
         </div>
       </section>
 
-      {/* NOTICE BANNER */}
+      {/* NOTICE BANNER WITH DIRECT WHATSAPP RESEND BUTTON */}
       {notice && (
         <div role="status" className="zf-notice no-print">
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice("")}
-            className="zf-notice-close"
-            aria-label="Dismiss notice"
-          >
-            ×
-          </button>
+          <span style={{ flex: 1 }}>{notice}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            {lastWhatsappUrl && (
+              <a
+                href={lastWhatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="zf-btn-whatsapp"
+              >
+                Open WhatsApp Receipt ↗
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setNotice("");
+                setLastWhatsappUrl(null);
+              }}
+              className="zf-notice-close"
+              aria-label="Dismiss notice"
+            >
+              ×
+            </button>
+          </div>
         </div>
       )}
 
@@ -1387,7 +1471,8 @@ export default function FeesPage() {
         <section className="zf-panel">
           <h2 className="zf-panel-title">Receive Payment</h2>
           <p className="zf-panel-subtitle">
-            Accept full or partial payments. Each payment generates a receipt.
+            Accept full or partial payments. Automatically sends the full student
+            &amp; fee receipt to the guardian&apos;s WhatsApp.
           </p>
 
           <form onSubmit={recordPayment} className="zf-form-fields">
@@ -1485,13 +1570,13 @@ export default function FeesPage() {
               type="submit"
               disabled={saving || !selectedFeeId}
             >
-              {saving ? "Recording..." : "Record Payment"}
+              {saving ? "Recording..." : "Record Payment & Send WhatsApp"}
             </button>
           </form>
         </section>
       </div>
 
-      {/* PRINT RECEIPT PANEL (WHEN SELECTED) */}
+      {/* PRINT & WHATSAPP RECEIPT PANEL (WHEN SELECTED) */}
       {receiptPayment && (
         <section className="zf-panel no-print" style={{ borderColor: "#c5a05d" }}>
           <div
@@ -1504,7 +1589,7 @@ export default function FeesPage() {
             }}
           >
             <div>
-              <h2 className="zf-panel-title">Print Payment Receipt</h2>
+              <h2 className="zf-panel-title">Print or Send Payment Receipt</h2>
               <p className="zf-panel-subtitle">
                 Receipt Number: <strong>{receiptPayment.receipt_no}</strong>
               </p>
@@ -1534,13 +1619,24 @@ export default function FeesPage() {
               </select>
             </div>
 
-            <button
-              type="button"
-              className="zf-btn-primary"
-              onClick={printReceipt}
-            >
-              Print Receipt
-            </button>
+            <div className="zf-two-col">
+              <button
+                type="button"
+                className="zf-btn-primary"
+                onClick={printReceipt}
+              >
+                Print Receipt
+              </button>
+
+              <button
+                type="button"
+                className="zf-btn-whatsapp"
+                style={{ minHeight: 46, borderRadius: 12, fontSize: 14 }}
+                onClick={() => void handleSendPaymentWhatsApp(receiptPayment)}
+              >
+                Send to Guardian WhatsApp
+              </button>
+            </div>
           </div>
         </section>
       )}
@@ -1701,7 +1797,7 @@ export default function FeesPage() {
                     <th>Method</th>
                     <th>Receipt</th>
                     <th>Payment Date</th>
-                    <th>Action</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
 
@@ -1718,17 +1814,29 @@ export default function FeesPage() {
                       <td>{payment.receipt_no}</td>
                       <td>{formatDate(payment.payment_date)}</td>
                       <td>
-                        <button
-                          type="button"
-                          className="zf-btn-outline"
-                          onClick={() => {
-                            setReceiptPayment(payment);
-                            setReceiptFormat("a5");
-                            window.scrollTo({ top: 0, behavior: "smooth" });
-                          }}
-                        >
-                          View Receipt
-                        </button>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button
+                            type="button"
+                            className="zf-btn-outline"
+                            onClick={() => {
+                              setReceiptPayment(payment);
+                              setReceiptFormat("a5");
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }}
+                          >
+                            View Receipt
+                          </button>
+
+                          <button
+                            type="button"
+                            className="zf-btn-whatsapp"
+                            onClick={() =>
+                              void handleSendPaymentWhatsApp(payment)
+                            }
+                          >
+                            WhatsApp
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1762,17 +1870,33 @@ export default function FeesPage() {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      className="zf-btn-outline"
-                      onClick={() => {
-                        setReceiptPayment(payment);
-                        setReceiptFormat("a5");
-                        window.scrollTo({ top: 0, behavior: "smooth" });
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
                       }}
                     >
-                      Receipt
-                    </button>
+                      <button
+                        type="button"
+                        className="zf-btn-outline"
+                        onClick={() => {
+                          setReceiptPayment(payment);
+                          setReceiptFormat("a5");
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                      >
+                        Receipt
+                      </button>
+
+                      <button
+                        type="button"
+                        className="zf-btn-whatsapp"
+                        onClick={() => void handleSendPaymentWhatsApp(payment)}
+                      >
+                        WhatsApp
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
