@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { clearZamoraLogoCache } from "./ZamoraLogo";
+import ZamoraLogo, { clearZamoraLogoCache } from "./ZamoraLogo";
 import {
   Code2,
   Phone,
@@ -16,7 +16,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 
-const DEFAULT_LOGO_URL = "/IMG_20261221_082200.jpg";
+const DEFAULT_LOGO_URL = "";
 
 type PlatformDevSettings = {
   logo_url: string;
@@ -157,7 +157,7 @@ export default function OwnerDeveloperSettingsCard() {
     const { error } = await supabase.from("platform_settings").upsert(
       {
         id: "default",
-        logo_url: DEFAULT_LOGO_URL,
+        logo_url: null,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "id" }
@@ -167,10 +167,10 @@ export default function OwnerDeveloperSettingsCard() {
       setStatusMsg({ type: "err", text: error.message });
     } else {
       setForm((prev) => ({ ...prev, logo_url: DEFAULT_LOGO_URL }));
-      clearZamoraLogoCache(DEFAULT_LOGO_URL);
+      clearZamoraLogoCache(null);
       setStatusMsg({
         type: "ok",
-        text: "Restored original ZAMORA logo across the Login Page and app.",
+        text: "Restored built-in ZAMORA crest across the Login Page and app.",
       });
     }
     setUploadingLogo(false);
@@ -184,11 +184,12 @@ export default function OwnerDeveloperSettingsCard() {
     setStatusMsg(null);
 
     const cleanWhatsapp = form.dev_whatsapp.replace(/[^0-9]/g, "");
+    const cleanLogoUrl = form.logo_url.trim() || null;
 
     const { error } = await supabase.from("platform_settings").upsert(
       {
         id: "default",
-        logo_url: form.logo_url.trim() || DEFAULT_LOGO_URL,
+        logo_url: cleanLogoUrl,
         dev_badge: form.dev_badge.trim() || INITIAL_SETTINGS.dev_badge,
         dev_title: form.dev_title.trim() || INITIAL_SETTINGS.dev_title,
         dev_name: form.dev_name.trim() || INITIAL_SETTINGS.dev_name,
@@ -205,7 +206,7 @@ export default function OwnerDeveloperSettingsCard() {
       setStatusMsg({ type: "err", text: error.message });
     } else {
       setForm((prev) => ({ ...prev, dev_whatsapp: cleanWhatsapp }));
-      clearZamoraLogoCache(form.logo_url.trim() || DEFAULT_LOGO_URL);
+      clearZamoraLogoCache(cleanLogoUrl);
       setStatusMsg({
         type: "ok",
         text: "Logo & Developer Contact saved! Live on the Login Page and across the app.",
@@ -330,12 +331,7 @@ export default function OwnerDeveloperSettingsCard() {
                   flexShrink: 0,
                 }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={form.logo_url || DEFAULT_LOGO_URL}
-                  alt="Current ZAMORA Logo"
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                <ZamoraLogo size={64} alt="Current ZAMORA Logo" />
               </div>
               <div>
                 <div
@@ -354,8 +350,8 @@ export default function OwnerDeveloperSettingsCard() {
                     marginTop: "2px",
                   }}
                 >
-                  Upload a square PNG/JPG crest to replace the logo across all
-                  pages at once.
+                  Upload your official square PNG/JPG crest to replace the logo
+                  across all pages at once.
                 </div>
               </div>
             </div>
@@ -389,7 +385,7 @@ export default function OwnerDeveloperSettingsCard() {
                 />
               </label>
 
-              {form.logo_url !== DEFAULT_LOGO_URL && (
+              {form.logo_url && (
                 <button
                   type="button"
                   disabled={uploadingLogo}
