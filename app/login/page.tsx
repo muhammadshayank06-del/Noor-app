@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
+import ZamoraLogo from "../components/ZamoraLogo";
 import {
   User,
   Mail,
@@ -473,7 +473,6 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
-      // 1. ADMIN PORTAL: Dual Authority (Email -> Owner Dashboard | Username -> Admin Dashboard)
       if (selectedPortal === "admin" && cleanId.includes("@")) {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanId,
@@ -492,7 +491,6 @@ export default function ZamoraLoginPage() {
         return;
       }
 
-      // 2. ADMIN (Username), TEACHER (Username), STUDENT (Username): Resolve via RPC
       const targetRole: AccountRole = selectedPortal;
 
       const { data: rpcRes, error: rpcErr } = await supabase.rpc(
@@ -508,7 +506,6 @@ export default function ZamoraLoginPage() {
         throw new Error(`Authentication service error: ${rpcErr.message}`);
       }
 
-      // If username resolves to a Supabase Auth account (`try_auth_email`), sign in with Supabase Auth!
       if (rpcRes && rpcRes.try_auth_email) {
         const { data: authData, error: authErr } =
           await supabase.auth.signInWithPassword({
@@ -542,7 +539,6 @@ export default function ZamoraLoginPage() {
         return;
       }
 
-      // Otherwise direct DB match (institutions / students / login_credentials)
       if (rpcRes && rpcRes.ok) {
         await saveSessionAndGo(
           targetRole,
@@ -610,7 +606,7 @@ export default function ZamoraLoginPage() {
             "0 30px 70px -15px rgba(18, 30, 66, 0.25), 0 10px 24px -8px rgba(18, 30, 66, 0.1)",
         }}
       >
-        {/* TOP BRAND HEADER WITH ORIGINAL ZAMORA CREST */}
+        {/* TOP BRAND HEADER WITH LIVE ZAMORA LOGO */}
         <div
           style={{
             background:
@@ -680,7 +676,7 @@ export default function ZamoraLoginPage() {
           )}
 
           {!selectedPortal ? (
-            /* LANDING HEADER: ORIGINAL LOGO + ZAMORA ERP */
+            /* LANDING HEADER: LIVE LOGO + ZAMORA ERP */
             <div
               style={{
                 position: "relative",
@@ -699,23 +695,12 @@ export default function ZamoraLoginPage() {
                   borderRadius: 22,
                   overflow: "hidden",
                   border: "2.5px solid #e3c88d",
-                  background: "#fffdf7",
+                  background: "#132047",
                   display: "grid",
                   placeItems: "center",
                 }}
               >
-                <Image
-                  src="/IMG_20261221_082200.jpg"
-                  alt="ZAMORA Original Logo"
-                  width={82}
-                  height={82}
-                  priority
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                  }}
-                />
+                <ZamoraLogo size={82} alt="ZAMORA Logo" />
               </div>
 
               <div
@@ -788,22 +773,11 @@ export default function ZamoraLoginPage() {
                   borderRadius: 16,
                   overflow: "hidden",
                   border: "2px solid #e3c88d",
-                  background: "#fffdf7",
+                  background: "#132047",
                   flexShrink: 0,
                 }}
               >
-                <Image
-                  src="/IMG_20261221_082200.jpg"
-                  alt="ZAMORA Original Logo"
-                  width={58}
-                  height={58}
-                  priority
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                  }}
-                />
+                <ZamoraLogo size={58} alt="ZAMORA Logo" />
               </div>
 
               <div style={{ textAlign: "left" }}>
