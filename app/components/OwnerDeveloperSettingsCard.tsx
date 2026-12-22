@@ -87,9 +87,9 @@ export default function OwnerDeveloperSettingsCard() {
 
     const cleanWhatsapp = form.dev_whatsapp.replace(/[^0-9]/g, "");
 
-    const { error } = await supabase
-      .from("platform_settings")
-      .update({
+    const { error } = await supabase.from("platform_settings").upsert(
+      {
+        id: "default",
         dev_badge: form.dev_badge.trim() || INITIAL_SETTINGS.dev_badge,
         dev_title: form.dev_title.trim() || INITIAL_SETTINGS.dev_title,
         dev_name: form.dev_name.trim() || INITIAL_SETTINGS.dev_name,
@@ -98,8 +98,9 @@ export default function OwnerDeveloperSettingsCard() {
         dev_whatsapp: cleanWhatsapp,
         dev_email: form.dev_email.trim(),
         updated_at: new Date().toISOString(),
-      })
-      .eq("id", "default");
+      },
+      { onConflict: "id" }
+    );
 
     if (error) {
       setStatusMsg({ type: "err", text: error.message });
