@@ -55,14 +55,37 @@ type FeeRecordRow = {
   fee_type?: string | null;
   month?: string | null;
   title?: string | null;
+  receipt_no?: string | null;
   amount: number;
+  fines: number;
   paid_amount: number;
   discount: number;
-  status: string;
+  balance: number;
+  status: "unpaid" | "partial" | "paid";
   due_date?: string | null;
   paid_at?: string | null;
   remarks?: string | null;
   created_at?: string | null;
+};
+
+type FeeBalanceRpc = {
+  original_fee: number;
+  total_fines: number;
+  total_discounts: number;
+  total_payments: number;
+  total_due: number;
+  balance: number;
+};
+
+type PaymentHistoryRow = {
+  id: string;
+  fee_record_id: string;
+  student_id: string;
+  amount: number;
+  payment_method: string;
+  receipt_no: string;
+  payment_date: string;
+  notes?: string | null;
 };
 
 type AttendanceSummary = {
@@ -198,12 +221,29 @@ type Props = {
   onClose: () => void;
 };
 
-// Ensures DB status always passes fee_records_status_check ('paid' | 'pending' | 'overdue')
-function toDbSafeFeeStatus(uiStatus: string): "paid" | "pending" | "overdue" {
-  const s = uiStatus.toLowerCase();
+// Matches Student Portal & Fee Management statuses: 'unpaid' | 'partial' | 'paid'
+function normalizePortalStatus(
+  paid: number,
+  netDue: number,
+  rawStatus?: string
+): "unpaid" | "partial" | "paid" {
+  if (netDue <= 0 || paid >= netDue) return "paid";
+  if (paid > 0) return "partial";
+  const s = (rawStatus || "").toLowerCase();
   if (s === "paid") return "paid";
-  if (s === "overdue") return "overdue";
-  return "pending";
+  if (s === "partial") return "partial";
+  return "unpaid";
+}
+
+function mapPaymentMethodForDb(uiMethod: string): string {
+  const m = uiMethod.toLowerCase();
+  if (m.includes("bank")) return "bank";
+  if (m.includes("easypaisa") || m.includes("jazzcash") || m.includes("online"))
+    return "online";
+  if (m.includes("card")) return "card";
+  if (m.includes("cheque")) return "cheque";
+  if (m.includes("cash")) return "cash";
+  return "other";
 }
 
 function getNextMonthLabel(): string {
@@ -227,6 +267,7 @@ export default function StudentMasterRecordModal({
 }: Props) {
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [printSize, setPrintSize] = useState<PrintPaperSize>("A4");
   const printSheetRef = useRef<HTMLDivElement | null>(null);
   const nextMonthSlipRef = useRef<HTMLDivElement | null>(null);
@@ -236,8 +277,9 @@ export default function StudentMasterRecordModal({
     whatsappUrl?: string;
   } | null>(null);
 
-  // Fee ledger state
+  // Fee ledger & payment history state (synced with Student Portal)
   const [feeRecords, setFeeRecords] = useState<FeeRecordRow[]>([]);
+  const [paymentHistory, setPaymentHistory] = useState<PaymentHistoryRow[]>([]);
   const [editingFeeId, setEditingFeeId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState({
     title: "",
@@ -245,7 +287,7 @@ export default function StudentMasterRecordModal({
     amount: "0",
     paid_amount: "0",
     discount: "0",
-    status: "pending",
+    status: "unpaid" as "unpaid" | "partial" | "paid",
     due_date: "",
     remarks: "",
   });
@@ -253,7 +295,7 @@ export default function StudentMasterRecordModal({
   // Auto-Calculating Lump-Sum Payment Calculator State
   const [receivedInput, setReceivedInput] = useState("");
   const [extraDiscountInput, setExtraDiscountInput] = useState("0");
-  const [paymentMethod, setPaymentMethod] = useState("Cash");
+  const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paymentNote, setPaymentNote] = useState("");
   const [applyingPayment, setApplyingPayment] = useState(false);
   const [lastReceiptSummary, setLastReceiptSummary] = useState<{
@@ -314,17 +356,34 @@ export default function StudentMasterRecordModal({
   });
   const [examResults, setExamResults] = useState<ExamResultRow[]>([]);
 
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getUser().then(({ data }) => {
+      if (data?.user?.id) {
+        setCurrentUserId(data.user.id);
+      }
+    });
+  }, []);
+
   const loadStudentFullData = useCallback(async () => {
     if (!supabase) return;
     setLoading(true);
 
-    const [feesRes, attRes, resultsRes] = await Promise.all([
+    const [feesRes, paymentsRes, attRes, resultsRes] = await Promise.all([
       supabase
         .from("fee_records")
         .select("*")
         .eq("student_id", student.id)
         .eq("institution_id", institutionId)
         .order("created_at", { ascending: true }),
+      supabase
+        .from("fee_payments")
+        .select(
+          "id, fee_record_id, student_id, amount, payment_method, receipt_no, payment_date, notes"
+        )
+        .eq("student_id", student.id)
+        .eq("institution_id", institutionId)
+        .order("payment_date", { ascending: false }),
       supabase
         .from("attendance")
         .select("status")
@@ -338,29 +397,70 @@ export default function StudentMasterRecordModal({
         .limit(10),
     ]);
 
-    if (!feesRes.error && feesRes.data) {
-      const normalized = (feesRes.data as Array<Record<string, unknown>>).map(
-        (r) => {
-          const amt = Number(r.amount || 0);
-          const disc = Number(r.discount || 0);
-          const netDue = Math.max(0, amt - disc);
-          const rawStatus = String(r.status || "pending").toLowerCase();
-          const paid =
-            r.paid_amount != null
-              ? Number(r.paid_amount)
-              : rawStatus === "paid"
-              ? netDue
-              : 0;
+    const loadedPayments = (!paymentsRes.error && paymentsRes.data
+      ? paymentsRes.data
+      : []) as PaymentHistoryRow[];
+    setPaymentHistory(loadedPayments);
 
-          const displayStatus =
-            rawStatus === "paid" || (netDue > 0 && paid >= netDue)
-              ? "paid"
-              : paid > 0
-              ? "partial"
-              : rawStatus;
+    if (!feesRes.error && feesRes.data) {
+      const rawRows = feesRes.data as Array<Record<string, unknown>>;
+
+      // Query get_fee_balance RPC for every fee_record so numbers match Student Portal 100%
+      const normalized = await Promise.all(
+        rawRows.map(async (r) => {
+          const recordId = String(r.id);
+          let rpcBal: FeeBalanceRpc | null = null;
+
+          if (supabase) {
+            const { data: balData } = await supabase.rpc("get_fee_balance", {
+              p_fee_record_id: recordId,
+            });
+            const first = Array.isArray(balData) ? balData[0] : balData;
+            if (first) {
+              rpcBal = {
+                original_fee: Number(first.original_fee || 0),
+                total_fines: Number(first.total_fines || 0),
+                total_discounts: Number(first.total_discounts || 0),
+                total_payments: Number(first.total_payments || 0),
+                total_due: Number(first.total_due || 0),
+                balance: Number(first.balance || 0),
+              };
+            }
+          }
+
+          const amt = rpcBal ? rpcBal.original_fee : Number(r.amount || 0);
+          const fines = rpcBal ? rpcBal.total_fines : 0;
+          const disc = rpcBal
+            ? rpcBal.total_discounts
+            : Number(r.discount || 0);
+
+          // Sum payments from fee_payments table if RPC isn't available
+          const paymentsForRecord = loadedPayments
+            .filter((p) => p.fee_record_id === recordId)
+            .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+          const paid = rpcBal
+            ? rpcBal.total_payments
+            : paymentsForRecord > 0
+            ? paymentsForRecord
+            : Number(r.paid_amount || 0);
+
+          const netDue = rpcBal
+            ? rpcBal.total_due
+            : Math.max(0, amt + fines - disc);
+
+          const balance = rpcBal
+            ? rpcBal.balance
+            : Math.max(0, netDue - paid);
+
+          const displayStatus = normalizePortalStatus(
+            paid,
+            netDue,
+            String(r.status || "unpaid")
+          );
 
           return {
-            id: String(r.id),
+            id: recordId,
             student_id: String(r.student_id),
             institution_id: String(r.institution_id),
             fee_type: r.fee_type != null ? String(r.fee_type) : null,
@@ -370,21 +470,26 @@ export default function StudentMasterRecordModal({
                 ? String(r.title)
                 : r.fee_type != null
                 ? String(r.fee_type)
+                : r.receipt_no != null
+                ? `Fee Bill (${String(r.receipt_no)})`
                 : "Monthly Tuition Fee",
+            receipt_no: r.receipt_no != null ? String(r.receipt_no) : null,
             amount: amt,
+            fines,
             paid_amount: paid,
             discount: disc,
+            balance,
             status: displayStatus,
             due_date: r.due_date != null ? String(r.due_date) : null,
             paid_at: r.paid_at != null ? String(r.paid_at) : null,
             remarks: r.remarks != null ? String(r.remarks) : null,
             created_at: r.created_at != null ? String(r.created_at) : null,
-          };
-        }
+          } satisfies FeeRecordRow;
+        })
       );
+
       setFeeRecords(normalized);
 
-      // Auto-prefill next month's tuition from latest tuition record if empty
       const latestTuition = [...normalized]
         .reverse()
         .find((x) =>
@@ -431,17 +536,14 @@ export default function StudentMasterRecordModal({
     loadStudentFullData();
   }, [loadStudentFullData]);
 
-  // Real-time Auto-Calculated Totals across entire ledger
+  // Real-time Auto-Calculated Totals synced with Student Portal
   const totals = feeRecords.reduce(
     (acc, item) => {
-      const gross = Number(item.amount || 0);
+      const gross = Number(item.amount || 0) + Number(item.fines || 0);
       const disc = Number(item.discount || 0);
       const netDue = Math.max(0, gross - disc);
-      const paid =
-        item.status.toLowerCase() === "paid"
-          ? netDue
-          : Math.min(netDue, Number(item.paid_amount || 0));
-      const balance = Math.max(0, netDue - paid);
+      const paid = Number(item.paid_amount || 0);
+      const balance = Math.max(0, Number(item.balance ?? netDue - paid));
 
       acc.totalBilled += gross;
       acc.totalDiscount += disc;
@@ -498,7 +600,54 @@ export default function StudentMasterRecordModal({
   const nmGrandTotal = nmPreviousRemaining + nmCurrentNet;
   const nmAfterDueDateTotal = nmGrandTotal + nmLateFine;
 
-  // Apply Auto-Calculated Lump-Sum Payment across Pending / Partial Fee Rows + Send WhatsApp Receipt
+  // Helper: Record payment into `fee_payments` AND sync `fee_records.status` so Student Portal updates immediately
+  async function syncPaymentToPortalTables(params: {
+    feeRecordId: string;
+    amountPaid: number;
+    method: string;
+    paymentDateIso: string;
+    notes?: string;
+    newRemainingBalance: number;
+  }): Promise<string | null> {
+    if (!supabase || params.amountPaid <= 0) return null;
+
+    const dbMethod = mapPaymentMethodForDb(params.method);
+
+    const { data: insertedPayment, error: payErr } = await supabase
+      .from("fee_payments")
+      .insert({
+        institution_id: institutionId,
+        fee_record_id: params.feeRecordId,
+        student_id: student.id,
+        amount: params.amountPaid,
+        payment_method: dbMethod,
+        payment_date: params.paymentDateIso,
+        received_by: currentUserId || null,
+        notes: params.notes || null,
+      })
+      .select("receipt_no")
+      .maybeSingle();
+
+    if (payErr) {
+      throw new Error(`Payment ledger sync error: ${payErr.message}`);
+    }
+
+    const portalStatus: "paid" | "partial" =
+      params.newRemainingBalance <= 0 ? "paid" : "partial";
+
+    await supabase
+      .from("fee_records")
+      .update({
+        status: portalStatus,
+        paid_at: portalStatus === "paid" ? params.paymentDateIso : null,
+      })
+      .eq("id", params.feeRecordId)
+      .eq("institution_id", institutionId);
+
+    return insertedPayment?.receipt_no || null;
+  }
+
+  // Apply Auto-Calculated Lump-Sum Payment across Pending / Partial Fee Rows + Sync Student Portal + Send WhatsApp
   async function handleApplyAutoPayment(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) return;
@@ -527,73 +676,76 @@ export default function StudentMasterRecordModal({
     let remainingDiscountToAllocate = calcDiscountNow;
     const nowIso = new Date().toISOString();
     let firstAffectedFeeId: string | undefined;
+    let officialReceiptNo: string | null = null;
 
-    for (const row of feeRecords) {
-      if (remainingCashToAllocate <= 0 && remainingDiscountToAllocate <= 0) {
-        break;
-      }
+    try {
+      for (const row of feeRecords) {
+        if (remainingCashToAllocate <= 0 && remainingDiscountToAllocate <= 0) {
+          break;
+        }
 
-      const rowGross = Number(row.amount || 0);
-      const rowExistingDisc = Number(row.discount || 0);
-      const rowExistingPaid =
-        row.status.toLowerCase() === "paid"
-          ? Math.max(0, rowGross - rowExistingDisc)
-          : Number(row.paid_amount || 0);
-      const rowDue = Math.max(0, rowGross - rowExistingDisc - rowExistingPaid);
+        const rowDue = Math.max(0, Number(row.balance || 0));
+        if (rowDue <= 0) continue;
 
-      if (rowDue <= 0) continue;
+        if (!firstAffectedFeeId) {
+          firstAffectedFeeId = row.id;
+        }
 
-      if (!firstAffectedFeeId) {
-        firstAffectedFeeId = row.id;
-      }
+        const discApplied = Math.min(rowDue, remainingDiscountToAllocate);
+        remainingDiscountToAllocate -= discApplied;
 
-      const discApplied = Math.min(rowDue, remainingDiscountToAllocate);
-      remainingDiscountToAllocate -= discApplied;
+        const dueAfterDisc = Math.max(0, rowDue - discApplied);
+        const cashApplied = Math.min(dueAfterDisc, remainingCashToAllocate);
+        remainingCashToAllocate -= cashApplied;
 
-      const dueAfterDisc = Math.max(0, rowDue - discApplied);
-      const cashApplied = Math.min(dueAfterDisc, remainingCashToAllocate);
-      remainingCashToAllocate -= cashApplied;
+        const newRowRemaining = Math.max(0, dueAfterDisc - cashApplied);
+        const updatedDiscount = Number(row.discount || 0) + discApplied;
+        const updatedPaid = Number(row.paid_amount || 0) + cashApplied;
+        const portalStatus: "unpaid" | "partial" | "paid" =
+          newRowRemaining <= 0
+            ? "paid"
+            : updatedPaid > 0
+            ? "partial"
+            : "unpaid";
 
-      const updatedDiscount = rowExistingDisc + discApplied;
-      const updatedPaid = rowExistingPaid + cashApplied;
-      const updatedNet = Math.max(0, rowGross - updatedDiscount);
-      const dbSafeStatus: "paid" | "pending" =
-        updatedPaid >= updatedNet ? "paid" : "pending";
-
-      const noteAddition = `[${new Date().toLocaleDateString(
-        "en-PK"
-      )}: Rs. ${cashApplied.toLocaleString("en-PK")} via ${paymentMethod}${
-        paymentNote.trim() ? ` (${paymentNote.trim()})` : ""
-      }]`;
-      const combinedRemarks = [row.remarks, noteAddition]
-        .filter(Boolean)
-        .join(" ");
-
-      const { error } = await supabase
-        .from("fee_records")
-        .update({
-          discount: updatedDiscount,
-          paid_amount: updatedPaid,
-          status: dbSafeStatus,
-          paid_at: dbSafeStatus === "paid" ? nowIso : row.paid_at || nowIso,
-          remarks: combinedRemarks,
-        })
-        .eq("id", row.id)
-        .eq("institution_id", institutionId);
-
-      if (error) {
+        // Update fee_records discount/status
         await supabase
           .from("fee_records")
           .update({
-            status: dbSafeStatus,
-            paid_at: dbSafeStatus === "paid" ? nowIso : row.paid_at,
+            discount: updatedDiscount,
+            paid_amount: updatedPaid,
+            status: portalStatus,
+            paid_at: portalStatus === "paid" ? nowIso : row.paid_at,
           })
           .eq("id", row.id)
           .eq("institution_id", institutionId);
+
+        // Insert into fee_payments so Student Portal ("My Fee Bills" & "Payment History") updates immediately
+        if (cashApplied > 0) {
+          const generatedNo = await syncPaymentToPortalTables({
+            feeRecordId: row.id,
+            amountPaid: cashApplied,
+            method: paymentMethod,
+            paymentDateIso: nowIso,
+            notes: paymentNote.trim() || undefined,
+            newRemainingBalance: newRowRemaining,
+          });
+          if (generatedNo && !officialReceiptNo) {
+            officialReceiptNo = generatedNo;
+          }
+        }
       }
+    } catch (err) {
+      setApplyingPayment(false);
+      setBannerMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not record payment.",
+      });
+      return;
     }
 
-    const receiptNo = `RCP-${Date.now().toString().slice(-6)}`;
+    const receiptNo =
+      officialReceiptNo || `RCP-${Date.now().toString().slice(-6)}`;
     const summaryNote = [
       `Prev Balance: Rs. ${previousBalanceSnapshot.toLocaleString("en-PK")}`,
       calcDiscountNow > 0
@@ -638,12 +790,12 @@ export default function StudentMasterRecordModal({
       text: waResult.ok
         ? `Payment of Rs. ${calcReceivedNow.toLocaleString(
             "en-PK"
-          )} recorded! Remaining: Rs. ${calcRemainingAfter.toLocaleString(
+          )} synced to Student Portal! Remaining: Rs. ${calcRemainingAfter.toLocaleString(
             "en-PK"
           )}. Opening Guardian's WhatsApp...`
         : `Payment of Rs. ${calcReceivedNow.toLocaleString(
             "en-PK"
-          )} recorded! Remaining: Rs. ${calcRemainingAfter.toLocaleString(
+          )} synced to Student Portal! Remaining: Rs. ${calcRemainingAfter.toLocaleString(
             "en-PK"
           )}. (${waResult.error || "WhatsApp number missing"})`,
       whatsappUrl: waResult.whatsappUrl,
@@ -655,19 +807,13 @@ export default function StudentMasterRecordModal({
   function startEditingFee(fee: FeeRecordRow) {
     setBannerMsg(null);
     setEditingFeeId(fee.id);
-    const netDue = Math.max(
-      0,
-      Number(fee.amount || 0) - Number(fee.discount || 0)
-    );
     setEditDraft({
       title: fee.title || fee.fee_type || "Monthly Tuition Fee",
       month: fee.month || "",
       amount: String(fee.amount ?? 0),
-      paid_amount: String(
-        fee.status.toLowerCase() === "paid" ? netDue : fee.paid_amount ?? 0
-      ),
+      paid_amount: String(fee.paid_amount ?? 0),
       discount: String(fee.discount ?? 0),
-      status: fee.status.toLowerCase() || "pending",
+      status: fee.status,
       due_date: fee.due_date ? fee.due_date.slice(0, 10) : "",
       remarks: fee.remarks || "",
     });
@@ -681,55 +827,37 @@ export default function StudentMasterRecordModal({
     Math.max(0, Number(editDraft.paid_amount) || 0)
   );
   const editRemaining = Math.max(0, editNet - editPaid);
-  const editAutoStatus =
+  const editAutoStatus: "unpaid" | "partial" | "paid" =
     editNet === 0 || editPaid >= editNet
       ? "paid"
       : editPaid > 0
       ? "partial"
-      : "pending";
+      : "unpaid";
 
   async function saveEditedFee(feeId: string) {
     if (!supabase) return;
     setSavingId(feeId);
     setBannerMsg(null);
 
-    const dbSafeStatus = toDbSafeFeeStatus(editAutoStatus);
+    const existingFee = feeRecords.find((f) => f.id === feeId);
+    const previousPaid = existingFee ? Number(existingFee.paid_amount || 0) : 0;
+    const nowIso = new Date().toISOString();
 
-    const updatePayload = {
-      title: editDraft.title.trim() || "Monthly Tuition Fee",
-      fee_type: editDraft.title.trim() || "Monthly Tuition Fee",
-      month: editDraft.month.trim() || null,
-      amount: editGross,
-      discount: editDisc,
-      paid_amount: editPaid,
-      status: dbSafeStatus,
-      due_date: editDraft.due_date || null,
-      paid_at: dbSafeStatus === "paid" ? new Date().toISOString() : null,
-      remarks: editDraft.remarks.trim() || null,
-    };
-
-    let { error } = await supabase
+    const { error } = await supabase
       .from("fee_records")
-      .update(updatePayload)
+      .update({
+        amount: editGross,
+        discount: editDisc,
+        paid_amount: editPaid,
+        status: editAutoStatus,
+        due_date: editDraft.due_date || null,
+        paid_at: editAutoStatus === "paid" ? nowIso : null,
+      })
       .eq("id", feeId)
       .eq("institution_id", institutionId);
 
     if (error) {
-      const fallbackRes = await supabase
-        .from("fee_records")
-        .update({
-          amount: editGross,
-          status: dbSafeStatus,
-          paid_at: dbSafeStatus === "paid" ? new Date().toISOString() : null,
-        })
-        .eq("id", feeId)
-        .eq("institution_id", institutionId);
-      error = fallbackRes.error;
-    }
-
-    setSavingId(null);
-
-    if (error) {
+      setSavingId(null);
       setBannerMsg({
         type: "error",
         text: `Could not update fee record: ${error.message}`,
@@ -737,10 +865,43 @@ export default function StudentMasterRecordModal({
       return;
     }
 
+    // If paid amount increased during edit, insert the difference into fee_payments for Student Portal
+    const paidDiff = editPaid - previousPaid;
+    if (paidDiff > 0) {
+      try {
+        await syncPaymentToPortalTables({
+          feeRecordId: feeId,
+          amountPaid: paidDiff,
+          method: "cash",
+          paymentDateIso: nowIso,
+          notes: "Adjusted via Admin Fee Ledger",
+          newRemainingBalance: editRemaining,
+        });
+      } catch (syncErr) {
+        setSavingId(null);
+        setBannerMsg({
+          type: "error",
+          text:
+            syncErr instanceof Error
+              ? syncErr.message
+              : "Could not sync payment to portal.",
+        });
+        return;
+      }
+    } else if (editPaid === 0 && previousPaid > 0) {
+      // If admin reset paid amount to 0 (Unpaid), clear fee_payments for this bill so Student Portal shows UNPAID
+      await supabase
+        .from("fee_payments")
+        .delete()
+        .eq("fee_record_id", feeId)
+        .eq("institution_id", institutionId);
+    }
+
+    setSavingId(null);
     setEditingFeeId(null);
     setBannerMsg({
       type: "success",
-      text: "Fee row saved and remaining balance recalculated.",
+      text: "Fee row saved and synced with Student Portal.",
     });
     await loadStudentFullData();
   }
@@ -750,46 +911,50 @@ export default function StudentMasterRecordModal({
     setSavingId(fee.id);
     setBannerMsg(null);
 
-    const netDue = Math.max(
-      0,
-      Number(fee.amount || 0) - Number(fee.discount || 0)
-    );
+    const remainingToPay = Math.max(0, Number(fee.balance || 0));
     const nowIso = new Date().toISOString();
 
-    let { error } = await supabase
-      .from("fee_records")
-      .update({
-        status: "paid",
-        paid_amount: netDue,
-        paid_at: nowIso,
-      })
-      .eq("id", fee.id)
-      .eq("institution_id", institutionId);
-
-    if (error) {
-      const fallback = await supabase
+    if (remainingToPay <= 0) {
+      await supabase
         .from("fee_records")
-        .update({
-          status: "paid",
-          paid_at: nowIso,
-        })
+        .update({ status: "paid", paid_at: nowIso })
         .eq("id", fee.id)
         .eq("institution_id", institutionId);
-      error = fallback.error;
+
+      setSavingId(null);
+      await loadStudentFullData();
+      return;
+    }
+
+    let officialReceiptNo: string | null = null;
+    try {
+      officialReceiptNo = await syncPaymentToPortalTables({
+        feeRecordId: fee.id,
+        amountPaid: remainingToPay,
+        method: "cash",
+        paymentDateIso: nowIso,
+        notes: `${fee.title || fee.fee_type || "Fee Bill"} (${
+          fee.receipt_no || fee.month || "Full Payment"
+        })`,
+        newRemainingBalance: 0,
+      });
+    } catch (err) {
+      setSavingId(null);
+      setBannerMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Could not mark paid.",
+      });
+      return;
     }
 
     setSavingId(null);
 
-    if (error) {
-      setBannerMsg({ type: "error", text: error.message });
-      return;
-    }
-
     const waResult = await sendFeeReceiptToGuardianWhatsApp({
       studentId: student.id,
       feeRecordId: fee.id,
-      paidAmount: netDue,
+      paidAmount: remainingToPay,
       paymentMethod: "Cash",
+      receiptNo: officialReceiptNo || fee.receipt_no || undefined,
       paymentDate: nowIso,
       notes: `${fee.title || fee.fee_type || "Fee"} (${fee.month || "Paid"})`,
     });
@@ -797,8 +962,8 @@ export default function StudentMasterRecordModal({
     setBannerMsg({
       type: "success",
       text: waResult.ok
-        ? "Entry marked Paid and Guardian WhatsApp receipt opened."
-        : "Entry marked Paid and remaining receivable updated.",
+        ? "Marked Paid in Admin & Student Portal! Opening Guardian WhatsApp receipt..."
+        : "Marked Paid in Admin & Student Portal!",
       whatsappUrl: waResult.whatsappUrl,
     });
     await loadStudentFullData();
@@ -807,11 +972,18 @@ export default function StudentMasterRecordModal({
   async function handleDeleteFee(feeId: string) {
     if (!supabase) return;
     const confirmed = window.confirm(
-      "Delete this fee record? The student's remaining balance will recalculate automatically."
+      "Delete this fee record and its payment receipts? Both Admin and Student Portal will update."
     );
     if (!confirmed) return;
 
     setSavingId(feeId);
+    // Remove linked payments first so Student Portal Payment History stays clean
+    await supabase
+      .from("fee_payments")
+      .delete()
+      .eq("fee_record_id", feeId)
+      .eq("institution_id", institutionId);
+
     const { error } = await supabase
       .from("fee_records")
       .delete()
@@ -827,7 +999,7 @@ export default function StudentMasterRecordModal({
 
     setBannerMsg({
       type: "success",
-      text: "Fee entry deleted and totals recalculated.",
+      text: "Fee entry deleted from Admin & Student Portal.",
     });
     await loadStudentFullData();
   }
@@ -847,73 +1019,76 @@ export default function StudentMasterRecordModal({
     setAddingFee(true);
     setBannerMsg(null);
 
-    const dbSafeStatus: "paid" | "pending" =
-      newNet === 0 || newPaid >= newNet ? "paid" : "pending";
+    const initialPortalStatus: "unpaid" | "partial" | "paid" =
+      newNet === 0 || newPaid >= newNet
+        ? "paid"
+        : newPaid > 0
+        ? "partial"
+        : "unpaid";
     const nowIso = new Date().toISOString();
 
-    const fullPayload = {
-      institution_id: institutionId,
-      student_id: student.id,
-      title: newFee.title.trim() || "Monthly Tuition Fee",
-      fee_type: newFee.title.trim() || "Monthly Tuition Fee",
-      month: newFee.month.trim() || null,
-      amount: newGross,
-      discount: newDisc,
-      paid_amount: newPaid,
-      status: dbSafeStatus,
-      due_date: newFee.due_date || null,
-      paid_at: dbSafeStatus === "paid" ? nowIso : null,
-      remarks: newFee.remarks.trim() || null,
-    };
-
-    let { data: insertedRow, error } = await supabase
+    const { data: insertedRow, error } = await supabase
       .from("fee_records")
-      .insert(fullPayload)
-      .select("id")
-      .maybeSingle();
+      .insert({
+        institution_id: institutionId,
+        student_id: student.id,
+        amount: newGross,
+        due_date: newFee.due_date || null,
+        status: initialPortalStatus,
+        paid_at: initialPortalStatus === "paid" ? nowIso : null,
+      })
+      .select("id, receipt_no")
+      .single();
 
-    if (error) {
-      const minimalInsert = await supabase
-        .from("fee_records")
-        .insert({
-          institution_id: institutionId,
-          student_id: student.id,
-          amount: newGross,
-          status: dbSafeStatus,
-          paid_at: dbSafeStatus === "paid" ? nowIso : null,
-        })
-        .select("id")
-        .maybeSingle();
-      error = minimalInsert.error;
-      insertedRow = minimalInsert.data;
-    }
-
-    setAddingFee(false);
-
-    if (error) {
+    if (error || !insertedRow) {
+      setAddingFee(false);
       setBannerMsg({
         type: "error",
-        text: `Failed to save fee entry: ${error.message}`,
+        text: `Failed to save fee entry: ${error?.message || "Unknown error"}`,
       });
       return;
     }
 
-    // If an upfront payment was received while creating this fee, send WhatsApp receipt
+    // If an upfront payment was received while creating this fee, record in fee_payments & send WhatsApp
     let waUrl: string | undefined;
     if (newPaid > 0) {
-      const waResult = await sendFeeReceiptToGuardianWhatsApp({
-        studentId: student.id,
-        feeRecordId: insertedRow?.id || null,
-        paidAmount: newPaid,
-        paymentMethod: "Cash",
-        paymentDate: nowIso,
-        notes: `${newFee.title} (${newFee.month}) • Remaining: Rs. ${newRemaining.toLocaleString(
-          "en-PK"
-        )}`,
-      });
-      waUrl = waResult.whatsappUrl;
+      try {
+        const payReceiptNo = await syncPaymentToPortalTables({
+          feeRecordId: insertedRow.id,
+          amountPaid: newPaid,
+          method: "cash",
+          paymentDateIso: nowIso,
+          notes: `${newFee.title} (${newFee.month})`,
+          newRemainingBalance: newRemaining,
+        });
+
+        const waResult = await sendFeeReceiptToGuardianWhatsApp({
+          studentId: student.id,
+          feeRecordId: insertedRow.id,
+          paidAmount: newPaid,
+          paymentMethod: "Cash",
+          receiptNo: payReceiptNo || insertedRow.receipt_no || undefined,
+          paymentDate: nowIso,
+          notes: `${newFee.title} (${newFee.month}) • Remaining: Rs. ${newRemaining.toLocaleString(
+            "en-PK"
+          )}`,
+        });
+        waUrl = waResult.whatsappUrl;
+      } catch (err) {
+        setAddingFee(false);
+        setBannerMsg({
+          type: "error",
+          text:
+            err instanceof Error
+              ? err.message
+              : "Fee created, but payment sync failed.",
+        });
+        await loadStudentFullData();
+        return;
+      }
     }
 
+    setAddingFee(false);
     setShowAddFee(false);
     setNewFee({
       title: "Monthly Tuition Fee",
@@ -929,9 +1104,9 @@ export default function StudentMasterRecordModal({
     });
     setBannerMsg({
       type: "success",
-      text: `Fee added! Paid: Rs. ${newPaid.toLocaleString(
-        "en-PK"
-      )} • Remaining Added: Rs. ${newRemaining.toLocaleString("en-PK")}.`,
+      text: `Fee bill (${
+        insertedRow.receipt_no || "Created"
+      }) added and synced to Student Portal! Status: ${initialPortalStatus.toUpperCase()}.`,
       whatsappUrl: waUrl,
     });
     await loadStudentFullData();
@@ -963,52 +1138,16 @@ export default function StudentMasterRecordModal({
     };
 
     if (nextMonthForm.saveToLedger && supabase && nmCurrentGross > 0) {
-      const breakdownParts = [
-        nmTuition > 0
-          ? `Tuition: Rs. ${nmTuition.toLocaleString("en-PK")}`
-          : null,
-        nmTransport > 0
-          ? `Transport: Rs. ${nmTransport.toLocaleString("en-PK")}`
-          : null,
-        nmExamLab > 0
-          ? `Exam/Lab: Rs. ${nmExamLab.toLocaleString("en-PK")}`
-          : null,
-        nmOther > 0
-          ? `${slipSnapshot.otherChargesLabel}: Rs. ${nmOther.toLocaleString(
-              "en-PK"
-            )}`
-          : null,
-      ]
-        .filter(Boolean)
-        .join(", ");
+      const portalStatus: "unpaid" | "paid" =
+        nmCurrentNet === 0 ? "paid" : "unpaid";
 
-      const dbSafeStatus: "paid" | "pending" =
-        nmCurrentNet === 0 ? "paid" : "pending";
-
-      const { error } = await supabase.from("fee_records").insert({
+      await supabase.from("fee_records").insert({
         institution_id: institutionId,
         student_id: student.id,
-        title: `Monthly Fee (${slipSnapshot.targetMonth})`,
-        fee_type: "Monthly Tuition Fee",
-        month: slipSnapshot.targetMonth,
-        amount: nmCurrentGross,
-        discount: nmDiscount,
-        paid_amount: 0,
-        status: dbSafeStatus,
+        amount: nmCurrentNet,
+        status: portalStatus,
         due_date: slipSnapshot.dueDate,
-        remarks: `Challan #${slipSnapshot.challanNo}${
-          breakdownParts ? ` [${breakdownParts}]` : ""
-        }`,
       });
-
-      if (error) {
-        await supabase.from("fee_records").insert({
-          institution_id: institutionId,
-          student_id: student.id,
-          amount: nmCurrentGross,
-          status: dbSafeStatus,
-        });
-      }
 
       await loadStudentFullData();
     }
@@ -1019,17 +1158,13 @@ export default function StudentMasterRecordModal({
       type: "success",
       text: `Next-Month Fee Slip (${
         slipSnapshot.targetMonth
-      }) ready! Previous Remaining: Rs. ${slipSnapshot.previousRemainingBalance.toLocaleString(
-        "en-PK"
-      )} + Current Month: Rs. ${slipSnapshot.currentMonthNet.toLocaleString(
-        "en-PK"
-      )} = Grand Total: Rs. ${slipSnapshot.grandTotalPayable.toLocaleString(
+      }) ready and synced to Student Portal! Grand Total: Rs. ${slipSnapshot.grandTotalPayable.toLocaleString(
         "en-PK"
       )}.`,
     });
   }
 
-  // ISOLATED SINGLE-SHEET PRINT ENGINE (FIXES 3x DUPLICATE COPIES + FITS A4, A5, A6, 80mm, 58mm)
+  // ISOLATED SINGLE-SHEET PRINT ENGINE
   function printElementInIsolatedFrame(
     sheetEl: HTMLDivElement | null,
     docTitle: string
@@ -1187,40 +1322,23 @@ export default function StudentMasterRecordModal({
       [],
       ["DETAILED FEE LEDGER"],
       [
+        "Bill Receipt No",
         "Fee Head",
-        "Month / Period",
         "Billed (Rs.)",
         "Discount (Rs.)",
-        "Net Fee (Rs.)",
         "Received / Paid (Rs.)",
         "Remaining (Rs.)",
         "Status",
       ],
-      ...feeRecords.map((f) => {
-        const net = Math.max(
-          0,
-          Number(f.amount || 0) - Number(f.discount || 0)
-        );
-        const paid =
-          f.status.toLowerCase() === "paid"
-            ? net
-            : Math.min(net, Number(f.paid_amount || 0));
-        const rem = Math.max(0, net - paid);
-        return [
-          f.title || f.fee_type || "Monthly Tuition Fee",
-          f.month || "—",
-          String(f.amount || 0),
-          String(f.discount || 0),
-          String(net),
-          String(paid),
-          String(rem),
-          f.status.toUpperCase(),
-        ];
-      }),
-      [],
-      [
-        "Note: This is a computer-generated fee statement and does not require a physical signature.",
-      ],
+      ...feeRecords.map((f) => [
+        f.receipt_no || "—",
+        f.title || f.fee_type || "Monthly Tuition Fee",
+        String(f.amount || 0),
+        String(f.discount || 0),
+        String(f.paid_amount || 0),
+        String(f.balance || 0),
+        f.status.toUpperCase(),
+      ]),
     ];
 
     const csv = rows
@@ -1259,13 +1377,7 @@ export default function StudentMasterRecordModal({
       }}
     >
       {/* HIDDEN TEMPLATE 1: FULL LEDGER STATEMENT FOR ISOLATED SINGLE-SHEET PRINT ENGINE */}
-      <div
-        ref={printSheetRef}
-        style={{
-          display: "none",
-        }}
-      >
-        {/* TOP SECTION: INSTITUTION HEADER + STUDENT VERIFIED PROFILE */}
+      <div ref={printSheetRef} style={{ display: "none" }}>
         <div>
           <div
             style={{
@@ -1304,7 +1416,6 @@ export default function StudentMasterRecordModal({
             </div>
           </div>
 
-          {/* Student Info Grid */}
           <div
             style={{
               display: "grid",
@@ -1347,7 +1458,6 @@ export default function StudentMasterRecordModal({
           </div>
         </div>
 
-        {/* MIDDLE SECTION (FLEX: 1): EXPANDS TO FILL PAGE HEIGHT CLEANLY */}
         <div
           style={{
             flex: 1,
@@ -1374,7 +1484,7 @@ export default function StudentMasterRecordModal({
                 }}
               >
                 <th style={{ padding: activePaper.rowPadding }}>
-                  Fee Head / Month
+                  Bill / Fee Head
                 </th>
                 {!activePaper.isThermal && (
                   <th
@@ -1386,14 +1496,6 @@ export default function StudentMasterRecordModal({
                     Billed
                   </th>
                 )}
-                <th
-                  style={{
-                    padding: activePaper.rowPadding,
-                    textAlign: "right",
-                  }}
-                >
-                  Net
-                </th>
                 <th
                   style={{
                     padding: activePaper.rowPadding,
@@ -1416,89 +1518,58 @@ export default function StudentMasterRecordModal({
               {visiblePrintRows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={activePaper.isThermal ? 4 : 5}
+                    colSpan={activePaper.isThermal ? 3 : 4}
                     style={{ padding: activePaper.rowPadding }}
                   >
                     No fee entries recorded.
                   </td>
                 </tr>
               ) : (
-                visiblePrintRows.map((f) => {
-                  const net = Math.max(
-                    0,
-                    Number(f.amount || 0) - Number(f.discount || 0)
-                  );
-                  const paid =
-                    f.status.toLowerCase() === "paid"
-                      ? net
-                      : Math.min(net, Number(f.paid_amount || 0));
-                  const rem = Math.max(0, net - paid);
-                  return (
-                    <tr
-                      key={f.id}
-                      style={{ borderBottom: "1px solid #d4d4d4" }}
+                visiblePrintRows.map((f) => (
+                  <tr
+                    key={f.id}
+                    style={{ borderBottom: "1px solid #d4d4d4" }}
+                  >
+                    <td style={{ padding: activePaper.rowPadding }}>
+                      <strong>
+                        {f.receipt_no || f.title || "Tuition"}
+                      </strong>
+                      {f.month ? ` (${f.month})` : ""}
+                    </td>
+                    {!activePaper.isThermal && (
+                      <td
+                        style={{
+                          padding: activePaper.rowPadding,
+                          textAlign: "right",
+                        }}
+                      >
+                        {Number(f.amount || 0).toLocaleString("en-PK")}
+                      </td>
+                    )}
+                    <td
+                      style={{
+                        padding: activePaper.rowPadding,
+                        textAlign: "right",
+                      }}
                     >
-                      <td style={{ padding: activePaper.rowPadding }}>
-                        <strong>{f.title || f.fee_type || "Tuition"}</strong>
-                        {f.month ? ` (${f.month})` : ""}
-                      </td>
-                      {!activePaper.isThermal && (
-                        <td
-                          style={{
-                            padding: activePaper.rowPadding,
-                            textAlign: "right",
-                          }}
-                        >
-                          {Number(f.amount || 0).toLocaleString("en-PK")}
-                        </td>
-                      )}
-                      <td
-                        style={{
-                          padding: activePaper.rowPadding,
-                          textAlign: "right",
-                        }}
-                      >
-                        {net.toLocaleString("en-PK")}
-                      </td>
-                      <td
-                        style={{
-                          padding: activePaper.rowPadding,
-                          textAlign: "right",
-                        }}
-                      >
-                        {paid.toLocaleString("en-PK")}
-                      </td>
-                      <td
-                        style={{
-                          padding: activePaper.rowPadding,
-                          textAlign: "right",
-                          fontWeight: 800,
-                        }}
-                      >
-                        {rem.toLocaleString("en-PK")}
-                      </td>
-                    </tr>
-                  );
-                })
+                      {Number(f.paid_amount || 0).toLocaleString("en-PK")}
+                    </td>
+                    <td
+                      style={{
+                        padding: activePaper.rowPadding,
+                        textAlign: "right",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {Number(f.balance || 0).toLocaleString("en-PK")}
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
-
-          {feeRecords.length > visiblePrintRows.length && (
-            <div
-              style={{
-                fontSize: "0.82em",
-                marginTop: 4,
-                fontStyle: "italic",
-              }}
-            >
-              Showing latest {visiblePrintRows.length} of {feeRecords.length}{" "}
-              entries (full cumulative totals calculated below).
-            </div>
-          )}
         </div>
 
-        {/* BOTTOM SECTION: CUMULATIVE SUMMARY BOX + COMPUTER-GENERATED FOOTER */}
         <div>
           <div
             style={{
@@ -1931,7 +2002,7 @@ export default function StudentMasterRecordModal({
             'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
         }}
       >
-        {/* TOP HEADER WITH PAPER SIZE SELECTOR (A4 / A5 / A6 / 80mm / 58mm Thermal) */}
+        {/* TOP HEADER */}
         <div
           style={{
             display: "flex",
@@ -1954,7 +2025,7 @@ export default function StudentMasterRecordModal({
                 color: "#8f6922",
               }}
             >
-              {institutionName} • STUDENT RECORD &amp; AUTO-CALCULATED FEE LEDGER
+              {institutionName} • STUDENT RECORD &amp; PORTAL-SYNCED FEE LEDGER
             </div>
             <h2
               style={{
@@ -1967,7 +2038,7 @@ export default function StudentMasterRecordModal({
               {student.full_name || "Student Record"}
             </h2>
             <p style={{ margin: 0, fontSize: 12.5, color: "#6d5c46" }}>
-              Student profile is read-only • Single-copy isolated print fits A4, A5, A6 &amp; Thermal 80mm / 58mm
+              Synced directly with Student Portal (&quot;My Fee Bills&quot; &amp; &quot;Payment History&quot;)
             </p>
           </div>
 
@@ -2604,7 +2675,7 @@ export default function StudentMasterRecordModal({
                         })
                       }
                     />
-                    Post to Fee Ledger
+                    Post to Student Portal Bills
                   </label>
 
                   <button
@@ -2742,7 +2813,7 @@ export default function StudentMasterRecordModal({
           </div>
         </div>
 
-        {/* SECTION 2: LIVE SUMMARY KPI CARDS (BILLED / RECEIVED / REMAINING) */}
+        {/* SECTION 2: LIVE SUMMARY KPI CARDS */}
         <div
           style={{
             display: "grid",
@@ -2886,7 +2957,7 @@ export default function StudentMasterRecordModal({
                   Auto-Calculating Fee Receipt &amp; Remaining Balance Calculator
                 </h3>
                 <p style={{ margin: 0, fontSize: 12, color: "#6d5c46" }}>
-                  Records payment, clears pending entries oldest-first, and sends the complete student &amp; fee receipt to the guardian&apos;s WhatsApp
+                  Records official payment receipt in Student Portal (&quot;My Fee Bills&quot; &amp; &quot;Payment History&quot;) and opens Guardian&apos;s WhatsApp
                 </p>
               </div>
             </div>
@@ -3011,12 +3082,11 @@ export default function StudentMasterRecordModal({
                     fontWeight: 700,
                   }}
                 >
-                  <option value="Cash">Cash Counter</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Easypaisa / JazzCash">
-                    Easypaisa / JazzCash
-                  </option>
-                  <option value="Cheque">Cheque</option>
+                  <option value="cash">Cash Counter</option>
+                  <option value="bank">Bank Transfer</option>
+                  <option value="online">Easypaisa / JazzCash / Online</option>
+                  <option value="card">Card</option>
+                  <option value="cheque">Cheque</option>
                 </select>
               </div>
 
@@ -3292,7 +3362,7 @@ export default function StudentMasterRecordModal({
           </div>
         )}
 
-        {/* SECTION 4: FULL EDITABLE FEE LEDGER TABLE */}
+        {/* SECTION 4: FULL EDITABLE FEE LEDGER TABLE (SYNCED WITH STUDENT PORTAL "MY FEE BILLS") */}
         <div
           style={{
             background: "#ffffff",
@@ -3316,10 +3386,10 @@ export default function StudentMasterRecordModal({
               <Wallet size={18} color="#8f6922" />
               <div>
                 <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>
-                  Complete Student Fee Ledger (All Entries Editable)
+                  Student Fee Bills (100% Synced with Student Portal)
                 </h3>
                 <p style={{ margin: 0, fontSize: 12, color: "#7d705e" }}>
-                  Add new monthly fees, arrears, or fines — or edit any row directly
+                  UNPAID, PARTIAL, and PAID statuses mirror identically in the student&apos;s portal
                 </p>
               </div>
             </div>
@@ -3368,7 +3438,7 @@ export default function StudentMasterRecordModal({
                   marginBottom: 10,
                 }}
               >
-                ADD NEW FEE ENTRY (AUTO-CALCULATES RECEIVED &amp; REMAINING)
+                ADD NEW FEE BILL (SYNCS TO STUDENT PORTAL)
               </div>
               <div
                 style={{
@@ -3464,7 +3534,7 @@ export default function StudentMasterRecordModal({
                     onChange={(e) =>
                       setNewFee({ ...newFee, amount: e.target.value })
                     }
-                    placeholder="3500"
+                    placeholder="4500"
                     style={{
                       width: "100%",
                       padding: "8px 10px",
@@ -3626,9 +3696,8 @@ export default function StudentMasterRecordModal({
           ) : feeRecords.length === 0 ? (
             <p style={{ fontSize: 13, color: "#7d705e", padding: "14px 0" }}>
               No fee records found yet. Click{" "}
-              <strong>Add Fee / Arrears / Fine</strong> or{" "}
-              <strong>Next-Month Fee Slip</strong> above to create the
-              student&apos;s first entry.
+              <strong>Add Fee / Arrears / Fine</strong> above to create the
+              student&apos;s first bill.
             </p>
           ) : (
             <div style={{ overflowX: "auto" }}>
@@ -3648,12 +3717,12 @@ export default function StudentMasterRecordModal({
                       color: "#5c4d3c",
                     }}
                   >
-                    <th style={{ padding: "10px 8px" }}>Fee Head / Month</th>
+                    <th style={{ padding: "10px 8px" }}>Bill Receipt / Head</th>
                     <th style={{ padding: "10px 8px" }}>Billed</th>
                     <th style={{ padding: "10px 8px" }}>Discount</th>
                     <th style={{ padding: "10px 8px" }}>Received (Paid)</th>
                     <th style={{ padding: "10px 8px" }}>Remaining</th>
-                    <th style={{ padding: "10px 8px" }}>Status</th>
+                    <th style={{ padding: "10px 8px" }}>Portal Status</th>
                     <th style={{ padding: "10px 8px", textAlign: "right" }}>
                       Actions
                     </th>
@@ -3662,15 +3731,8 @@ export default function StudentMasterRecordModal({
                 <tbody>
                   {feeRecords.map((fee) => {
                     const isEditing = editingFeeId === fee.id;
-                    const netDue = Math.max(
-                      0,
-                      Number(fee.amount || 0) - Number(fee.discount || 0)
-                    );
-                    const paidVal =
-                      fee.status.toLowerCase() === "paid"
-                        ? netDue
-                        : Math.min(netDue, Number(fee.paid_amount || 0));
-                    const remainingVal = Math.max(0, netDue - paidVal);
+                    const paidVal = Number(fee.paid_amount || 0);
+                    const remainingVal = Math.max(0, Number(fee.balance || 0));
 
                     if (isEditing) {
                       return (
@@ -3682,44 +3744,10 @@ export default function StudentMasterRecordModal({
                           }}
                         >
                           <td style={{ padding: "10px 8px" }}>
-                            <input
-                              type="text"
-                              value={editDraft.title}
-                              onChange={(e) =>
-                                setEditDraft({
-                                  ...editDraft,
-                                  title: e.target.value,
-                                })
-                              }
-                              style={{
-                                width: "100%",
-                                minWidth: 120,
-                                padding: "6px 8px",
-                                borderRadius: 7,
-                                border: "1px solid #c5a05d",
-                                marginBottom: 4,
-                                fontSize: 12.5,
-                              }}
-                            />
-                            <input
-                              type="text"
-                              value={editDraft.month}
-                              onChange={(e) =>
-                                setEditDraft({
-                                  ...editDraft,
-                                  month: e.target.value,
-                                })
-                              }
-                              placeholder="Month"
-                              style={{
-                                width: "100%",
-                                minWidth: 120,
-                                padding: "5px 8px",
-                                borderRadius: 7,
-                                border: "1px solid #d8cab0",
-                                fontSize: 12,
-                              }}
-                            />
+                            <strong>{fee.receipt_no || fee.title}</strong>
+                            <div style={{ fontSize: 11, color: "#7d705e" }}>
+                              Due: {fee.due_date || "—"}
+                            </div>
                           </td>
 
                           <td style={{ padding: "10px 8px" }}>
@@ -3878,24 +3906,14 @@ export default function StudentMasterRecordModal({
                       >
                         <td style={{ padding: "11px 8px" }}>
                           <strong style={{ display: "block", color: "#2b2115" }}>
-                            {fee.title || fee.fee_type || "Monthly Tuition Fee"}
+                            {fee.receipt_no ||
+                              fee.title ||
+                              fee.fee_type ||
+                              "Fee Bill"}
                           </strong>
-                          {fee.month && (
-                            <span style={{ fontSize: 11.5, color: "#7d705e" }}>
-                              {fee.month}
-                            </span>
-                          )}
-                          {fee.remarks && (
-                            <div
-                              style={{
-                                fontSize: 11,
-                                color: "#6d5c46",
-                                marginTop: 2,
-                              }}
-                            >
-                              {fee.remarks}
-                            </div>
-                          )}
+                          <span style={{ fontSize: 11.5, color: "#7d705e" }}>
+                            Due: {fee.due_date || "—"}
+                          </span>
                         </td>
 
                         <td style={{ padding: "11px 8px", fontWeight: 700 }}>
@@ -3937,15 +3955,15 @@ export default function StudentMasterRecordModal({
                               fontWeight: 800,
                               textTransform: "uppercase",
                               background:
-                                fee.status.toLowerCase() === "paid"
+                                fee.status === "paid"
                                   ? "#dff0e7"
-                                  : fee.status.toLowerCase() === "partial"
+                                  : fee.status === "partial"
                                   ? "#f8ecd1"
                                   : "#f8e4ea",
                               color:
-                                fee.status.toLowerCase() === "paid"
+                                fee.status === "paid"
                                   ? "#276e56"
-                                  : fee.status.toLowerCase() === "partial"
+                                  : fee.status === "partial"
                                   ? "#8f6922"
                                   : "#be4b68",
                             }}
@@ -3983,12 +4001,12 @@ export default function StudentMasterRecordModal({
                             <Pencil size={13} /> Edit
                           </button>
 
-                          {fee.status.toLowerCase() !== "paid" && (
+                          {fee.status !== "paid" && (
                             <button
                               type="button"
                               disabled={savingId === fee.id}
                               onClick={() => handleQuickMarkPaid(fee)}
-                              title="Mark Entry Paid"
+                              title="Mark Entry Paid in Admin & Student Portal"
                               style={{
                                 display: "inline-flex",
                                 alignItems: "center",
@@ -4038,7 +4056,104 @@ export default function StudentMasterRecordModal({
           )}
         </div>
 
-        {/* SECTION 5: EXAM RESULTS SNAPSHOT (READ-ONLY) */}
+        {/* SECTION 5: PORTAL PAYMENT HISTORY (MIRRORS STUDENT PORTAL "PAYMENT HISTORY") */}
+        {paymentHistory.length > 0 && (
+          <div
+            style={{
+              background: "#f8f5ee",
+              border: "1px solid #e6dccb",
+              borderRadius: 14,
+              padding: "14px 16px",
+              marginBottom: 16,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: 10,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#5c4d3c",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.05em",
+                }}
+              >
+                Recorded Payment Receipts (Visible in Student Portal &quot;Payment History&quot;)
+              </span>
+            </div>
+
+            <div style={{ display: "grid", gap: 8 }}>
+              {paymentHistory.map((p) => (
+                <div
+                  key={p.id}
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "9px 12px",
+                    borderRadius: 10,
+                    background: "#ffffff",
+                    border: "1px solid #e4d6bc",
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: "#1f6b4e" }}>
+                      {p.receipt_no}
+                    </strong>{" "}
+                    • Rs. {Number(p.amount || 0).toLocaleString("en-PK")} (
+                    {p.payment_method.toUpperCase()}) •{" "}
+                    {new Date(p.payment_date).toLocaleDateString("en-PK", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void sendFeeReceiptToGuardianWhatsApp({
+                        studentId: student.id,
+                        feeRecordId: p.fee_record_id,
+                        paidAmount: p.amount,
+                        paymentMethod: p.payment_method,
+                        receiptNo: p.receipt_no,
+                        paymentDate: p.payment_date,
+                        notes: p.notes || undefined,
+                      })
+                    }
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "5px 10px",
+                      borderRadius: 8,
+                      border: 0,
+                      background: "linear-gradient(135deg, #25d366, #128c7e)",
+                      color: "#ffffff",
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <MessageCircle size={13} /> Resend WhatsApp
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 6: EXAM RESULTS SNAPSHOT (READ-ONLY) */}
         {examResults.length > 0 && (
           <div
             style={{
