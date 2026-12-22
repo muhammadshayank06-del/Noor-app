@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import {
@@ -19,7 +19,35 @@ import {
   Sparkles,
   UserCog,
   ChevronRight,
+  Phone,
+  MessageCircle,
+  Megaphone,
+  Code2,
+  X,
 } from "lucide-react";
+
+type DeveloperContactInfo = {
+  badge: string;
+  title: string;
+  name: string;
+  tagline: string;
+  phoneDisplay: string;
+  phoneRaw: string;
+  whatsappNumber: string;
+  email: string;
+};
+
+const DEFAULT_DEV_CONTACT: DeveloperContactInfo = {
+  badge: "Sponsors & Advertisements",
+  title: "Developer & Sponsorship Desk",
+  name: "ZAMORA ERP Developer",
+  tagline:
+    "For brand sponsorships, campus advertisements, or custom institution software development, reach out directly:",
+  phoneDisplay: "+92 300 0000000",
+  phoneRaw: "+923000000000",
+  whatsappNumber: "923000000000",
+  email: "developer@zamora.edu.pk",
+};
 
 type PortalChoice = "admin" | "teacher" | "student";
 type AccountRole = "owner" | "admin" | "teacher" | "student";
@@ -176,10 +204,56 @@ export default function ZamoraLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showDevContact, setShowDevContact] = useState(false);
+  const [devContact, setDevContact] =
+    useState<DeveloperContactInfo>(DEFAULT_DEV_CONTACT);
+
+  const fetchPlatformContact = useCallback(async () => {
+    if (!supabase) return;
+    const { data, error } = await supabase
+      .from("platform_settings")
+      .select(
+        "dev_badge, dev_title, dev_name, dev_tagline, dev_phone, dev_whatsapp, dev_email"
+      )
+      .eq("id", "default")
+      .maybeSingle();
+
+    if (error) {
+      console.error("Failed to load platform_settings:", error.message);
+      return;
+    }
+
+    if (data) {
+      const phoneDisplay = data.dev_phone || DEFAULT_DEV_CONTACT.phoneDisplay;
+      const phoneRaw = phoneDisplay.replace(/[^+0-9]/g, "");
+      const whatsappNumber = (
+        data.dev_whatsapp || phoneDisplay.replace(/[^0-9]/g, "")
+      ).replace(/[^0-9]/g, "");
+
+      setDevContact({
+        badge: data.dev_badge || DEFAULT_DEV_CONTACT.badge,
+        title: data.dev_title || DEFAULT_DEV_CONTACT.title,
+        name: data.dev_name || DEFAULT_DEV_CONTACT.name,
+        tagline: data.dev_tagline || DEFAULT_DEV_CONTACT.tagline,
+        phoneDisplay,
+        phoneRaw,
+        whatsappNumber,
+        email: data.dev_email || DEFAULT_DEV_CONTACT.email,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchPlatformContact();
+  }, [fetchPlatformContact]);
 
   const activePortal = selectedPortal
     ? PORTAL_CARDS.find((p) => p.id === selectedPortal)!
     : null;
+
+  const whatsappHref = `https://wa.me/${devContact.whatsappNumber}?text=${encodeURIComponent(
+    "Hello! I visited the ZAMORA ERP login portal and would like to inquire about Sponsorship / Advertisement."
+  )}`;
 
   async function saveSessionAndGo(
     targetRole: AccountRole,
@@ -946,10 +1020,48 @@ export default function ZamoraLoginPage() {
             </>
           )}
 
+          {/* DEVELOPER / SPONSORS & ADVERTISEMENT CONTACT BUTTON */}
+          <div
+            style={{
+              marginTop: 18,
+              display: "flex",
+              justifyContent: "center",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setShowDevContact(true);
+                void fetchPlatformContact();
+              }}
+              style={{
+                width: "100%",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                padding: "10.5px 16px",
+                borderRadius: 13,
+                border: "1px solid #d5c191",
+                background:
+                  "linear-gradient(135deg, #fffdf7 0%, #f9efd8 100%)",
+                color: "#6f4e1d",
+                fontSize: 12.5,
+                fontWeight: 800,
+                cursor: "pointer",
+                boxShadow: "0 4px 12px rgba(145, 110, 48, 0.12)",
+                transition: "all 0.18s ease",
+              }}
+            >
+              <Megaphone size={15} color="#a87c32" />
+              <span>Contact Developer • Sponsors &amp; Ads</span>
+            </button>
+          </div>
+
           {/* SHARED FOOTER */}
           <div
             style={{
-              marginTop: 20,
+              marginTop: 18,
               paddingTop: 14,
               borderTop: "1px dashed #e2ded2",
               display: "flex",
@@ -974,6 +1086,308 @@ export default function ZamoraLoginPage() {
           </div>
         </div>
       </div>
+
+      {/* DEVELOPER & SPONSORSHIP CONTACT MODAL */}
+      {showDevContact && (
+        <div
+          onClick={() => setShowDevContact(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            background: "rgba(19, 32, 71, 0.58)",
+            backdropFilter: "blur(4px)",
+            display: "grid",
+            placeItems: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              borderRadius: 24,
+              overflow: "hidden",
+              background: "#fffdf8",
+              border: "1px solid rgba(25, 40, 84, 0.15)",
+              boxShadow: "0 24px 60px rgba(13, 22, 51, 0.35)",
+              position: "relative",
+            }}
+          >
+            {/* MODAL HEADER */}
+            <div
+              style={{
+                background:
+                  "linear-gradient(135deg, #132047 0%, #1c3069 60%, #132047 100%)",
+                padding: "18px 20px",
+                borderBottom: "3px solid #12b89a",
+                color: "#ffffff",
+                position: "relative",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setShowDevContact(false)}
+                aria-label="Close contact dialog"
+                style={{
+                  position: "absolute",
+                  top: 14,
+                  right: 14,
+                  width: 32,
+                  height: 32,
+                  borderRadius: 10,
+                  border: "1px solid rgba(255,255,255,0.22)",
+                  background: "rgba(255,255,255,0.1)",
+                  color: "#ffffff",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={16} />
+              </button>
+
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "3px 10px",
+                  borderRadius: 999,
+                  background: "rgba(18, 184, 154, 0.22)",
+                  border: "1px solid rgba(94, 242, 214, 0.35)",
+                  color: "#5ef2d6",
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  marginBottom: 8,
+                }}
+              >
+                <Sparkles size={11} />
+                {devContact.badge}
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 12,
+                    background: "rgba(255,255,255,0.12)",
+                    border: "1px solid rgba(255,255,255,0.2)",
+                    display: "grid",
+                    placeItems: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Code2 size={22} color="#ffffff" />
+                </div>
+                <div>
+                  <h2
+                    style={{
+                      margin: 0,
+                      fontSize: 17.5,
+                      fontWeight: 900,
+                      color: "#ffffff",
+                    }}
+                  >
+                    {devContact.title}
+                  </h2>
+                  <p
+                    style={{
+                      margin: "2px 0 0",
+                      fontSize: 12,
+                      color: "#d9e3ff",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {devContact.name}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* MODAL BODY */}
+            <div style={{ padding: "20px" }}>
+              <p
+                style={{
+                  margin: "0 0 16px",
+                  fontSize: 13,
+                  lineHeight: 1.55,
+                  color: "#515b75",
+                  fontWeight: 500,
+                }}
+              >
+                {devContact.tagline}
+              </p>
+
+              <div style={{ display: "grid", gap: 10 }}>
+                {/* DIRECT PHONE CALL */}
+                {devContact.phoneDisplay && (
+                  <a
+                    href={`tel:${devContact.phoneRaw}`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      padding: "12px 14px",
+                      borderRadius: 14,
+                      border: "1.5px solid #e3dfd2",
+                      background: "#faf8f2",
+                      textDecoration: "none",
+                      color: "#141f3d",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 11,
+                        background: "#eef2fb",
+                        color: "#1b2d63",
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Phone size={18} />
+                    </div>
+                    <div>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.05em",
+                          color: "#737d96",
+                        }}
+                      >
+                        Direct Phone Call
+                      </span>
+                      <strong style={{ fontSize: 14, color: "#141f3d" }}>
+                        {devContact.phoneDisplay}
+                      </strong>
+                    </div>
+                  </a>
+                )}
+
+                {/* WHATSAPP DIRECT */}
+                {devContact.whatsappNumber && (
+                  <a
+                    href={whatsappHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      padding: "12px 14px",
+                      borderRadius: 14,
+                      border: "1.5px solid #bcebe1",
+                      background: "#e6f8f4",
+                      textDecoration: "none",
+                      color: "#0b5e4f",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 11,
+                        background: "#12b89a",
+                        color: "#ffffff",
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <MessageCircle size={18} />
+                    </div>
+                    <div>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.05em",
+                          color: "#0f8c76",
+                        }}
+                      >
+                        WhatsApp Chat
+                      </span>
+                      <strong style={{ fontSize: 14 }}>
+                        {devContact.phoneDisplay}
+                      </strong>
+                    </div>
+                  </a>
+                )}
+
+                {/* DIRECT EMAIL */}
+                {devContact.email && (
+                  <a
+                    href={`mailto:${devContact.email}?subject=${encodeURIComponent(
+                      "Sponsorship / Advertisement Inquiry — ZAMORA ERP"
+                    )}`}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      padding: "12px 14px",
+                      borderRadius: 14,
+                      border: "1.5px solid #e3dfd2",
+                      background: "#faf8f2",
+                      textDecoration: "none",
+                      color: "#141f3d",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 11,
+                        background: "#fcf4e3",
+                        color: "#9b7435",
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Mail size={18} />
+                    </div>
+                    <div>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.05em",
+                          color: "#737d96",
+                        }}
+                      >
+                        Official Email
+                      </span>
+                      <strong
+                        style={{
+                          fontSize: 13.5,
+                          color: "#141f3d",
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        {devContact.email}
+                      </strong>
+                    </div>
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
