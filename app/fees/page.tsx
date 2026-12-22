@@ -148,6 +148,21 @@ function deriveRecordMonthLabel(record: FeeRecord): string {
   return "";
 }
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (!err) return fallback;
+  if (typeof err === "string") return err;
+  if (err instanceof Error) return err.message || fallback;
+  if (typeof err === "object" && "message" in err) {
+    const msg = String((err as { message: unknown }).message || "");
+    const details =
+      "details" in err && (err as { details: unknown }).details
+        ? ` (${String((err as { details: unknown }).details)})`
+        : "";
+    if (msg) return `${msg}${details}`;
+  }
+  return fallback;
+}
+
 const ZAMORA_FEES_CSS = `
   .zamora-fees-page {
     width: 100%;
@@ -590,9 +605,14 @@ const ZAMORA_FEES_CSS = `
     transition: background 0.15s ease, border-color 0.15s ease;
   }
 
-  .zf-btn-outline:hover {
+  .zf-btn-outline:hover:not(:disabled) {
     border-color: #c5a05d;
     background: #fff9ec;
+  }
+
+  .zf-btn-outline:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   /* Data Cards & Responsive Tables */
@@ -1298,7 +1318,7 @@ export default function FeesPage() {
 
     if (studentsToBill.length === 0) {
       setNotice(
-        `All ${eligibleStudents.length} active student(s) already have a fee bill generated for "${cleanMonth}"! Click "Download / Print Class Fee Slips" to get their slips.`
+        `All ${eligibleStudents.length} active student(s) with a Monthly Fee already have a bill generated for "${cleanMonth}"! Click "2. Download Class Fee Slips" to get their slips.`
       );
       return;
     }
@@ -1307,33 +1327,56 @@ export default function FeesPage() {
     setNotice("");
 
     try {
-      const rowsWithMonth = studentsToBill.map((st) => ({
+      const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+      const makeReceiptNo = (idx: number) =>
+        `BILL-${datePrefix}-${String(idx + 1).padStart(3, "0")}-${Math.random()
+          .toString(36)
+          .substring(2, 6)
+          .toUpperCase()}`;
+
+      const fullRows = studentsToBill.map((st, idx) => ({
         institution_id: selectedInstitutionId,
         student_id: st.id,
         amount: Number(st.monthly_fee),
         due_date: bulkDueDate || null,
         status: "unpaid" as const,
         billing_month: cleanMonth,
+        receipt_no: makeReceiptNo(idx),
       }));
 
-      const { error } = await client
-        .from("fee_records")
-        .insert(rowsWithMonth);
+      let { error } = await client.from("fee_records").insert(fullRows);
 
-      if (error && error.message.includes("billing_month")) {
-        const rowsFallback = studentsToBill.map((st) => ({
-          institution_id: selectedInstitutionId,
-          student_id: st.id,
-          amount: Number(st.monthly_fee),
-          due_date: bulkDueDate || null,
-          status: "unpaid" as const,
-        }));
-        const { error: retryErr } = await client
+      // Fallback 1: if billing_month column is not yet added in Supabase
+      if (error && error.message?.includes("billing_month")) {
+        const rowsWithoutMonth = fullRows.map(
+          ({ billing_month: _bm, ...rest }) => rest
+        );
+        const retry1 = await client
           .from("fee_records")
-          .insert(rowsFallback);
-        if (retryErr) throw retryErr;
-      } else if (error) {
-        throw error;
+          .insert(rowsWithoutMonth);
+        error = retry1.error;
+      }
+
+      // Fallback 2: if receipt_no is managed exclusively by a DB trigger
+      if (error && error.message?.includes("receipt_no")) {
+        const rowsWithoutReceipt = fullRows.map(
+          ({ receipt_no: _rn, billing_month: _bm, ...rest }) => rest
+        );
+        const retry2 = await client
+          .from("fee_records")
+          .insert(rowsWithoutReceipt);
+        error = retry2.error;
+      }
+
+      if (error) {
+        setNotice(
+          `Fee generation error: ${extractErrorMessage(
+            error,
+            "Database rejected fee insert."
+          )}`
+        );
+        setBulkGenerating(false);
+        return;
       }
 
       const skippedCount = eligibleStudents.length - studentsToBill.length;
@@ -1346,9 +1389,10 @@ export default function FeesPage() {
       await loadData(selectedInstitutionId, client);
     } catch (err: unknown) {
       setNotice(
-        err instanceof Error
-          ? err.message
-          : "Failed to generate monthly fee bills."
+        `Fee generation error: ${extractErrorMessage(
+          err,
+          "Failed to generate monthly fee bills."
+        )}`
       );
     } finally {
       setBulkGenerating(false);
@@ -1435,7 +1479,9 @@ export default function FeesPage() {
 
     const scopeName = bulkClassId ? classLabel(bulkClassId) : "All Active Classes";
     setSlipPackItems(slips);
-    setSlipPackTitle(`${scopeName} — ${bulkMonthName.trim() || currentMonthYearLabel()}`);
+    setSlipPackTitle(
+      `${scopeName} — ${bulkMonthName.trim() || currentMonthYearLabel()}`
+    );
 
     document.body.classList.remove("print-mode-receipt");
     document.body.classList.add("print-mode-slips");
@@ -1672,29 +1718,46 @@ export default function FeesPage() {
         })
       : currentMonthYearLabel();
 
-    const { error } = await client.from("fee_records").insert({
+    const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const singleReceiptNo = `BILL-${datePrefix}-${Math.random()
+      .toString(36)
+      .substring(2, 7)
+      .toUpperCase()}`;
+
+    let { error } = await client.from("fee_records").insert({
       institution_id: selectedInstitutionId,
       student_id: studentId,
       amount: feeAmount,
       due_date: dueDate || null,
       status: "unpaid",
       billing_month: derivedMonth,
+      receipt_no: singleReceiptNo,
     });
 
-    if (error && error.message.includes("billing_month")) {
-      const { error: retryErr } = await client.from("fee_records").insert({
+    if (error && error.message?.includes("billing_month")) {
+      const retry1 = await client.from("fee_records").insert({
+        institution_id: selectedInstitutionId,
+        student_id: studentId,
+        amount: feeAmount,
+        due_date: dueDate || null,
+        status: "unpaid",
+        receipt_no: singleReceiptNo,
+      });
+      error = retry1.error;
+    }
+
+    if (error && error.message?.includes("receipt_no")) {
+      const retry2 = await client.from("fee_records").insert({
         institution_id: selectedInstitutionId,
         student_id: studentId,
         amount: feeAmount,
         due_date: dueDate || null,
         status: "unpaid",
       });
-      if (retryErr) {
-        setNotice(retryErr.message);
-        setSaving(false);
-        return;
-      }
-    } else if (error) {
+      error = retry2.error;
+    }
+
+    if (error) {
       setNotice(error.message);
       setSaving(false);
       return;
@@ -1908,7 +1971,9 @@ export default function FeesPage() {
             <span className="zf-badge-dot" />
             ZAMORA Management
           </div>
-          <h1 className="zf-title">Fee Management &amp; Monthly Slip Generator</h1>
+          <h1 className="zf-title">
+            Fee Management &amp; Monthly Slip Generator
+          </h1>
           <p className="zf-subtitle">
             Generate monthly fee bills for all active students in one click,
             download class-wise printable fee slips (with previous arrears), and
@@ -1976,8 +2041,7 @@ export default function FeesPage() {
         className="zf-panel no-print"
         style={{
           border: "1.5px solid #c5a05d",
-          background:
-            "linear-gradient(145deg, #fffdf8 0%, #f9f3e6 100%)",
+          background: "linear-gradient(145deg, #fffdf8 0%, #f9f3e6 100%)",
         }}
       >
         <div
@@ -2028,14 +2092,21 @@ export default function FeesPage() {
           </div>
 
           <div>
-            <label className="zf-label">Target Class (For Bills &amp; Slips)</label>
+            <label className="zf-label">
+              Target Class (For Bills &amp; Slips)
+            </label>
             <select
               value={bulkClassId}
               onChange={(e) => setBulkClassId(e.target.value)}
               className="zf-select"
             >
               <option value="">
-                All Active Classes ({students.filter((s) => (s.status || "active") === "active").length} students)
+                All Active Classes (
+                {
+                  students.filter((s) => (s.status || "active") === "active")
+                    .length
+                }{" "}
+                students)
               </option>
               {classes.map((cls) => {
                 const countInClass = students.filter(
@@ -2086,17 +2157,22 @@ export default function FeesPage() {
           <button
             type="button"
             className="zf-btn-emerald"
-            disabled={!selectedInstitutionId || activeStudentsInScope.length === 0}
+            disabled={
+              !selectedInstitutionId || activeStudentsInScope.length === 0
+            }
             onClick={handleDownloadClassFeeSlipsOneFile}
           >
-            2. Download Class Fee Slips (1 File • {activeStudentsInScope.length})
+            2. Download Class Fee Slips (1 File • {activeStudentsInScope.length}
+            )
           </button>
 
           <button
             type="button"
             className="zf-btn-outline"
             style={{ minHeight: 46, borderRadius: 12, fontSize: 13.5 }}
-            disabled={!selectedInstitutionId || activeStudentsInScope.length === 0}
+            disabled={
+              !selectedInstitutionId || activeStudentsInScope.length === 0
+            }
             onClick={handlePrintClassFeeSlips}
           >
             Print Class Slips Directly ({activeStudentsInScope.length})
