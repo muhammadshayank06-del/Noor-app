@@ -10,6 +10,7 @@ import StudentMasterRecordModal, {
 import TeacherMasterSalaryModal, {
   type MasterTeacherProfile,
 } from "./components/TeacherMasterSalaryModal";
+import InstitutionBrandingCard from "./components/InstitutionBrandingCard";
 import {
   LayoutDashboard,
   Users,
@@ -229,6 +230,7 @@ const ZAMORA_DASHBOARD_CSS = `
     width: 32px;
     height: 32px;
     flex-shrink: 0;
+    overflow: hidden;
     display: grid;
     place-items: center;
     border-radius: 10px;
@@ -810,6 +812,7 @@ const ZAMORA_DASHBOARD_CSS = `
   .zamora-shell .hero-emblem-inner {
     width: 64px;
     height: 64px;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1651,6 +1654,9 @@ export default function Home() {
   const [institutionSubtitle, setInstitutionSubtitle] = useState(
     "Institution Portal"
   );
+  const [institutionLogoUrl, setInstitutionLogoUrl] = useState<string | null>(
+    null
+  );
 
   // Universal Student & Teacher Search Directory & Selected Master Modals
   const [allStudents, setAllStudents] = useState<MasterStudentProfile[]>([]);
@@ -1802,7 +1808,7 @@ export default function Home() {
 
       const { data: instRow } = await supabase
         .from("institutions")
-        .select("name, code, status")
+        .select("name, code, status, logo_url")
         .eq("id", scopedInstitutionId)
         .maybeSingle();
 
@@ -1819,6 +1825,7 @@ export default function Home() {
       if (instRow) {
         setInstitutionName(instRow.name || "ZAMORA Institution");
         setInstitutionSubtitle(instRow.code || "School Management");
+        setInstitutionLogoUrl(instRow.logo_url || null);
       }
 
       const today = new Date();
@@ -2515,7 +2522,15 @@ export default function Home() {
 
         <div className="school-switch">
           <div className="school-avatar">
-            {institutionName.slice(0, 1).toUpperCase()}
+            {institutionLogoUrl ? (
+              <img
+                src={institutionLogoUrl}
+                alt={`${institutionName} Logo`}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              institutionName.slice(0, 1).toUpperCase()
+            )}
           </div>
           <div className="school-copy">
             <b>{institutionName}</b>
@@ -2704,7 +2719,14 @@ export default function Home() {
                     </p>
                   </div>
 
-                  <div style={{ display: "flex", gap: 6, fontSize: 11, fontWeight: 800 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 6,
+                      fontSize: 11,
+                      fontWeight: 800,
+                    }}
+                  >
                     <span
                       style={{
                         padding: "3px 9px",
@@ -2932,11 +2954,36 @@ export default function Home() {
 
                 <div className="hero-emblem">
                   <div className="hero-emblem-inner">
-                    <GraduationCap size={36} />
-                    <span>Z</span>
+                    {institutionLogoUrl ? (
+                      <img
+                        src={institutionLogoUrl}
+                        alt={`${institutionName} Logo`}
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          objectFit: "cover",
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <GraduationCap size={36} />
+                        <span>Z</span>
+                      </>
+                    )}
                   </div>
                 </div>
               </section>
+
+              {/* ADMIN-ONLY INSTITUTION LOGO & UNIFORM SAMPLE MANAGER */}
+              {institutionId && (
+                <InstitutionBrandingCard
+                  institutionId={institutionId}
+                  editable={true}
+                  onUpdated={(updated) => {
+                    setInstitutionLogoUrl(updated.logo_url);
+                  }}
+                />
+              )}
 
               <div className="welcome-row">
                 <div>
