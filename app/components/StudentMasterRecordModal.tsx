@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "../../lib/supabase";
+import { sendFeeReceiptToGuardianWhatsApp } from "../../lib/whatsappFeeReceipt";
 import {
   X,
   Printer,
@@ -20,6 +21,7 @@ import {
   CheckCircle2,
   CalendarPlus,
   Sparkles,
+  MessageCircle,
 } from "lucide-react";
 
 export type MasterStudentProfile = {
@@ -231,6 +233,7 @@ export default function StudentMasterRecordModal({
   const [bannerMsg, setBannerMsg] = useState<{
     type: "success" | "error";
     text: string;
+    whatsappUrl?: string;
   } | null>(null);
 
   // Fee ledger state
@@ -261,6 +264,9 @@ export default function StudentMasterRecordModal({
     discountNow: number;
     remainingAfter: number;
     method: string;
+    feeRecordId?: string;
+    notes?: string;
+    whatsappUrl?: string;
   } | null>(null);
 
   // Add New Fee / Previous Balance / Fine Form State
@@ -492,7 +498,7 @@ export default function StudentMasterRecordModal({
   const nmGrandTotal = nmPreviousRemaining + nmCurrentNet;
   const nmAfterDueDateTotal = nmGrandTotal + nmLateFine;
 
-  // Apply Auto-Calculated Lump-Sum Payment across Pending / Partial Fee Rows
+  // Apply Auto-Calculated Lump-Sum Payment across Pending / Partial Fee Rows + Send WhatsApp Receipt
   async function handleApplyAutoPayment(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) return;
@@ -520,6 +526,7 @@ export default function StudentMasterRecordModal({
     let remainingCashToAllocate = calcReceivedNow;
     let remainingDiscountToAllocate = calcDiscountNow;
     const nowIso = new Date().toISOString();
+    let firstAffectedFeeId: string | undefined;
 
     for (const row of feeRecords) {
       if (remainingCashToAllocate <= 0 && remainingDiscountToAllocate <= 0) {
@@ -535,6 +542,10 @@ export default function StudentMasterRecordModal({
       const rowDue = Math.max(0, rowGross - rowExistingDisc - rowExistingPaid);
 
       if (rowDue <= 0) continue;
+
+      if (!firstAffectedFeeId) {
+        firstAffectedFeeId = row.id;
+      }
 
       const discApplied = Math.min(rowDue, remainingDiscountToAllocate);
       remainingDiscountToAllocate -= discApplied;
@@ -583,6 +594,28 @@ export default function StudentMasterRecordModal({
     }
 
     const receiptNo = `RCP-${Date.now().toString().slice(-6)}`;
+    const summaryNote = [
+      `Prev Balance: Rs. ${previousBalanceSnapshot.toLocaleString("en-PK")}`,
+      calcDiscountNow > 0
+        ? `Concession: Rs. ${calcDiscountNow.toLocaleString("en-PK")}`
+        : null,
+      `Remaining Balance: Rs. ${calcRemainingAfter.toLocaleString("en-PK")}`,
+      paymentNote.trim() || null,
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
+    // Send full student profile & fee receipt directly to Guardian's WhatsApp
+    const waResult = await sendFeeReceiptToGuardianWhatsApp({
+      studentId: student.id,
+      feeRecordId: firstAffectedFeeId || null,
+      paidAmount: calcReceivedNow,
+      paymentMethod,
+      receiptNo,
+      paymentDate: nowIso,
+      notes: summaryNote,
+    });
+
     setLastReceiptSummary({
       receiptNo,
       date: new Date().toLocaleString("en-PK"),
@@ -591,6 +624,9 @@ export default function StudentMasterRecordModal({
       discountNow: calcDiscountNow,
       remainingAfter: calcRemainingAfter,
       method: paymentMethod,
+      feeRecordId: firstAffectedFeeId,
+      notes: summaryNote,
+      whatsappUrl: waResult.whatsappUrl,
     });
 
     setReceivedInput("");
@@ -599,11 +635,18 @@ export default function StudentMasterRecordModal({
     setApplyingPayment(false);
     setBannerMsg({
       type: "success",
-      text: `Payment of Rs. ${calcReceivedNow.toLocaleString(
-        "en-PK"
-      )} recorded! Remaining balance auto-updated to Rs. ${calcRemainingAfter.toLocaleString(
-        "en-PK"
-      )}.`,
+      text: waResult.ok
+        ? `Payment of Rs. ${calcReceivedNow.toLocaleString(
+            "en-PK"
+          )} recorded! Remaining: Rs. ${calcRemainingAfter.toLocaleString(
+            "en-PK"
+          )}. Opening Guardian's WhatsApp...`
+        : `Payment of Rs. ${calcReceivedNow.toLocaleString(
+            "en-PK"
+          )} recorded! Remaining: Rs. ${calcRemainingAfter.toLocaleString(
+            "en-PK"
+          )}. (${waResult.error || "WhatsApp number missing"})`,
+      whatsappUrl: waResult.whatsappUrl,
     });
 
     await loadStudentFullData();
@@ -711,13 +754,14 @@ export default function StudentMasterRecordModal({
       0,
       Number(fee.amount || 0) - Number(fee.discount || 0)
     );
+    const nowIso = new Date().toISOString();
 
     let { error } = await supabase
       .from("fee_records")
       .update({
         status: "paid",
         paid_amount: netDue,
-        paid_at: new Date().toISOString(),
+        paid_at: nowIso,
       })
       .eq("id", fee.id)
       .eq("institution_id", institutionId);
@@ -727,7 +771,7 @@ export default function StudentMasterRecordModal({
         .from("fee_records")
         .update({
           status: "paid",
-          paid_at: new Date().toISOString(),
+          paid_at: nowIso,
         })
         .eq("id", fee.id)
         .eq("institution_id", institutionId);
@@ -741,9 +785,21 @@ export default function StudentMasterRecordModal({
       return;
     }
 
+    const waResult = await sendFeeReceiptToGuardianWhatsApp({
+      studentId: student.id,
+      feeRecordId: fee.id,
+      paidAmount: netDue,
+      paymentMethod: "Cash",
+      paymentDate: nowIso,
+      notes: `${fee.title || fee.fee_type || "Fee"} (${fee.month || "Paid"})`,
+    });
+
     setBannerMsg({
       type: "success",
-      text: "Entry marked Paid and remaining receivable updated.",
+      text: waResult.ok
+        ? "Entry marked Paid and Guardian WhatsApp receipt opened."
+        : "Entry marked Paid and remaining receivable updated.",
+      whatsappUrl: waResult.whatsappUrl,
     });
     await loadStudentFullData();
   }
@@ -793,6 +849,7 @@ export default function StudentMasterRecordModal({
 
     const dbSafeStatus: "paid" | "pending" =
       newNet === 0 || newPaid >= newNet ? "paid" : "pending";
+    const nowIso = new Date().toISOString();
 
     const fullPayload = {
       institution_id: institutionId,
@@ -805,21 +862,30 @@ export default function StudentMasterRecordModal({
       paid_amount: newPaid,
       status: dbSafeStatus,
       due_date: newFee.due_date || null,
-      paid_at: dbSafeStatus === "paid" ? new Date().toISOString() : null,
+      paid_at: dbSafeStatus === "paid" ? nowIso : null,
       remarks: newFee.remarks.trim() || null,
     };
 
-    let { error } = await supabase.from("fee_records").insert(fullPayload);
+    let { data: insertedRow, error } = await supabase
+      .from("fee_records")
+      .insert(fullPayload)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
-      const minimalInsert = await supabase.from("fee_records").insert({
-        institution_id: institutionId,
-        student_id: student.id,
-        amount: newGross,
-        status: dbSafeStatus,
-        paid_at: dbSafeStatus === "paid" ? new Date().toISOString() : null,
-      });
+      const minimalInsert = await supabase
+        .from("fee_records")
+        .insert({
+          institution_id: institutionId,
+          student_id: student.id,
+          amount: newGross,
+          status: dbSafeStatus,
+          paid_at: dbSafeStatus === "paid" ? nowIso : null,
+        })
+        .select("id")
+        .maybeSingle();
       error = minimalInsert.error;
+      insertedRow = minimalInsert.data;
     }
 
     setAddingFee(false);
@@ -830,6 +896,22 @@ export default function StudentMasterRecordModal({
         text: `Failed to save fee entry: ${error.message}`,
       });
       return;
+    }
+
+    // If an upfront payment was received while creating this fee, send WhatsApp receipt
+    let waUrl: string | undefined;
+    if (newPaid > 0) {
+      const waResult = await sendFeeReceiptToGuardianWhatsApp({
+        studentId: student.id,
+        feeRecordId: insertedRow?.id || null,
+        paidAmount: newPaid,
+        paymentMethod: "Cash",
+        paymentDate: nowIso,
+        notes: `${newFee.title} (${newFee.month}) • Remaining: Rs. ${newRemaining.toLocaleString(
+          "en-PK"
+        )}`,
+      });
+      waUrl = waResult.whatsappUrl;
     }
 
     setShowAddFee(false);
@@ -850,6 +932,7 @@ export default function StudentMasterRecordModal({
       text: `Fee added! Paid: Rs. ${newPaid.toLocaleString(
         "en-PK"
       )} • Remaining Added: Rs. ${newRemaining.toLocaleString("en-PK")}.`,
+      whatsappUrl: waUrl,
     });
     await loadStudentFullData();
   }
@@ -2021,7 +2104,7 @@ export default function StudentMasterRecordModal({
           </div>
         </div>
 
-        {/* STATUS BANNER */}
+        {/* STATUS BANNER WITH ONE-TAP WHATSAPP LINK */}
         {bannerMsg && (
           <div
             style={{
@@ -2036,23 +2119,48 @@ export default function StudentMasterRecordModal({
                 bannerMsg.type === "success" ? "#b7e2ce" : "#f5c2cd"
               }`,
               display: "flex",
+              flexWrap: "wrap",
               alignItems: "center",
               justifyContent: "space-between",
+              gap: 10,
             }}
           >
-            <span>{bannerMsg.text}</span>
-            <button
-              type="button"
-              onClick={() => setBannerMsg(null)}
-              style={{
-                border: 0,
-                background: "transparent",
-                color: "inherit",
-                cursor: "pointer",
-              }}
-            >
-              <X size={15} />
-            </button>
+            <span style={{ flex: 1 }}>{bannerMsg.text}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {bannerMsg.whatsappUrl && (
+                <a
+                  href={bannerMsg.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "6px 12px",
+                    borderRadius: 8,
+                    background: "linear-gradient(135deg, #25d366, #128c7e)",
+                    color: "#ffffff",
+                    fontSize: 12,
+                    fontWeight: 800,
+                    textDecoration: "none",
+                  }}
+                >
+                  <MessageCircle size={14} /> Open Guardian WhatsApp ↗
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setBannerMsg(null)}
+                style={{
+                  border: 0,
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
           </div>
         )}
 
@@ -2624,7 +2732,7 @@ export default function StudentMasterRecordModal({
             </div>
             <div>
               <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
-                Contact &amp; Attendance
+                Guardian WhatsApp &amp; Attendance
               </span>
               <strong>
                 {student.guardian_phone || student.phone || "—"} (
@@ -2778,7 +2886,7 @@ export default function StudentMasterRecordModal({
                   Auto-Calculating Fee Receipt &amp; Remaining Balance Calculator
                 </h3>
                 <p style={{ margin: 0, fontSize: 12, color: "#6d5c46" }}>
-                  Enter the cash/payment received below — it automatically calculates remaining balance and clears pending entries oldest-first
+                  Records payment, clears pending entries oldest-first, and sends the complete student &amp; fee receipt to the guardian&apos;s WhatsApp
                 </p>
               </div>
             </div>
@@ -3050,7 +3158,7 @@ export default function StudentMasterRecordModal({
                 ) : (
                   <CheckCircle2 size={16} />
                 )}
-                Apply &amp; Record Payment
+                Apply, Save &amp; Send WhatsApp
               </button>
             </div>
           </form>
@@ -3080,25 +3188,56 @@ export default function StudentMasterRecordModal({
               <strong style={{ color: "#1f6b4e", fontSize: 14 }}>
                 LATEST PAYMENT RECEIPT ({lastReceiptSummary.receiptNo})
               </strong>
-              <button
-                type="button"
-                onClick={handlePrintSlip}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  padding: "6px 12px",
-                  borderRadius: 8,
-                  border: 0,
-                  background: "#1f6b4e",
-                  color: "#ffffff",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Printer size={14} /> Print Full-Page Receipt Now
-              </button>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void sendFeeReceiptToGuardianWhatsApp({
+                      studentId: student.id,
+                      feeRecordId: lastReceiptSummary.feeRecordId || null,
+                      paidAmount: lastReceiptSummary.receivedNow,
+                      paymentMethod: lastReceiptSummary.method,
+                      receiptNo: lastReceiptSummary.receiptNo,
+                      notes: lastReceiptSummary.notes,
+                    })
+                  }
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "6px 12px",
+                    borderRadius: 8,
+                    border: 0,
+                    background: "linear-gradient(135deg, #25d366, #128c7e)",
+                    color: "#ffffff",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <MessageCircle size={14} /> Send to Guardian WhatsApp
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handlePrintSlip}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "6px 12px",
+                    borderRadius: 8,
+                    border: 0,
+                    background: "#1f6b4e",
+                    color: "#ffffff",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Printer size={14} /> Print Full-Page Receipt Now
+                </button>
+              </div>
             </div>
             <div
               style={{
