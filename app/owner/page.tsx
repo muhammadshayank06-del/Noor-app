@@ -10,6 +10,7 @@ import {
   Copy,
   KeyRound,
   LogOut,
+  Megaphone,
   Plus,
   Settings,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import OwnerDeveloperSettingsCard from "../components/OwnerDeveloperSettingsCard";
 
 type Institution = {
   id: string;
@@ -367,6 +369,9 @@ export default function PlatformOwnerInstitutionsPage() {
             </div>
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <a href="#developer-contact-settings" style={goldOutlineBtn}>
+                <Megaphone size={15} /> Developer Contact
+              </a>
               <Link href="/users" style={backBtn}>
                 <Users size={15} /> Admin Accounts
               </Link>
@@ -431,6 +436,11 @@ export default function PlatformOwnerInstitutionsPage() {
             </button>
           </div>
         )}
+
+        {/* LOGIN PAGE — DEVELOPER & SPONSORSHIP CONTACT SETTINGS (OWNER ONLY) */}
+        <div id="developer-contact-settings">
+          <OwnerDeveloperSettingsCard />
+        </div>
 
         {/* REGISTER NEW INSTITUTION + ADMIN CODE FORM */}
         <section style={cardStyle}>
@@ -823,6 +833,7 @@ const goldOutlineBtn: React.CSSProperties = {
   fontWeight: 700,
   fontSize: 13,
   cursor: "pointer",
+  textDecoration: "none",
 };
 
 const goldOutlineBtnSmall: React.CSSProperties = {
