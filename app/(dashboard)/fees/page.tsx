@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "../../lib/supabase";
-import { sendFeeReceiptToGuardianWhatsApp } from "../../lib/whatsappFeeReceipt";
+import { supabase } from "../../../lib/supabase";
+import { sendFeeReceiptToGuardianWhatsApp } from "../../../lib/whatsappFeeReceipt";
 
 type Institution = {
   id: string;
