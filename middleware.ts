@@ -1,12 +1,11 @@
-
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
-  // Allow API routes to handle their own authentication.
-  if (pathname.startsWith("/api/")) {
+  // Allow API routes and Loader.io verification file to bypass auth
+  if (pathname.startsWith("/api/") || pathname.startsWith("/loaderio-")) {
     return NextResponse.next();
   }
 
@@ -62,6 +61,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|favicon.ico).*)",
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.txt$).*)",
   ],
 };
