@@ -12,10 +12,9 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: "ZAMORA | Multi-Tenant Academic & Institution Management System",
-  description:
-    "School & College Management System",
+  description: "School & College Management System",
   applicationName: "ZAMORA",
-  manifest: "/manifest.webmanifest",
+  manifest: "/manifest.json",
   icons: {
     icon: [
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
