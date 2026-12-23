@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import "./globals.css";
@@ -102,6 +103,14 @@ export default function RootLayout({
 
   const showBackBar = Boolean(pathname && !SIDEBAR_HOME_ROUTES.has(pathname));
 
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // Ignore registration errors in unsupported environments
+      });
+    }
+  }, []);
+
   function handleBackToSidebar() {
     if (typeof window !== "undefined") {
       window.sessionStorage.setItem("zamora_open_sidebar", "1");
@@ -139,10 +148,10 @@ export default function RootLayout({
         <meta name="theme-color" content="#f8f5ee" />
 
         {/* App Icons & Mobile Home Screen Badges */}
-        <link rel="icon" href="/IMG_20261221_082200.jpg" type="image/jpeg" />
-        <link rel="shortcut icon" href="/IMG_20261221_082200.jpg" />
-        <link rel="apple-touch-icon" href="/IMG_20261221_082200.jpg" />
-        <link rel="manifest" href="/manifest.json" />
+        <link rel="icon" href="/icon-192.png" type="image/png" />
+        <link rel="shortcut icon" href="/icon-192.png" type="image/png" />
+        <link rel="apple-touch-icon" href="/icon-512.png" />
+        <link rel="manifest" href="/manifest.webmanifest" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -159,7 +168,7 @@ export default function RootLayout({
           property="og:description"
           content="Enterprise multi-tenant school and college management portal with isolated campus workspaces."
         />
-        <meta property="og:image" content="/IMG_20261221_082200.jpg" />
+        <meta property="og:image" content="/icon-512.png" />
         <meta name="twitter:card" content="summary" />
         <meta
           name="twitter:title"
@@ -169,7 +178,7 @@ export default function RootLayout({
           name="twitter:description"
           content="Enterprise multi-tenant school and college management portal with isolated campus workspaces."
         />
-        <meta name="twitter:image" content="/IMG_20261221_082200.jpg" />
+        <meta name="twitter:image" content="/icon-512.png" />
       </head>
       <body>
         <style dangerouslySetInnerHTML={{ __html: GLOBAL_BACK_CSS }} />
@@ -188,7 +197,7 @@ export default function RootLayout({
             <span className="zamora-global-back-brand">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/IMG_20261221_082200.jpg"
+                src="/icon-192.png"
                 alt="ZAMORA Crest"
                 className="zamora-global-back-crest"
               />
