@@ -26,8 +26,8 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { supabase } from "../../lib/supabase";
-import ClassAwardList from "../components/ClassAwardList";
+import { supabase } from "../../../lib/supabase";
+import ClassAwardList from "../../components/ClassAwardList";
 
 type SchoolClass = {
   id: string;
