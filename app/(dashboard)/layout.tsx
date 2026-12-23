@@ -1,4 +1,4 @@
-import Sidebar from "../components/Sidebar";
+import ManagementLayout from "../components/ManagementLayout";
 
 export default function DashboardLayout({
   children,
@@ -6,14 +6,8 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen">
-      {/* Persistent Sidebar */}
-      <Sidebar />
-
-      {/* Main Page Content */}
-      <main className="flex-1 overflow-y-auto">
-        {children}
-      </main>
-    </div>
+    <ManagementLayout title="" description="">
+      {children}
+    </ManagementLayout>
   );
 }
