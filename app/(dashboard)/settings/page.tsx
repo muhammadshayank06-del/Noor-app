@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "../../lib/supabase";
+import { supabase } from "../../../lib/supabase";
 
 type Profile = {
   full_name: string | null;
