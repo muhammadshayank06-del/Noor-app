@@ -36,6 +36,7 @@ export type MasterStudentProfile = {
   gender: string | null;
   class_id: string | null;
   class_name?: string;
+  department?: string | null;
   roll_no: string | null;
   phone: string | null;
   guardian_phone: string | null;
@@ -1305,6 +1306,7 @@ export default function StudentMasterRecordModal({
       ["Admission No", student.admission_no || "—"],
       ["Roll No", student.roll_no || "—"],
       ["Class", student.class_name || "Unassigned"],
+      ["Department", student.department || "—"],
       ["Portal Username", student.username || "—"],
       [],
       ["AUTO-CALCULATED FEE & RECEIVABLE SUMMARY"],
@@ -1443,6 +1445,9 @@ export default function StudentMasterRecordModal({
             </div>
             <div>
               <strong>Class:</strong> {student.class_name || "Unassigned"}
+            </div>
+            <div>
+              <strong>Department:</strong> {student.department || "—"}
             </div>
             {!activePaper.isThermal && (
               <>
@@ -1738,6 +1743,9 @@ export default function StudentMasterRecordModal({
               </div>
               <div>
                 <strong>Class:</strong> {student.class_name || "Unassigned"}
+              </div>
+              <div>
+                <strong>Department:</strong> {student.department || "—"}
               </div>
             </div>
           </div>
@@ -2792,6 +2800,14 @@ export default function StudentMasterRecordModal({
                 Class &amp; Section
               </span>
               <strong>{student.class_name || "Unassigned"}</strong>
+            </div>
+            <div>
+              <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
+                Department
+              </span>
+              <strong style={{ color: "#2c5282" }}>
+                {student.department || "—"}
+              </strong>
             </div>
             <div>
               <span style={{ color: "#7d705e", display: "block", fontSize: 11 }}>
