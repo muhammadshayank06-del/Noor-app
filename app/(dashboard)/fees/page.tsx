@@ -25,6 +25,7 @@ type Student = {
   admission_no: string | null;
   roll_no?: string | null;
   class_id: string | null;
+  department?: string | null;
   monthly_fee: number;
   status: string;
 };
@@ -67,6 +68,7 @@ type SlipItem = {
   admissionNo: string;
   rollNo: string;
   className: string;
+  department: string;
   billingMonth: string;
   dueDate: string;
   receiptNo: string;
@@ -256,6 +258,21 @@ const ZAMORA_FEES_CSS = `
     color: #7d798a;
     font-size: 13px;
     line-height: 1.55;
+  }
+
+  /* Department Badge */
+  .zf-dept-badge {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #eef4ff;
+    border: 1px solid #c7d9fc;
+    color: #2c5282;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
   }
 
   /* Notice Banner */
@@ -455,7 +472,13 @@ const ZAMORA_FEES_CSS = `
 
   @media (min-width: 640px) {
     .zf-bulk-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 960px) {
+    .zf-bulk-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   }
 
@@ -949,8 +972,12 @@ export default function FeesPage() {
   const [bulkMonthName, setBulkMonthName] = useState(currentMonthYearLabel());
   const [bulkDueDate, setBulkDueDate] = useState(defaultTenthOfCurrentMonth());
   const [bulkClassId, setBulkClassId] = useState("");
+  const [bulkDepartment, setBulkDepartment] = useState("");
   const [slipPackItems, setSlipPackItems] = useState<SlipItem[]>([]);
   const [slipPackTitle, setSlipPackTitle] = useState("");
+
+  // Fee Records Table Filter
+  const [filterDepartment, setFilterDepartment] = useState("");
 
   // Single Fee Record States
   const [studentId, setStudentId] = useState("");
@@ -977,8 +1004,10 @@ export default function FeesPage() {
     return `${cls.name}${cls.section ? ` - ${cls.section}` : ""}`;
   };
 
+  const getStudent = (id: string) => students.find((item) => item.id === id);
+
   const studentName = (id: string) => {
-    const student = students.find((item) => item.id === id);
+    const student = getStudent(id);
 
     return student
       ? `${student.full_name || "Unnamed"} (${
@@ -988,6 +1017,15 @@ export default function FeesPage() {
   };
 
   const getBalance = (id: string) => balances[id] || emptyBalance;
+
+  // Unique list of departments across loaded students
+  const departmentOptions = Array.from(
+    new Set(
+      students
+        .map((s) => (s.department || "").trim())
+        .filter((d) => d.length > 0)
+    )
+  ).sort((a, b) => a.localeCompare(b));
 
   async function loadData(
     institutionId: string,
@@ -1078,6 +1116,10 @@ export default function FeesPage() {
         row.admission_no != null ? String(row.admission_no) : null,
       roll_no: row.roll_no != null ? String(row.roll_no) : null,
       class_id: row.class_id != null ? String(row.class_id) : null,
+      department:
+        row.department != null && String(row.department).trim()
+          ? String(row.department).trim()
+          : null,
       monthly_fee: Number(row.monthly_fee || 0),
       status: row.status != null ? String(row.status).toLowerCase() : "active",
     }));
@@ -1253,6 +1295,8 @@ export default function FeesPage() {
   async function changeInstitution(institutionId: string) {
     setSelectedInstitutionId(institutionId);
     setBulkClassId("");
+    setBulkDepartment("");
+    setFilterDepartment("");
     setStudentId("");
     setSelectedFeeId("");
     setReceiptPayment(null);
@@ -1288,15 +1332,20 @@ export default function FeesPage() {
     const eligibleStudents = students.filter((st) => {
       if ((st.status || "active") !== "active") return false;
       if (bulkClassId && st.class_id !== bulkClassId) return false;
+      if (
+        bulkDepartment &&
+        (st.department || "").trim().toLowerCase() !==
+          bulkDepartment.trim().toLowerCase()
+      ) {
+        return false;
+      }
       return Number(st.monthly_fee || 0) > 0;
     });
 
     if (eligibleStudents.length === 0) {
       setNotice(
-        bulkClassId
-          ? `No active students in ${classLabel(
-              bulkClassId
-            )} have a Monthly Fee set yet. Edit students in Student Directory to set their Monthly Fee.`
+        bulkClassId || bulkDepartment
+          ? `No active students in the selected filter have a Monthly Fee set yet. Edit students in Student Directory to set their Monthly Fee.`
           : "No active students have a Monthly Fee set yet. Set each student's Monthly Fee in Student Directory first."
       );
       return;
@@ -1406,6 +1455,13 @@ export default function FeesPage() {
       .filter((st) => {
         if ((st.status || "active") !== "active") return false;
         if (bulkClassId && st.class_id !== bulkClassId) return false;
+        if (
+          bulkDepartment &&
+          (st.department || "").trim().toLowerCase() !==
+            bulkDepartment.trim().toLowerCase()
+        ) {
+          return false;
+        }
         return true;
       })
       .sort((a, b) => {
@@ -1418,7 +1474,6 @@ export default function FeesPage() {
     return targetStudents.map((st) => {
       const studentBills = records.filter((r) => r.student_id === st.id);
 
-      // Find bill matching this billing month (if already generated)
       const currentMonthBill = studentBills.find(
         (r) =>
           deriveRecordMonthLabel(r).toLowerCase() === cleanMonth.toLowerCase()
@@ -1428,7 +1483,6 @@ export default function FeesPage() {
         ? Number(currentMonthBill.amount || 0)
         : Number(st.monthly_fee || 0);
 
-      // Sum remaining balance from ALL OTHER bills (previous unpaid/partial months)
       const previousArrears = studentBills
         .filter((r) => r.id !== currentMonthBill?.id)
         .reduce((sum, r) => {
@@ -1458,6 +1512,7 @@ export default function FeesPage() {
         admissionNo: st.admission_no || "—",
         rollNo: st.roll_no || "—",
         className: classLabel(st.class_id),
+        department: st.department || "—",
         billingMonth: cleanMonth,
         dueDate: currentMonthBill?.due_date || bulkDueDate || "—",
         receiptNo: currentMonthBill?.receipt_no || "PENDING-GEN",
@@ -1473,14 +1528,17 @@ export default function FeesPage() {
   function handlePrintClassFeeSlips() {
     const slips = buildClassFeeSlips();
     if (slips.length === 0) {
-      setNotice("No active students found in the selected class to print slips.");
+      setNotice("No active students found in the selected filter to print slips.");
       return;
     }
 
-    const scopeName = bulkClassId ? classLabel(bulkClassId) : "All Active Classes";
+    const scopeParts = [
+      bulkClassId ? classLabel(bulkClassId) : "All Active Classes",
+      bulkDepartment ? `${bulkDepartment}` : null,
+    ].filter(Boolean);
     setSlipPackItems(slips);
     setSlipPackTitle(
-      `${scopeName} — ${bulkMonthName.trim() || currentMonthYearLabel()}`
+      `${scopeParts.join(" • ")} — ${bulkMonthName.trim() || currentMonthYearLabel()}`
     );
 
     document.body.classList.remove("print-mode-receipt");
@@ -1497,13 +1555,14 @@ export default function FeesPage() {
   function handleDownloadClassFeeSlipsOneFile() {
     const slips = buildClassFeeSlips();
     if (slips.length === 0) {
-      setNotice("No active students found in the selected class to download.");
+      setNotice("No active students found in the selected filter to download.");
       return;
     }
 
     const cleanMonth = bulkMonthName.trim() || currentMonthYearLabel();
     const scopeName = bulkClassId ? classLabel(bulkClassId) : "All_Classes";
-    const safeFileName = `ZAMORA_Fee_Slips_${scopeName}_${cleanMonth}`
+    const deptSuffix = bulkDepartment ? `_${bulkDepartment}` : "";
+    const safeFileName = `ZAMORA_Fee_Slips_${scopeName}${deptSuffix}_${cleanMonth}`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -1529,6 +1588,7 @@ export default function FeesPage() {
           <div><span>Class / Roll:</span> <strong>${slip.className}${
           slip.rollNo !== "—" ? ` (Roll #${slip.rollNo})` : ""
         }</strong></div>
+          <div><span>Department:</span> <strong>${slip.department}</strong></div>
         </div>
 
         <table class="fee-table">
@@ -1660,7 +1720,7 @@ export default function FeesPage() {
 <body>
   <div class="toolbar">
     <div>
-      <strong>${institutionName || "ZAMORA"}</strong> — ${scopeName.replace(/_/g, " ")} Fee Slips (${cleanMonth}) • Total Slips: ${slips.length}
+      <strong>${institutionName || "ZAMORA"}</strong> — ${scopeName.replace(/_/g, " ")}${bulkDepartment ? ` (${bulkDepartment})` : ""} Fee Slips (${cleanMonth}) • Total Slips: ${slips.length}
     </div>
     <button class="print-btn" onclick="window.print()">Print / Save All as PDF</button>
   </div>
@@ -1917,12 +1977,29 @@ export default function FeesPage() {
   const activeStudentsInScope = students.filter((st) => {
     if ((st.status || "active") !== "active") return false;
     if (bulkClassId && st.class_id !== bulkClassId) return false;
+    if (
+      bulkDepartment &&
+      (st.department || "").trim().toLowerCase() !==
+        bulkDepartment.trim().toLowerCase()
+    ) {
+      return false;
+    }
     return true;
   });
 
   const billableStudentsCount = activeStudentsInScope.filter(
     (st) => Number(st.monthly_fee || 0) > 0
   ).length;
+
+  const filteredRecords = filterDepartment
+    ? records.filter((record) => {
+        const st = getStudent(record.student_id);
+        return (
+          (st?.department || "").trim().toLowerCase() ===
+          filterDepartment.trim().toLowerCase()
+        );
+      })
+    : records;
 
   const selectedFee = records.find((record) => record.id === selectedFeeId);
 
@@ -2060,7 +2137,7 @@ export default function FeesPage() {
             <p className="zf-panel-subtitle">
               Write the billing month below, post monthly fees to all active
               students&apos; portals in one click, and download or print all
-              fee slips per class in 1 file.
+              fee slips per class/department in 1 file.
             </p>
           </div>
           <span
@@ -2121,6 +2198,22 @@ export default function FeesPage() {
                   </option>
                 );
               })}
+            </select>
+          </div>
+
+          <div>
+            <label className="zf-label">Target Department</label>
+            <select
+              value={bulkDepartment}
+              onChange={(e) => setBulkDepartment(e.target.value)}
+              className="zf-select"
+            >
+              <option value="">All Departments</option>
+              {departmentOptions.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -2281,6 +2374,7 @@ export default function FeesPage() {
                   <option key={student.id} value={student.id}>
                     {student.full_name || "Unnamed"} —{" "}
                     {student.admission_no || "No admission number"}
+                    {student.department ? ` [${student.department}]` : ""}
                     {student.monthly_fee > 0
                       ? ` (${money(student.monthly_fee)}/mo)`
                       : ""}
@@ -2362,9 +2456,11 @@ export default function FeesPage() {
                   .filter((record) => getBalance(record.id).balance > 0)
                   .map((record) => {
                     const mLabel = deriveRecordMonthLabel(record);
+                    const st = getStudent(record.student_id);
                     return (
                       <option key={record.id} value={record.id}>
                         {studentName(record.student_id)}
+                        {st?.department ? ` [${st.department}]` : ""}
                         {mLabel ? ` [${mLabel}]` : ""} —{" "}
                         {money(getBalance(record.id).balance)} due
                       </option>
@@ -2526,24 +2622,43 @@ export default function FeesPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            className="zf-btn-outline"
-            onClick={() => {
-              if (supabase && selectedInstitutionId) {
-                void loadData(selectedInstitutionId, supabase);
-              }
-            }}
-          >
-            Refresh
-          </button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <select
+              value={filterDepartment}
+              onChange={(e) => setFilterDepartment(e.target.value)}
+              className="zf-select"
+              style={{ minHeight: 38, width: "auto", minWidth: 165 }}
+              aria-label="Filter fee records by department"
+            >
+              <option value="">All Departments</option>
+              {departmentOptions.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              className="zf-btn-outline"
+              onClick={() => {
+                if (supabase && selectedInstitutionId) {
+                  void loadData(selectedInstitutionId, supabase);
+                }
+              }}
+            >
+              Refresh
+            </button>
+          </div>
         </div>
 
         {loading ? (
           <p className="zf-empty-msg">Loading fee records...</p>
-        ) : records.length === 0 ? (
+        ) : filteredRecords.length === 0 ? (
           <p className="zf-empty-msg">
-            No fee records found for this institution.
+            {filterDepartment
+              ? `No fee records found for department "${filterDepartment}".`
+              : "No fee records found for this institution."}
           </p>
         ) : (
           <>
@@ -2564,14 +2679,22 @@ export default function FeesPage() {
                 </thead>
 
                 <tbody>
-                  {records.map((record) => {
+                  {filteredRecords.map((record) => {
                     const balance = getBalance(record.id);
                     const mLabel = deriveRecordMonthLabel(record);
+                    const st = getStudent(record.student_id);
 
                     return (
                       <tr key={record.id}>
-                        <td style={{ fontWeight: 700 }}>
-                          {studentName(record.student_id)}
+                        <td>
+                          <div style={{ fontWeight: 700 }}>
+                            {studentName(record.student_id)}
+                          </div>
+                          {st?.department && (
+                            <span className="zf-dept-badge">
+                              {st.department}
+                            </span>
+                          )}
                         </td>
                         <td>{mLabel || "—"}</td>
                         <td>{money(record.amount)}</td>
@@ -2597,9 +2720,10 @@ export default function FeesPage() {
 
             {/* MOBILE CARDS */}
             <div className="zf-mobile-list">
-              {records.map((record) => {
+              {filteredRecords.map((record) => {
                 const balance = getBalance(record.id);
                 const mLabel = deriveRecordMonthLabel(record);
+                const st = getStudent(record.student_id);
 
                 return (
                   <div key={record.id} className="zf-mobile-item">
@@ -2608,6 +2732,11 @@ export default function FeesPage() {
                         <p className="zf-student-title">
                           {studentName(record.student_id)}
                         </p>
+                        {st?.department && (
+                          <span className="zf-dept-badge">
+                            {st.department}
+                          </span>
+                        )}
                         <p className="zf-mobile-meta">
                           {mLabel ? `${mLabel} • ` : ""}Due:{" "}
                           {record.due_date || "—"} • Bill:{" "}
@@ -2682,104 +2811,122 @@ export default function FeesPage() {
                 </thead>
 
                 <tbody>
-                  {payments.map((payment) => (
-                    <tr key={payment.id}>
-                      <td style={{ fontWeight: 700 }}>
-                        {studentName(payment.student_id)}
-                      </td>
-                      <td style={{ color: "#2b7556", fontWeight: 700 }}>
-                        {money(payment.amount)}
-                      </td>
-                      <td>{payment.payment_method.toUpperCase()}</td>
-                      <td>{payment.receipt_no}</td>
-                      <td>{formatDate(payment.payment_date)}</td>
-                      <td>
-                        <div style={{ display: "flex", gap: 8 }}>
-                          <button
-                            type="button"
-                            className="zf-btn-outline"
-                            onClick={() => {
-                              setReceiptPayment(payment);
-                              setReceiptFormat("a5");
-                              window.scrollTo({ top: 0, behavior: "smooth" });
-                            }}
-                          >
-                            View Receipt
-                          </button>
+                  {payments.map((payment) => {
+                    const st = getStudent(payment.student_id);
+                    return (
+                      <tr key={payment.id}>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>
+                            {studentName(payment.student_id)}
+                          </div>
+                          {st?.department && (
+                            <span className="zf-dept-badge">
+                              {st.department}
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ color: "#2b7556", fontWeight: 700 }}>
+                          {money(payment.amount)}
+                        </td>
+                        <td>{payment.payment_method.toUpperCase()}</td>
+                        <td>{payment.receipt_no}</td>
+                        <td>{formatDate(payment.payment_date)}</td>
+                        <td>
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button
+                              type="button"
+                              className="zf-btn-outline"
+                              onClick={() => {
+                                setReceiptPayment(payment);
+                                setReceiptFormat("a5");
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                            >
+                              View Receipt
+                            </button>
 
-                          <button
-                            type="button"
-                            className="zf-btn-whatsapp"
-                            onClick={() =>
-                              void handleSendPaymentWhatsApp(payment)
-                            }
-                          >
-                            WhatsApp
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                            <button
+                              type="button"
+                              className="zf-btn-whatsapp"
+                              onClick={() =>
+                                void handleSendPaymentWhatsApp(payment)
+                              }
+                            >
+                              WhatsApp
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* MOBILE CARDS */}
             <div className="zf-mobile-list">
-              {payments.map((payment) => (
-                <div key={payment.id} className="zf-mobile-item">
-                  <div className="zf-mobile-top">
-                    <div>
-                      <p className="zf-student-title">
-                        {studentName(payment.student_id)}
-                      </p>
-                      <p className="zf-mobile-meta">
-                        {payment.receipt_no} •{" "}
-                        {payment.payment_method.toUpperCase()} •{" "}
-                        {formatDate(payment.payment_date)}
-                      </p>
-                      <p
+              {payments.map((payment) => {
+                const st = getStudent(payment.student_id);
+                return (
+                  <div key={payment.id} className="zf-mobile-item">
+                    <div className="zf-mobile-top">
+                      <div>
+                        <p className="zf-student-title">
+                          {studentName(payment.student_id)}
+                        </p>
+                        {st?.department && (
+                          <span className="zf-dept-badge">
+                            {st.department}
+                          </span>
+                        )}
+                        <p className="zf-mobile-meta">
+                          {payment.receipt_no} •{" "}
+                          {payment.payment_method.toUpperCase()} •{" "}
+                          {formatDate(payment.payment_date)}
+                        </p>
+                        <p
+                          style={{
+                            margin: "6px 0 0",
+                            color: "#2b7556",
+                            fontSize: 14,
+                            fontWeight: 800,
+                          }}
+                        >
+                          {money(payment.amount)}
+                        </p>
+                      </div>
+
+                      <div
                         style={{
-                          margin: "6px 0 0",
-                          color: "#2b7556",
-                          fontSize: 14,
-                          fontWeight: 800,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
                         }}
                       >
-                        {money(payment.amount)}
-                      </p>
-                    </div>
+                        <button
+                          type="button"
+                          className="zf-btn-outline"
+                          onClick={() => {
+                            setReceiptPayment(payment);
+                            setReceiptFormat("a5");
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                        >
+                          Receipt
+                        </button>
 
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 6,
-                      }}
-                    >
-                      <button
-                        type="button"
-                        className="zf-btn-outline"
-                        onClick={() => {
-                          setReceiptPayment(payment);
-                          setReceiptFormat("a5");
-                          window.scrollTo({ top: 0, behavior: "smooth" });
-                        }}
-                      >
-                        Receipt
-                      </button>
-
-                      <button
-                        type="button"
-                        className="zf-btn-whatsapp"
-                        onClick={() => void handleSendPaymentWhatsApp(payment)}
-                      >
-                        WhatsApp
-                      </button>
+                        <button
+                          type="button"
+                          className="zf-btn-whatsapp"
+                          onClick={() => void handleSendPaymentWhatsApp(payment)}
+                        >
+                          WhatsApp
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}
@@ -2857,6 +3004,9 @@ export default function FeesPage() {
                 <div>
                   Class: <strong>{slip.className}</strong>
                   {slip.rollNo !== "—" ? ` (Roll #${slip.rollNo})` : ""}
+                </div>
+                <div>
+                  Department: <strong>{slip.department}</strong>
                 </div>
               </div>
 
@@ -3006,6 +3156,12 @@ export default function FeesPage() {
               <strong>Student:</strong>{" "}
               {receiptStudent?.full_name || "Unknown student"}
             </p>
+
+            {receiptStudent?.department && (
+              <p style={{ margin: "4px 0" }}>
+                <strong>Department:</strong> {receiptStudent.department}
+              </p>
+            )}
 
             <p style={{ margin: "4px 0" }}>
               <strong>Admission No:</strong>{" "}
