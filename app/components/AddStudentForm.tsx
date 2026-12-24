@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CLASSES, DEPARTMENTS_BY_CLASS, Student } from "@/lib/academics";
+import { CLASSES, DEPARTMENTS_BY_CLASS, Student } from "../lib/academics";
 
 export default function AddStudentForm({
   onAddStudent,
