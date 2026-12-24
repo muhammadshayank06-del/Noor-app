@@ -260,6 +260,29 @@ function getNextMonthDefaultDueDate(): string {
   return d.toISOString().slice(0, 10);
 }
 
+function deriveFeeMonthLabel(r: {
+  billing_month?: unknown;
+  month?: unknown;
+  due_date?: unknown;
+}): string {
+  if (r.billing_month != null && String(r.billing_month).trim()) {
+    return String(r.billing_month).trim();
+  }
+  if (r.month != null && String(r.month).trim()) {
+    return String(r.month).trim();
+  }
+  if (r.due_date != null && String(r.due_date).trim()) {
+    const parsed = new Date(String(r.due_date));
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString("en-US", {
+        month: "long",
+        year: "numeric",
+      });
+    }
+  }
+  return "";
+}
+
 export default function StudentMasterRecordModal({
   student,
   institutionId,
@@ -280,6 +303,12 @@ export default function StudentMasterRecordModal({
 
   // Fee ledger & payment history state (synced with Student Portal)
   const [feeRecords, setFeeRecords] = useState<FeeRecordRow[]>([]);
+  const [resolvedDepartment, setResolvedDepartment] = useState<string>(
+    student.department || ""
+  );
+  const displayDepartment =
+    student.department?.trim() || resolvedDepartment.trim() || "—";
+
   const [paymentHistory, setPaymentHistory] = useState<PaymentHistoryRow[]>([]);
   const [editingFeeId, setEditingFeeId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState({
@@ -370,33 +399,47 @@ export default function StudentMasterRecordModal({
     if (!supabase) return;
     setLoading(true);
 
-    const [feesRes, paymentsRes, attRes, resultsRes] = await Promise.all([
-      supabase
-        .from("fee_records")
-        .select("*")
-        .eq("student_id", student.id)
-        .eq("institution_id", institutionId)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("fee_payments")
-        .select(
-          "id, fee_record_id, student_id, amount, payment_method, receipt_no, payment_date, notes"
-        )
-        .eq("student_id", student.id)
-        .eq("institution_id", institutionId)
-        .order("payment_date", { ascending: false }),
-      supabase
-        .from("attendance")
-        .select("status")
-        .eq("student_id", student.id)
-        .eq("institution_id", institutionId),
-      supabase
-        .from("exam_results")
-        .select("*")
-        .eq("student_id", student.id)
-        .order("created_at", { ascending: false })
-        .limit(10),
-    ]);
+    const [feesRes, paymentsRes, attRes, resultsRes, studentDeptRes] =
+      await Promise.all([
+        supabase
+          .from("fee_records")
+          .select("*")
+          .eq("student_id", student.id)
+          .eq("institution_id", institutionId)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("fee_payments")
+          .select(
+            "id, fee_record_id, student_id, amount, payment_method, receipt_no, payment_date, notes"
+          )
+          .eq("student_id", student.id)
+          .eq("institution_id", institutionId)
+          .order("payment_date", { ascending: false }),
+        supabase
+          .from("attendance")
+          .select("status")
+          .eq("student_id", student.id)
+          .eq("institution_id", institutionId),
+        supabase
+          .from("exam_results")
+          .select("*")
+          .eq("student_id", student.id)
+          .order("created_at", { ascending: false })
+          .limit(10),
+        supabase
+          .from("students")
+          .select("department")
+          .eq("id", student.id)
+          .maybeSingle(),
+      ]);
+
+    if (
+      !studentDeptRes.error &&
+      studentDeptRes.data?.department &&
+      String(studentDeptRes.data.department).trim()
+    ) {
+      setResolvedDepartment(String(studentDeptRes.data.department).trim());
+    }
 
     const loadedPayments = (!paymentsRes.error && paymentsRes.data
       ? paymentsRes.data
@@ -465,7 +508,7 @@ export default function StudentMasterRecordModal({
             student_id: String(r.student_id),
             institution_id: String(r.institution_id),
             fee_type: r.fee_type != null ? String(r.fee_type) : null,
-            month: r.month != null ? String(r.month) : null,
+            month: deriveFeeMonthLabel(r) || null,
             title:
               r.title != null
                 ? String(r.title)
@@ -1306,7 +1349,7 @@ export default function StudentMasterRecordModal({
       ["Admission No", student.admission_no || "—"],
       ["Roll No", student.roll_no || "—"],
       ["Class", student.class_name || "Unassigned"],
-      ["Department", student.department || "—"],
+      ["Department", displayDepartment],
       ["Portal Username", student.username || "—"],
       [],
       ["AUTO-CALCULATED FEE & RECEIVABLE SUMMARY"],
@@ -1325,6 +1368,7 @@ export default function StudentMasterRecordModal({
       ["DETAILED FEE LEDGER"],
       [
         "Bill Receipt No",
+        "Billing Month",
         "Fee Head",
         "Billed (Rs.)",
         "Discount (Rs.)",
@@ -1334,6 +1378,7 @@ export default function StudentMasterRecordModal({
       ],
       ...feeRecords.map((f) => [
         f.receipt_no || "—",
+        f.month || "—",
         f.title || f.fee_type || "Monthly Tuition Fee",
         String(f.amount || 0),
         String(f.discount || 0),
@@ -1447,7 +1492,7 @@ export default function StudentMasterRecordModal({
               <strong>Class:</strong> {student.class_name || "Unassigned"}
             </div>
             <div>
-              <strong>Department:</strong> {student.department || "—"}
+              <strong>Department:</strong> {displayDepartment}
             </div>
             {!activePaper.isThermal && (
               <>
@@ -1745,7 +1790,7 @@ export default function StudentMasterRecordModal({
                 <strong>Class:</strong> {student.class_name || "Unassigned"}
               </div>
               <div>
-                <strong>Department:</strong> {student.department || "—"}
+                <strong>Department:</strong> {displayDepartment}
               </div>
             </div>
           </div>
@@ -2806,7 +2851,7 @@ export default function StudentMasterRecordModal({
                 Department
               </span>
               <strong style={{ color: "#2c5282" }}>
-                {student.department || "—"}
+                {displayDepartment}
               </strong>
             </div>
             <div>
@@ -3762,7 +3807,8 @@ export default function StudentMasterRecordModal({
                           <td style={{ padding: "10px 8px" }}>
                             <strong>{fee.receipt_no || fee.title}</strong>
                             <div style={{ fontSize: 11, color: "#7d705e" }}>
-                              Due: {fee.due_date || "—"}
+                              {fee.month ? `${fee.month} • ` : ""}Due:{" "}
+                              {fee.due_date || "—"}
                             </div>
                           </td>
 
@@ -3928,7 +3974,8 @@ export default function StudentMasterRecordModal({
                               "Fee Bill"}
                           </strong>
                           <span style={{ fontSize: 11.5, color: "#7d705e" }}>
-                            Due: {fee.due_date || "—"}
+                            {fee.month ? `${fee.month} • ` : ""}Due:{" "}
+                            {fee.due_date || "—"}
                           </span>
                         </td>
 
