@@ -365,7 +365,14 @@ const ZAMORA_FEES_CSS = `
 
   @media (min-width: 720px) {
     .zf-stats-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .zf-stats-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 16px;
     }
   }
@@ -745,7 +752,7 @@ const ZAMORA_FEES_CSS = `
 
   .zf-mobile-metrics {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     margin-top: 12px;
     padding: 10px 12px;
@@ -1974,6 +1981,43 @@ export default function FeesPage() {
     0
   );
 
+  // Total payments received for the selected billing month (defaults to current month)
+  const reportMonthLabel = (
+    bulkMonthName.trim() || currentMonthYearLabel()
+  ).toLowerCase();
+
+  const receivedForMonth = payments.reduce((sum, payment) => {
+    if (!payment.payment_date) return sum;
+    const pDate = new Date(payment.payment_date);
+    if (Number.isNaN(pDate.getTime())) return sum;
+    const pMonthLabel = pDate
+      .toLocaleDateString("en-US", { month: "long", year: "numeric" })
+      .toLowerCase();
+    return pMonthLabel === reportMonthLabel
+      ? sum + Number(payment.amount || 0)
+      : sum;
+  }, 0);
+
+  // Previous unpaid balance (arrears) for a student excluding the current fee record
+  const getPreviousBalance = (currentRecord: FeeRecord): number => {
+    return records
+      .filter(
+        (r) =>
+          r.student_id === currentRecord.student_id &&
+          r.id !== currentRecord.id
+      )
+      .reduce((sum, r) => {
+        const bal = getBalance(r.id);
+        const rem =
+          balances[r.id] !== undefined
+            ? bal.balance
+            : r.status === "paid"
+            ? 0
+            : Number(r.amount || 0);
+        return sum + Math.max(0, rem);
+      }, 0);
+  };
+
   const activeStudentsInScope = students.filter((st) => {
     if ((st.status || "active") !== "active") return false;
     if (bulkClassId && st.class_id !== bulkClassId) return false;
@@ -2316,6 +2360,31 @@ export default function FeesPage() {
               aria-hidden="true"
             >
               <path d="m5 12 4 4L19 6" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="zf-stat-card green">
+          <div>
+            <p className="zf-stat-label">
+              Received ({bulkMonthName.trim() || currentMonthYearLabel()})
+            </p>
+            <p className="zf-stat-value">
+              {loading ? "-" : money(receivedForMonth)}
+            </p>
+          </div>
+          <div className="zf-stat-icon green">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <rect x="2" y="5" width="20" height="14" rx="2" />
+              <line x1="2" y1="10" x2="22" y2="10" />
             </svg>
           </div>
         </div>
@@ -2671,6 +2740,7 @@ export default function FeesPage() {
                     <th>Month</th>
                     <th>Fee</th>
                     <th>Paid</th>
+                    <th>Prev. Balance</th>
                     <th>Balance</th>
                     <th>Due Date</th>
                     <th>Receipt</th>
@@ -2681,6 +2751,7 @@ export default function FeesPage() {
                 <tbody>
                   {filteredRecords.map((record) => {
                     const balance = getBalance(record.id);
+                    const prevBalance = getPreviousBalance(record);
                     const mLabel = deriveRecordMonthLabel(record);
                     const st = getStudent(record.student_id);
 
@@ -2700,6 +2771,14 @@ export default function FeesPage() {
                         <td>{money(record.amount)}</td>
                         <td style={{ color: "#2b7556", fontWeight: 700 }}>
                           {money(balance.total_payments)}
+                        </td>
+                        <td
+                          style={{
+                            color: prevBalance > 0 ? "#ba642d" : "#85899b",
+                            fontWeight: prevBalance > 0 ? 700 : 400,
+                          }}
+                        >
+                          {prevBalance > 0 ? money(prevBalance) : "—"}
                         </td>
                         <td style={{ fontWeight: 700 }}>
                           {money(balance.balance)}
@@ -2722,6 +2801,7 @@ export default function FeesPage() {
             <div className="zf-mobile-list">
               {filteredRecords.map((record) => {
                 const balance = getBalance(record.id);
+                const prevBalance = getPreviousBalance(record);
                 const mLabel = deriveRecordMonthLabel(record);
                 const st = getStudent(record.student_id);
 
@@ -2765,7 +2845,18 @@ export default function FeesPage() {
                         </span>
                       </div>
                       <div>
-                        <span className="zf-metric-label">Balance</span>
+                        <span className="zf-metric-label">Prev. Balance</span>
+                        <span
+                          className="zf-metric-val"
+                          style={{
+                            color: prevBalance > 0 ? "#ba642d" : "#85899b",
+                          }}
+                        >
+                          {prevBalance > 0 ? money(prevBalance) : "Rs. 0"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="zf-metric-label">This Due</span>
                         <span className="zf-metric-val">
                           {money(balance.balance)}
                         </span>
