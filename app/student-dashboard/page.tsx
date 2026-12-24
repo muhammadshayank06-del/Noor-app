@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Sparkles,
   Send,
+  Layers,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import InstitutionBrandingCard from "../components/InstitutionBrandingCard";
@@ -31,6 +32,7 @@ type StudentData = {
   full_name: string;
   admission_no: string;
   class_id: string | null;
+  department?: string | null;
   institution_id?: string | null;
 };
 
@@ -465,6 +467,19 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
     font-weight: 600;
   }
 
+  .zsd-hero-dept {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid #c7d9fc;
+    border-radius: 999px;
+    background: #eef4ff;
+    color: #2c5282;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
   .zsd-hero-apply-btn {
     display: inline-flex;
     align-items: center;
@@ -572,7 +587,7 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
 
   @media (min-width: 820px) {
     .zsd-profile-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 14px;
     }
   }
@@ -1287,7 +1302,7 @@ export default function StudentDashboard() {
 
       let studentBaseQuery = supabase
         .from("students")
-        .select("id, full_name, admission_no, class_id, institution_id")
+        .select("id, full_name, admission_no, class_id, department, institution_id")
         .eq("profile_id", user.id);
 
       if (profile.institution_id) {
@@ -1308,7 +1323,13 @@ export default function StudentDashboard() {
         );
       }
 
-      const currentStudent = studentData as StudentData;
+      const currentStudent: StudentData = {
+        ...(studentData as StudentData),
+        department:
+          studentData.department && String(studentData.department).trim()
+            ? String(studentData.department).trim()
+            : null,
+      };
       const activeInstitutionId =
         currentStudent.institution_id || profile.institution_id || null;
 
@@ -1727,6 +1748,13 @@ export default function StudentDashboard() {
                 </span>
               </div>
 
+              {student?.department && (
+                <div className="zsd-hero-dept">
+                  <Layers size={13} />
+                  <span>{student.department}</span>
+                </div>
+              )}
+
               <button
                 type="button"
                 className="zsd-hero-apply-btn"
@@ -1784,6 +1812,11 @@ export default function StudentDashboard() {
             <div className="zsd-detail-box">
               <span>Section</span>
               <strong>{section || "—"}</strong>
+            </div>
+
+            <div className="zsd-detail-box">
+              <span>Department</span>
+              <strong>{student?.department || "—"}</strong>
             </div>
           </div>
         </section>
