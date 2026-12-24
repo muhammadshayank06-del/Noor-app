@@ -12,25 +12,15 @@ export interface SendGuardianWhatsAppParams {
 
 /**
  * Normalizes Pakistani & international numbers for WhatsApp (wa.me)
- * Examples:
- *  "0300-1234567"   -> "923001234567"
- *  "+92 300 1234567" -> "923001234567"
- *  "3001234567"     -> "923001234567"
  */
 export function formatWhatsAppPhone(rawPhone?: string | null): string | null {
   if (!rawPhone) return null;
   const digits = rawPhone.replace(/\D/g, "");
   if (!digits) return null;
 
-  if (digits.startsWith("00")) {
-    return digits.slice(2);
-  }
-  if (digits.startsWith("0") && digits.length === 11) {
-    return "92" + digits.slice(1);
-  }
-  if (digits.startsWith("3") && digits.length === 10) {
-    return "92" + digits;
-  }
+  if (digits.startsWith("00")) return digits.slice(2);
+  if (digits.startsWith("0") && digits.length === 11) return "92" + digits.slice(1);
+  if (digits.startsWith("3") && digits.length === 10) return "92" + digits;
   return digits;
 }
 
@@ -45,12 +35,10 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     return { ok: false, error: "Supabase client is not configured." };
   }
 
-  // 1. Fetch student basic details (including department)
+  // 1. Fetch student details
   const { data: student, error: studErr } = await supabase
     .from("students")
-    .select(
-      "id, institution_id, full_name, father_name, guardian_name, guardian_phone, phone, class_name, department"
-    )
+    .select("*")
     .eq("id", params.studentId)
     .maybeSingle();
 
@@ -68,7 +56,24 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     };
   }
 
-  // 2. Fetch Institution Name
+  // 2. Resolve Class & Department (fallback to `classes` table if `class_name` is empty)
+  let classDisplay = student.class_name || student.grade || "";
+  let departmentDisplay = student.department || student.dept || "";
+
+  if ((!classDisplay || !departmentDisplay) && student.class_id) {
+    const { data: cls } = await supabase
+      .from("classes")
+      .select("*")
+      .eq("id", student.class_id)
+      .maybeSingle();
+
+    if (cls) {
+      if (!classDisplay) classDisplay = cls.name || cls.class_name || "";
+      if (!departmentDisplay) departmentDisplay = cls.department || cls.section || "";
+    }
+  }
+
+  // 3. Fetch Institution Name
   let institutionName = "ZAMORA ERP Institution";
   if (student.institution_id) {
     const { data: inst } = await supabase
@@ -79,7 +84,7 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     if (inst?.name) institutionName = inst.name;
   }
 
-  // 3. Fetch Fee Record & Payments (if feeRecordId provided)
+  // 4. Fetch Fee Record & Payments (if feeRecordId provided)
   let feeRecord: Record<string, any> | null = null;
   let totalPaidOnRecord = Number(params.paidAmount || 0);
 
@@ -106,7 +111,7 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     }
   }
 
-  // 4. Build Short, Parent-Friendly WhatsApp Message
+  // 5. Build Short, Parent-Friendly WhatsApp Message
   const receiptNo =
     params.receiptNo ||
     feeRecord?.receipt_no ||
@@ -131,8 +136,8 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     ``,
     `*Student:* ${student.full_name || "N/A"}`,
     `*Father's Name:* ${student.father_name || student.guardian_name || "N/A"}`,
-    `*Class:* ${student.class_name || "N/A"}`,
-    `*Department:* ${student.department || "N/A"}`,
+    `*Class:* ${classDisplay || "N/A"}`,
+    `*Department:* ${departmentDisplay || "N/A"}`,
     ``,
     `*Receipt #:* ${receiptNo} (${paidDateFormatted})`,
     `*Paid Now:* Rs. ${currentPaid.toLocaleString("en-PK")} (${(params.paymentMethod || "Cash").toUpperCase()})`,
@@ -148,7 +153,6 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     messageText
   )}`;
 
-  // Open WhatsApp directly on mobile or desktop
   if (typeof window !== "undefined") {
     window.open(whatsappUrl, "_blank", "noopener,noreferrer");
   }
