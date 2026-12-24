@@ -35,8 +35,8 @@ export function formatWhatsAppPhone(rawPhone?: string | null): string | null {
 }
 
 /**
- * Fetches full student profile + itemized fee invoice from Supabase
- * and opens WhatsApp directly to the guardian's recorded number.
+ * Fetches basic student details + fee summary from Supabase
+ * and opens a short, parent-friendly WhatsApp receipt.
  */
 export async function sendFeeReceiptToGuardianWhatsApp(
   params: SendGuardianWhatsAppParams
@@ -45,10 +45,12 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     return { ok: false, error: "Supabase client is not configured." };
   }
 
-  // 1. Fetch ALL recorded fields of the student
+  // 1. Fetch student basic details (including department)
   const { data: student, error: studErr } = await supabase
     .from("students")
-    .select("*")
+    .select(
+      "id, institution_id, full_name, father_name, guardian_name, guardian_phone, phone, class_name, department"
+    )
     .eq("id", params.studentId)
     .maybeSingle();
 
@@ -77,41 +79,24 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     if (inst?.name) institutionName = inst.name;
   }
 
-  // 3. Fetch Fee Record, Itemized Fee Components & Adjustments (if feeRecordId provided)
+  // 3. Fetch Fee Record & Payments (if feeRecordId provided)
   let feeRecord: Record<string, any> | null = null;
-  let feeItems: { component_name: string; amount: number }[] = [];
-  let feeAdjustments: {
-    adjustment_type: string;
-    amount: number;
-    reason?: string;
-  }[] = [];
   let totalPaidOnRecord = Number(params.paidAmount || 0);
 
   if (params.feeRecordId) {
-    const [{ data: rec }, { data: items }, { data: adjs }, { data: payments }] =
-      await Promise.all([
-        supabase
-          .from("fee_records")
-          .select("*")
-          .eq("id", params.feeRecordId)
-          .maybeSingle(),
-        supabase
-          .from("fee_record_items")
-          .select("component_name, amount")
-          .eq("fee_record_id", params.feeRecordId),
-        supabase
-          .from("fee_adjustments")
-          .select("adjustment_type, amount, reason")
-          .eq("fee_record_id", params.feeRecordId),
-        supabase
-          .from("fee_payments")
-          .select("amount")
-          .eq("fee_record_id", params.feeRecordId),
-      ]);
+    const [{ data: rec }, { data: payments }] = await Promise.all([
+      supabase
+        .from("fee_records")
+        .select("amount, receipt_no, paid_at, status")
+        .eq("id", params.feeRecordId)
+        .maybeSingle(),
+      supabase
+        .from("fee_payments")
+        .select("amount")
+        .eq("fee_record_id", params.feeRecordId),
+    ]);
 
     feeRecord = rec;
-    feeItems = (items as any[]) || [];
-    feeAdjustments = (adjs as any[]) || [];
 
     if (payments && payments.length > 0) {
       totalPaidOnRecord = payments.reduce(
@@ -121,7 +106,7 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     }
   }
 
-  // 4. Build Complete Student + Fee Invoice Message
+  // 4. Build Short, Parent-Friendly WhatsApp Message
   const receiptNo =
     params.receiptNo ||
     feeRecord?.receipt_no ||
@@ -135,75 +120,30 @@ export async function sendFeeReceiptToGuardianWhatsApp(
     year: "numeric",
   });
 
-  const rollDisplay = student.roll_no || student.roll_number || "N/A";
   const totalFeeAmount = Number(feeRecord?.amount ?? params.paidAmount ?? 0);
   const currentPaid = Number(params.paidAmount ?? totalPaidOnRecord);
   const balanceDue = Math.max(0, totalFeeAmount - totalPaidOnRecord);
 
   const lines: string[] = [
     `*${institutionName.toUpperCase()}*`,
-    `*OFFICIAL FEE PAYMENT RECEIPT & STUDENT RECORD*`,
-    `--------------------------------`,
-    `*Receipt No:* ${receiptNo}`,
-    `*Payment Date:* ${paidDateFormatted}`,
-    `*Status:* ${(feeRecord?.status || "PAID").toUpperCase()}`,
+    `Assalam-o-Alaikum, Dear Parent,`,
+    `We gratefully acknowledge receipt of your child's fee payment. Thank you for partnering with us in their bright future!`,
     ``,
-    `*STUDENT COMPLETE DETAILS*`,
-    `• *Name:* ${student.full_name || "N/A"}`,
-    `• *Father Name:* ${student.father_name || "N/A"}`,
-    `• *Guardian:* ${student.guardian_name || student.father_name || "N/A"}`,
-    `• *Guardian Phone:* ${rawGuardianNumber}`,
-    `• *Class:* ${student.class_name || "N/A"}`,
-    `• *Admission No:* ${student.admission_no || "N/A"}`,
-    `• *Roll No:* ${rollDisplay}`,
-    student.cnic_bform ? `• *CNIC / B-Form:* ${student.cnic_bform}` : "",
-    student.date_of_birth ? `• *DOB:* ${student.date_of_birth}` : "",
-    student.gender ? `• *Gender:* ${student.gender}` : "",
-    student.blood_group ? `• *Blood Group:* ${student.blood_group}` : "",
-    student.address ? `• *Address:* ${student.address}` : "",
+    `*Student:* ${student.full_name || "N/A"}`,
+    `*Father's Name:* ${student.father_name || student.guardian_name || "N/A"}`,
+    `*Class:* ${student.class_name || "N/A"}`,
+    `*Department:* ${student.department || "N/A"}`,
     ``,
-    `*FEE & INVOICE DETAILS*`,
-    feeRecord?.academic_year
-      ? `• *Academic Year:* ${feeRecord.academic_year}`
-      : "",
-    feeRecord?.fee_month ? `• *Fee Month:* ${feeRecord.fee_month}` : "",
-    feeRecord?.due_date ? `• *Due Date:* ${feeRecord.due_date}` : "",
-  ].filter(Boolean);
-
-  if (feeItems.length > 0) {
-    lines.push(``, `*Fee Breakdown:*`);
-    feeItems.forEach((item) => {
-      lines.push(
-        `  - ${item.component_name}: Rs. ${Number(
-          item.amount
-        ).toLocaleString()}`
-      );
-    });
-  }
-
-  if (feeAdjustments.length > 0) {
-    lines.push(``, `*Adjustments / Discounts:*`);
-    feeAdjustments.forEach((adj) => {
-      lines.push(
-        `  - ${adj.adjustment_type}: Rs. ${Number(
-          adj.amount
-        ).toLocaleString()}${adj.reason ? ` (${adj.reason})` : ""}`
-      );
-    });
-  }
-
-  lines.push(
+    `*Receipt #:* ${receiptNo} (${paidDateFormatted})`,
+    `*Paid Now:* Rs. ${currentPaid.toLocaleString("en-PK")} (${(params.paymentMethod || "Cash").toUpperCase()})`,
+    balanceDue > 0
+      ? `*Remaining Balance:* Rs. ${balanceDue.toLocaleString("en-PK")}`
+      : `*Status:* PAID IN FULL`,
     ``,
-    `• *Total Invoice Amount:* Rs. ${totalFeeAmount.toLocaleString()}`,
-    `• *Amount Paid Now:* Rs. ${currentPaid.toLocaleString()}`,
-    `• *Payment Method:* ${(params.paymentMethod || "Cash").toUpperCase()}`,
-    `• *Remaining Balance:* Rs. ${balanceDue.toLocaleString()}`,
-    params.notes ? `• *Remarks:* ${params.notes}` : "",
-    `--------------------------------`,
-    `_Thank you! Generated via ZAMORA Cloud ERP._`
-  );
+    `_Warm regards, ${institutionName}_`,
+  ];
 
-  const messageText = lines.filter((l) => l !== undefined).join("\n");
+  const messageText = lines.join("\n");
   const whatsappUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
     messageText
   )}`;
