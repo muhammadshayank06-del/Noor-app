@@ -1735,17 +1735,19 @@ export default function Home() {
         return;
       }
 
+      // 1. Instant local session check (0ms instead of network round-trip)
       const {
-        data: { user },
+        data: { session },
         error: authError,
-      } = await supabase.auth.getUser();
+      } = await supabase.auth.getSession();
 
+      const user = session?.user;
       if (authError || !user) {
-        await supabase.auth.signOut();
         router.replace("/login");
         return;
       }
 
+      // 2. Fetch profile (needed for role + institution_id)
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
         .select("role, full_name, institution_id")
@@ -1782,51 +1784,25 @@ export default function Home() {
         return;
       }
 
-      if (profile.role !== "admin") {
+      if (profile.role !== "admin" || !profile.institution_id) {
         await supabase.auth.signOut();
         router.replace("/login");
         return;
       }
 
       if (!activeRequest) return;
+
+      const scopedInstitutionId = profile.institution_id;
 
       if (typeof window !== "undefined") {
         window.localStorage.setItem("zamora_role", "admin");
       }
 
       setUserName(profile.full_name || "Institution Admin");
-
-      const scopedInstitutionId = profile.institution_id;
-
-      if (!scopedInstitutionId) {
-        await supabase.auth.signOut();
-        router.replace("/login");
-        return;
-      }
-
       setInstitutionId(scopedInstitutionId);
 
-      const { data: instRow } = await supabase
-        .from("institutions")
-        .select("name, code, status, logo_url")
-        .eq("id", scopedInstitutionId)
-        .maybeSingle();
-
-      if (instRow?.status === "suspended") {
-        await supabase.auth.signOut();
-        router.replace("/login");
-        return;
-      }
-
-      if (!activeRequest) return;
-
+      // 3. Open dashboard shell IMMEDIATELY while data loads in parallel
       setAuthChecking(false);
-
-      if (instRow) {
-        setInstitutionName(instRow.name || "ZAMORA Institution");
-        setInstitutionSubtitle(instRow.code || "School Management");
-        setInstitutionLogoUrl(instRow.logo_url || null);
-      }
 
       const today = new Date();
       const todayKey = getDateKey(today);
@@ -1842,7 +1818,9 @@ export default function Home() {
         1
       );
 
+      // 4. Lean parallel fetch — NO select("*"), NO duplicate recent queries
       const [
+        instRes,
         studentsDirectoryResult,
         classesDirectoryResult,
         studentProfilesResult,
@@ -1852,15 +1830,20 @@ export default function Home() {
         feesResult,
         unreadResult,
         pendingAppsResult,
-        recentStudents,
-        recentTeachers,
         recentAttendance,
         recentFees,
         recentApplications,
       ] = await Promise.all([
         supabase
+          .from("institutions")
+          .select("name, code, status, logo_url")
+          .eq("id", scopedInstitutionId)
+          .maybeSingle(),
+        supabase
           .from("students")
-          .select("*")
+          .select(
+            "id, profile_id, admission_no, full_name, father_name, guardian_name, date_of_birth, admission_date, gender, class_id, roll_no, phone, guardian_phone, email, username, portal_password, cnic_bform, blood_group, address, status, created_at"
+          )
           .eq("institution_id", scopedInstitutionId)
           .order("full_name", { ascending: true }),
         supabase
@@ -1874,23 +1857,27 @@ export default function Home() {
           .eq("institution_id", scopedInstitutionId),
         supabase
           .from("teachers")
-          .select("*")
+          .select(
+            "id, profile_id, full_name, father_name, employee_id, staff_id, designation, role_title, subject, department, monthly_salary, salary, phone, username, created_at"
+          )
           .eq("institution_id", scopedInstitutionId)
           .order("full_name", { ascending: true }),
         supabase
           .from("profiles")
-          .select("*")
+          .select(
+            "id, full_name, father_name, designation, subject, monthly_salary, salary, phone, username"
+          )
           .eq("institution_id", scopedInstitutionId)
           .in("role", ["teacher", "Teacher", "staff", "Staff"]),
         supabase
           .from("attendance")
-          .select("attendance_date, status, institution_id")
+          .select("attendance_date, status")
           .eq("institution_id", scopedInstitutionId)
           .gte("attendance_date", startDate)
           .lte("attendance_date", endDate),
         supabase
           .from("fee_records")
-          .select("amount, institution_id")
+          .select("amount")
           .eq("institution_id", scopedInstitutionId)
           .eq("status", "paid")
           .gte("paid_at", monthStart.toISOString())
@@ -1905,18 +1892,6 @@ export default function Home() {
           .select("*", { count: "exact", head: true })
           .eq("institution_id", scopedInstitutionId)
           .eq("status", "Pending"),
-        supabase
-          .from("students")
-          .select("full_name, created_at")
-          .eq("institution_id", scopedInstitutionId)
-          .order("created_at", { ascending: false })
-          .limit(5),
-        supabase
-          .from("teachers")
-          .select("full_name, created_at")
-          .eq("institution_id", scopedInstitutionId)
-          .order("created_at", { ascending: false })
-          .limit(5),
         supabase
           .from("attendance")
           .select("attendance_date, status, created_at")
@@ -1938,6 +1913,18 @@ export default function Home() {
       ]);
 
       if (!activeRequest) return;
+
+      if (instRes.data?.status === "suspended") {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      if (instRes.data) {
+        setInstitutionName(instRes.data.name || "ZAMORA Institution");
+        setInstitutionSubtitle(instRes.data.code || "School Management");
+        setInstitutionLogoUrl(instRes.data.logo_url || null);
+      }
 
       // Build Universal Student Search Directory
       if (!studentsDirectoryResult.error) {
@@ -2197,19 +2184,26 @@ export default function Home() {
 
       const combinedActivities: RecentActivity[] = [];
 
-      if (!recentStudents.error) {
-        (recentStudents.data ?? []).forEach((record) => {
-          if (!record.created_at) return;
-
-          combinedActivities.push({
-            title: "New student admission",
-            detail: record.full_name || "Student record added",
-            time: formatActivityTime(record.created_at),
-            tag: "Admission",
-            color: "mint",
-            createdAt: record.created_at,
+      // Reuse already-loaded student directory for recent admissions
+      if (!studentsDirectoryResult.error && studentsDirectoryResult.data) {
+        [...studentsDirectoryResult.data]
+          .filter((r) => Boolean(r.created_at))
+          .sort(
+            (a, b) =>
+              new Date(String(b.created_at)).getTime() -
+              new Date(String(a.created_at)).getTime()
+          )
+          .slice(0, 5)
+          .forEach((record) => {
+            combinedActivities.push({
+              title: "New student admission",
+              detail: String(record.full_name || "Student record added"),
+              time: formatActivityTime(String(record.created_at)),
+              tag: "Admission",
+              color: "mint",
+              createdAt: String(record.created_at),
+            });
           });
-        });
       }
 
       if (!recentApplications.error) {
@@ -2229,19 +2223,26 @@ export default function Home() {
         });
       }
 
-      if (!recentTeachers.error) {
-        (recentTeachers.data ?? []).forEach((record) => {
-          if (!record.created_at) return;
-
-          combinedActivities.push({
-            title: "Teacher record added",
-            detail: record.full_name || "Teacher record added",
-            time: formatActivityTime(record.created_at),
-            tag: "Teacher",
-            color: "blue",
-            createdAt: record.created_at,
+      // Reuse already-loaded teacher directory for recent teachers
+      if (!teachersDirectoryResult.error && teachersDirectoryResult.data) {
+        [...teachersDirectoryResult.data]
+          .filter((r) => Boolean(r.created_at))
+          .sort(
+            (a, b) =>
+              new Date(String(b.created_at)).getTime() -
+              new Date(String(a.created_at)).getTime()
+          )
+          .slice(0, 5)
+          .forEach((record) => {
+            combinedActivities.push({
+              title: "Teacher record added",
+              detail: String(record.full_name || "Teacher record added"),
+              time: formatActivityTime(String(record.created_at)),
+              tag: "Teacher",
+              color: "blue",
+              createdAt: String(record.created_at),
+            });
           });
-        });
       }
 
       if (!recentAttendance.error) {
