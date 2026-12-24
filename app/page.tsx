@@ -11,6 +11,7 @@ import TeacherMasterSalaryModal, {
   type MasterTeacherProfile,
 } from "./components/TeacherMasterSalaryModal";
 import InstitutionBrandingCard from "./components/InstitutionBrandingCard";
+import PromoteStudentsModal from "./components/PromoteStudentsModal";
 import {
   LayoutDashboard,
   Users,
@@ -1665,6 +1666,7 @@ export default function Home() {
     useState<MasterStudentProfile | null>(null);
   const [selectedMasterTeacher, setSelectedMasterTeacher] =
     useState<MasterTeacherProfile | null>(null);
+  const [showPromoteModal, setShowPromoteModal] = useState(false);
 
   // Institution Admin metrics (scoped to single institution_id)
   const [totalStudents, setTotalStudents] = useState<number | null>(null);
@@ -3006,6 +3008,13 @@ export default function Home() {
                   </button>
 
                   <button
+                    className="outline-btn"
+                    onClick={() => setShowPromoteModal(true)}
+                  >
+                    <GraduationCap size={16} /> Promote Class
+                  </button>
+
+                  <button
                     className="primary-btn"
                     onClick={() => router.push("/students")}
                   >
@@ -3317,6 +3326,17 @@ export default function Home() {
           institutionId={institutionId}
           institutionName={institutionName}
           onClose={() => setSelectedMasterTeacher(null)}
+        />
+      )}
+
+      {/* CLASS-WISE STUDENT PROMOTION MODAL */}
+      {showPromoteModal && institutionId && (
+        <PromoteStudentsModal
+          institutionId={institutionId}
+          onClose={() => setShowPromoteModal(false)}
+          onPromoted={() => {
+            window.location.reload();
+          }}
         />
       )}
     </main>
