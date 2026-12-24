@@ -59,6 +59,7 @@ type Student = {
   admission_date: string | null;
   gender: string | null;
   class_id: string | null;
+  department: string | null;
   institution_id: string | null;
   roll_no: string | null;
   phone: string | null;
@@ -75,6 +76,17 @@ type Student = {
 };
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"];
+
+const DEPARTMENTS = [
+  "Pre-Medical",
+  "Pre-Engineering",
+  "Computer Science",
+  "ICS",
+  "Science",
+  "Arts / Humanities",
+  "Commerce",
+  "General",
+];
 
 const CLASS_ORDER = [
   "Nursery",
@@ -124,6 +136,7 @@ export default function StudentsManagementPage() {
 
   // Filters & Award List Toggle
   const [selectedClassId, setSelectedClassId] = useState("");
+  const [selectedDepartment, setSelectedDepartment] = useState("");
   const [selectedGender, setSelectedGender] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -139,6 +152,7 @@ export default function StudentsManagementPage() {
   const [admissionDate, setAdmissionDate] = useState("");
   const [gender, setGender] = useState("Male");
   const [classId, setClassId] = useState("");
+  const [department, setDepartment] = useState("");
   const [rollNo, setRollNo] = useState("");
   const [guardianPhone, setGuardianPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -312,6 +326,7 @@ export default function StudentsManagementPage() {
             row.admission_date != null ? String(row.admission_date) : null,
           gender: row.gender != null ? String(row.gender) : null,
           class_id: row.class_id != null ? String(row.class_id) : null,
+          department: row.department != null ? String(row.department) : null,
           institution_id:
             row.institution_id != null ? String(row.institution_id) : null,
           roll_no: row.roll_no != null ? String(row.roll_no) : null,
@@ -432,6 +447,7 @@ export default function StudentsManagementPage() {
   async function handleInstitutionSwitch(newInstitutionId: string) {
     setSelectedInstitutionId(newInstitutionId);
     setSelectedClassId("");
+    setSelectedDepartment("");
     setShowForm(false);
     setEditingStudentId(null);
     setNotice(null);
@@ -472,7 +488,6 @@ export default function StudentsManagementPage() {
     if (cls && cls.default_monthly_fee && cls.default_monthly_fee > 0) {
       return String(cls.default_monthly_fee);
     }
-    // Fallback: check if another active student in this class already has a monthly fee
     const peerWithFee = students.find(
       (s) => s.class_id === targetClassId && Number(s.monthly_fee || 0) > 0
     );
@@ -499,6 +514,7 @@ export default function StudentsManagementPage() {
     setAdmissionDate(new Date().toISOString().slice(0, 10));
     setGender("Male");
     setClassId(initialCls);
+    setDepartment(selectedDepartment || "");
     setRollNo("");
     setGuardianPhone("");
     setEmail("");
@@ -527,6 +543,7 @@ export default function StudentsManagementPage() {
     setAdmissionDate(st.admission_date ? st.admission_date.slice(0, 10) : "");
     setGender(st.gender || "Male");
     setClassId(st.class_id || "");
+    setDepartment(st.department || "");
     setRollNo(st.roll_no || "");
     setGuardianPhone(st.guardian_phone || st.phone || "");
     setEmail(st.email || "");
@@ -613,6 +630,7 @@ export default function StudentsManagementPage() {
 
     const optionalFields: Array<[string, unknown]> = [
       ["father_name", fatherName.trim() || null],
+      ["department", department.trim() || null],
       ["roll_no", rollNo.trim() || null],
       ["username", username.trim().toLowerCase() || null],
       ["portal_password", portalPassword.trim() || null],
@@ -814,7 +832,6 @@ export default function StudentsManagementPage() {
           }
         }
 
-        // Auto-post the student's first monthly fee bill to fee_records (synced with Student Portal)
         let firstBillReceipt: string | null = null;
         if (
           insertedStudentId &&
@@ -955,6 +972,12 @@ export default function StudentsManagementPage() {
   const filteredStudents = students.filter((st) => {
     if (selectedClassId && st.class_id !== selectedClassId) return false;
     if (
+      selectedDepartment &&
+      (st.department || "").toLowerCase() !== selectedDepartment.toLowerCase()
+    ) {
+      return false;
+    }
+    if (
       selectedGender &&
       (st.gender || "").toLowerCase() !== selectedGender.toLowerCase()
     ) {
@@ -979,6 +1002,7 @@ export default function StudentsManagementPage() {
         st.cnic_bform,
         st.email,
         st.username,
+        st.department,
         classLabel(st.class_id),
       ]
         .filter(Boolean)
@@ -1004,6 +1028,7 @@ export default function StudentsManagementPage() {
       "Age",
       "Gender",
       "Class_Section",
+      "Department",
       "Monthly_Fee",
       "Guardian_Phone",
       "B_Form_CNIC",
@@ -1026,6 +1051,7 @@ export default function StudentsManagementPage() {
       `"${calculateAge(st.date_of_birth)}"`,
       `"${(st.gender || "").replace(/"/g, '""')}"`,
       `"${classLabel(st.class_id).replace(/"/g, '""')}"`,
+      `"${(st.department || "").replace(/"/g, '""')}"`,
       `"${String(st.monthly_fee || 0)}"`,
       `"${(st.guardian_phone || st.phone || "").replace(/"/g, '""')}"`,
       `"${(st.cnic_bform || "").replace(/"/g, '""')}"`,
@@ -1048,6 +1074,7 @@ export default function StudentsManagementPage() {
         '"14 yrs"',
         '"Male"',
         `"${clsName}"`,
+        '"Pre-Medical"',
         '"4500"',
         '"0300-1234567"',
         '"15302-1234567-1"',
@@ -1151,6 +1178,7 @@ export default function StudentsManagementPage() {
       const idxDob = colIndex("date_of_birth");
       const idxGender = colIndex("gender");
       const idxClass = colIndex("class_section");
+      const idxDept = colIndex("department");
       const idxFee = colIndex("monthly_fee");
       const idxPhone = colIndex("guardian_phone");
       const idxCnic = colIndex("b_form_cnic");
@@ -1177,6 +1205,7 @@ export default function StudentsManagementPage() {
         const dobVal = normalizeExcelDate(getVal(idxDob));
         const genVal = getVal(idxGender);
         const clsText = getVal(idxClass);
+        const deptVal = getVal(idxDept);
         const feeVal = Math.max(0, Number(getVal(idxFee)) || 0);
         const phoneVal = getVal(idxPhone);
         const cnicVal = getVal(idxCnic);
@@ -1227,6 +1256,7 @@ export default function StudentsManagementPage() {
 
         const extras: Array<[string, unknown]> = [
           ["father_name", fName || null],
+          ["department", deptVal || existing?.department || null],
           ["roll_no", rNo || null],
           ["cnic_bform", cnicVal || null],
           ["blood_group", bloodVal || null],
@@ -1525,9 +1555,9 @@ export default function StudentsManagementPage() {
       { label: "Adm No", x: 46 },
       { label: "Student Name", x: 46 + Math.round(innerWidth * 0.12) },
       { label: "Father Name", x: 46 + Math.round(innerWidth * 0.30) },
-      { label: "Class / Section", x: 46 + Math.round(innerWidth * 0.47) },
-      { label: "Portal Username", x: 46 + Math.round(innerWidth * 0.62) },
-      { label: "Login Password", x: 46 + Math.round(innerWidth * 0.80) },
+      { label: "Class / Dept", x: 46 + Math.round(innerWidth * 0.47) },
+      { label: "Portal Username", x: 46 + Math.round(innerWidth * 0.64) },
+      { label: "Login Password", x: 46 + Math.round(innerWidth * 0.81) },
     ];
 
     ctx.textAlign = "left";
@@ -1560,7 +1590,11 @@ export default function StudentsManagementPage() {
         ctx.fillStyle = "#4a3b28";
         ctx.font = "500 12.5px system-ui, -apple-system, sans-serif";
         ctx.fillText(st.father_name || st.guardian_name || "—", cols[2].x, y + 23);
-        ctx.fillText(classLabel(st.class_id), cols[3].x, y + 23);
+        ctx.fillText(
+          `${classLabel(st.class_id)}${st.department ? ` (${st.department})` : ""}`,
+          cols[3].x,
+          y + 23
+        );
 
         ctx.fillStyle = "#1e5b3f";
         ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
@@ -1680,13 +1714,13 @@ export default function StudentsManagementPage() {
 
     const cols = [
       { label: "Adm No", x: 44 },
-      { label: "Student Name", x: 44 + Math.round(innerWidth * 0.11) },
-      { label: "Father Name", x: 44 + Math.round(innerWidth * 0.28) },
-      { label: "Date of Birth", x: 44 + Math.round(innerWidth * 0.45) },
-      { label: "Gender", x: 44 + Math.round(innerWidth * 0.56) },
-      { label: "Class", x: 44 + Math.round(innerWidth * 0.64) },
-      { label: "Monthly Fee", x: 44 + Math.round(innerWidth * 0.76) },
-      { label: "Guardian Phone", x: 44 + Math.round(innerWidth * 0.87) },
+      { label: "Student Name", x: 44 + Math.round(innerWidth * 0.10) },
+      { label: "Father Name", x: 44 + Math.round(innerWidth * 0.25) },
+      { label: "Class", x: 44 + Math.round(innerWidth * 0.40) },
+      { label: "Department", x: 44 + Math.round(innerWidth * 0.51) },
+      { label: "Gender", x: 44 + Math.round(innerWidth * 0.65) },
+      { label: "Monthly Fee", x: 44 + Math.round(innerWidth * 0.74) },
+      { label: "Guardian Phone", x: 44 + Math.round(innerWidth * 0.86) },
     ];
 
     ctx.textAlign = "left";
@@ -1719,9 +1753,15 @@ export default function StudentsManagementPage() {
         ctx.fillStyle = "#4a3b28";
         ctx.font = "500 12.5px system-ui, -apple-system, sans-serif";
         ctx.fillText(st.father_name || st.guardian_name || "—", cols[2].x, y + 22);
-        ctx.fillText(formatDateDisplay(st.date_of_birth), cols[3].x, y + 22);
-        ctx.fillText(st.gender || "—", cols[4].x, y + 22);
-        ctx.fillText(classLabel(st.class_id), cols[5].x, y + 22);
+        ctx.fillText(classLabel(st.class_id), cols[3].x, y + 22);
+
+        ctx.fillStyle = "#735318";
+        ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.department || "—", cols[4].x, y + 22);
+
+        ctx.fillStyle = "#4a3b28";
+        ctx.font = "500 12px system-ui, -apple-system, sans-serif";
+        ctx.fillText(st.gender || "—", cols[5].x, y + 22);
 
         ctx.fillStyle = "#1e5b3f";
         ctx.font = "700 12px system-ui, -apple-system, sans-serif";
@@ -1857,7 +1897,7 @@ export default function StudentsManagementPage() {
         }
         @media (min-width: 1024px) {
           .zst-filter-grid {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(5, minmax(0, 1fr));
           }
         }
         .zst-form-grid {
@@ -1950,7 +1990,7 @@ export default function StudentsManagementPage() {
               </div>
               <h1 style={titleStyle}>Student Directory & Class Rosters</h1>
               <p style={subtitleStyle}>
-                Admit students with their fixed monthly class fee, upload records from Excel, or export class rosters & credentials.
+                Admit students with their class, department, and fixed monthly fee, upload records from Excel, or export class rosters & credentials.
               </p>
             </div>
             <Link href="/" style={backBtn}>
@@ -2023,7 +2063,7 @@ export default function StudentsManagementPage() {
             }}
           >
             <span>
-              Want to prepare or edit student records in Excel first? Download the spreadsheet template (includes <strong>Monthly_Fee</strong>), fill it in, and click <strong>Add Student Records</strong> above.
+              Want to prepare or edit student records in Excel first? Download the spreadsheet template (includes <strong>Department</strong> &amp; <strong>Monthly_Fee</strong>), fill it in, and click <strong>Add Student Records</strong> above.
             </span>
             <button
               type="button"
@@ -2132,7 +2172,7 @@ export default function StudentsManagementPage() {
                   </span>
                 </h2>
                 <p style={mutedText}>
-                  Set the student&apos;s class, monthly fee, and login credentials. Their monthly fee is used automatically for monthly fee slip generation.
+                  Set the student&apos;s class, department, monthly fee, and login credentials. Their monthly fee is used automatically for monthly fee slip generation.
                 </p>
               </div>
               <button type="button" onClick={resetForm} style={backBtn}>
@@ -2199,6 +2239,22 @@ export default function StudentsManagementPage() {
                     {classes.map((cls) => (
                       <option key={cls.id} value={cls.id}>
                         {cls.name} {cls.section ? `- ${cls.section}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={labelStyle}>
+                  Department
+                  <select
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                    style={inputStyle}
+                  >
+                    <option value="">Select Department (Optional)</option>
+                    {DEPARTMENTS.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
                       </option>
                     ))}
                   </select>
@@ -2437,7 +2493,7 @@ export default function StudentsManagementPage() {
               <span>Filter Class Roster & Search Students</span>
             </h2>
             <p style={mutedText}>
-              Choose a specific class below before downloading the <strong>Student Award List</strong>, <strong>Username & Password PDF</strong>, or <strong>Class Excel Sheet</strong>.
+              Choose a class and/or department below before downloading the <strong>Student Award List</strong>, <strong>Username & Password PDF</strong>, or <strong>Class Excel Sheet</strong>.
             </p>
           </div>
 
@@ -2453,6 +2509,22 @@ export default function StudentsManagementPage() {
                 {classes.map((cls) => (
                   <option key={cls.id} value={cls.id}>
                     {cls.name} {cls.section ? `- ${cls.section}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={labelStyle}>
+              Filter by Department
+              <select
+                value={selectedDepartment}
+                onChange={(e) => setSelectedDepartment(e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">All Departments</option>
+                {DEPARTMENTS.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
                   </option>
                 ))}
               </select>
@@ -2486,7 +2558,7 @@ export default function StudentsManagementPage() {
             </label>
 
             <label style={labelStyle}>
-              Search Student / Father / Username
+              Search Student / Father / Dept
               <div style={{ position: "relative", marginTop: 5 }}>
                 <Search
                   size={15}
@@ -2497,7 +2569,7 @@ export default function StudentsManagementPage() {
                   type="search"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Name, Father, Adm No, Username..."
+                  placeholder="Name, Dept, Adm No..."
                   style={{ ...inputStyle, marginTop: 0, paddingLeft: 34 }}
                 />
               </div>
@@ -2511,11 +2583,11 @@ export default function StudentsManagementPage() {
             <div>
               <h2 style={{ ...sectionHeading, margin: 0 }}>
                 {selectedClassObj
-                  ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""} — Student Directory (${filteredStudents.length})`
-                  : `All Enrolled Students (${filteredStudents.length})`}
+                  ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}${selectedDepartment ? ` — ${selectedDepartment}` : ""} — Student Directory (${filteredStudents.length})`
+                  : `${selectedDepartment ? `${selectedDepartment} — ` : ""}All Enrolled Students (${filteredStudents.length})`}
               </h2>
               <p style={{ ...mutedText, marginTop: 4 }}>
-                Official ZAMORA Student Nominal Roll, Monthly Fee &amp; Portal Access • Session 2026-2027
+                Official ZAMORA Student Nominal Roll, Department, Monthly Fee &amp; Portal Access • Session 2026-2027
               </p>
             </div>
 
@@ -2566,7 +2638,7 @@ export default function StudentsManagementPage() {
                       <th style={thStyle}>Adm / Roll No</th>
                       <th style={thStyle}>Student Name</th>
                       <th style={thStyle}>Father Name</th>
-                      <th style={thStyle}>Class</th>
+                      <th style={thStyle}>Class &amp; Dept</th>
                       <th style={thStyle}>Monthly Fee</th>
                       <th style={thStyle}>Login Username & Password</th>
                       <th style={thStyle}>Status</th>
@@ -2603,7 +2675,12 @@ export default function StudentsManagementPage() {
                             {st.father_name || st.guardian_name || "—"}
                           </td>
                           <td style={tdStyle}>
-                            <span style={classPill}>{classLabel(st.class_id)}</span>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                              <span style={classPill}>{classLabel(st.class_id)}</span>
+                              {st.department && (
+                                <span style={deptPill}>{st.department}</span>
+                              )}
+                            </div>
                           </td>
                           <td style={tdStyle}>
                             {st.monthly_fee > 0 ? (
@@ -2694,10 +2771,11 @@ export default function StudentsManagementPage() {
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6, marginTop: 10, padding: "8px 10px", background: "#faf6ed", borderRadius: 10, border: "1px solid #eadec6", fontSize: 12 }}>
                         <div>
                           <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
-                            Class & Gender
+                            Class &amp; Department
                           </span>
                           <strong>
-                            {classLabel(st.class_id)} {st.gender ? `• ${st.gender}` : ""}
+                            {classLabel(st.class_id)}
+                            {st.department ? ` • ${st.department}` : ""}
                           </strong>
                         </div>
                         <div>
@@ -2781,6 +2859,7 @@ export default function StudentsManagementPage() {
                   </h3>
                   <span style={{ fontSize: 13, color: "#6d5c46" }}>
                     {viewingStudent.admission_no} • {classLabel(viewingStudent.class_id)}
+                    {viewingStudent.department ? ` • ${viewingStudent.department}` : ""}
                   </span>
                 </div>
                 <button
@@ -2797,6 +2876,10 @@ export default function StudentsManagementPage() {
                 <div>
                   <span style={modalFieldLabel}>Father / Guardian Name</span>
                   <strong>{viewingStudent.father_name || viewingStudent.guardian_name || "—"}</strong>
+                </div>
+                <div>
+                  <span style={modalFieldLabel}>Department</span>
+                  <strong>{viewingStudent.department || "—"}</strong>
                 </div>
                 <div>
                   <span style={modalFieldLabel}>Monthly / Annual Fee</span>
@@ -3237,6 +3320,17 @@ const classPill: React.CSSProperties = {
   color: "#735318",
   fontWeight: 700,
   fontSize: 12,
+};
+
+const deptPill: React.CSSProperties = {
+  display: "inline-block",
+  padding: "3px 9px",
+  borderRadius: 999,
+  background: "#eef3fa",
+  border: "1px solid #c5d6eb",
+  color: "#1e3a63",
+  fontWeight: 700,
+  fontSize: 11,
 };
 
 const statusActiveBadge: React.CSSProperties = {
