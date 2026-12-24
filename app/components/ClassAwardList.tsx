@@ -24,6 +24,7 @@ type StudentRow = {
   admission_no: string;
   roll_no?: string | null;
   class_id: string | null;
+  department?: string | null;
 };
 
 type ExamResultRow = {
@@ -83,6 +84,7 @@ export default function ClassAwardList({
 
   const [selectedClassId, setSelectedClassId] = useState<string>(initialClassId);
   const [selectedExamId, setSelectedExamId] = useState<string>(initialExamId);
+  const [selectedDepartment, setSelectedDepartment] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -159,6 +161,10 @@ export default function ClassAwardList({
         admission_no: String(r.admission_no ?? ""),
         roll_no: r.roll_no != null ? String(r.roll_no) : null,
         class_id: r.class_id != null ? String(r.class_id) : null,
+        department:
+          r.department != null && String(r.department).trim()
+            ? String(r.department).trim()
+            : null,
       }));
 
       setClasses(loadedClasses);
@@ -196,12 +202,34 @@ export default function ClassAwardList({
     [examinations, selectedExamId]
   );
 
+  const availableDepartments = useMemo(() => {
+    const deptSet = new Set<string>();
+    students
+      .filter((s) => !selectedClassId || s.class_id === selectedClassId)
+      .forEach((s) => {
+        if (s.department) deptSet.add(s.department);
+      });
+    return Array.from(deptSet).sort((a, b) => a.localeCompare(b));
+  }, [students, selectedClassId]);
+
+  useEffect(() => {
+    if (selectedDepartment && !availableDepartments.includes(selectedDepartment)) {
+      setSelectedDepartment("");
+    }
+  }, [availableDepartments, selectedDepartment]);
+
   const { subjects, rankedRows } = useMemo(() => {
     if (!selectedClassId) {
       return { subjects: [] as string[], rankedRows: [] as RankedStudent[] };
     }
 
-    const classStudents = students.filter((s) => s.class_id === selectedClassId);
+    const classStudents = students.filter((s) => {
+      if (s.class_id !== selectedClassId) return false;
+      if (selectedDepartment && (s.department || "") !== selectedDepartment) {
+        return false;
+      }
+      return true;
+    });
     const classStudentIds = new Set(classStudents.map((s) => s.id));
 
     const relevantResults = results.filter((r) => {
@@ -273,12 +301,13 @@ export default function ClassAwardList({
     }
 
     return { subjects: subjectList, rankedRows: computed };
-  }, [students, results, selectedClassId, selectedExamId]);
+  }, [students, results, selectedClassId, selectedExamId, selectedDepartment]);
 
   function handleDownloadCsv() {
     const classTitle = activeClass
       ? `${activeClass.name}${activeClass.section ? `-${activeClass.section}` : ""}`
       : "Class";
+    const deptSuffix = selectedDepartment ? `_${selectedDepartment}` : "";
     const examTitle = activeExam ? activeExam.name : "All_Exams";
 
     const headers = [
@@ -287,6 +316,7 @@ export default function ClassAwardList({
       "Roll_No",
       "Student_Name",
       "Father_Name",
+      "Department",
       ...subjects,
       "Obtained_Marks",
       "Total_Marks",
@@ -300,6 +330,7 @@ export default function ClassAwardList({
       `"${(row.student.roll_no || "").replace(/"/g, '""')}"`,
       `"${(row.student.full_name || "Unnamed").replace(/"/g, '""')}"`,
       `"${(row.student.father_name || row.student.guardian_name || "—").replace(/"/g, '""')}"`,
+      `"${(row.student.department || "—").replace(/"/g, '""')}"`,
       ...subjects.map((subj) =>
         row.subjectScores[subj] ? String(row.subjectScores[subj].obtained) : "—"
       ),
@@ -315,7 +346,7 @@ export default function ClassAwardList({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${institutionName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_${classTitle}_${examTitle}_Award_List.csv`;
+    link.download = `${institutionName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_${classTitle}${deptSuffix}_${examTitle}_Award_List.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -326,10 +357,11 @@ export default function ClassAwardList({
     const classTitle = activeClass
       ? `${activeClass.name}${activeClass.section ? ` (${activeClass.section})` : ""}`
       : "Selected Class";
+    const deptLabel = selectedDepartment ? `   |   Department: ${selectedDepartment}` : "";
     const examTitle = activeExam
       ? `${activeExam.name.toUpperCase()} — CLASS AWARD LIST`
       : "OFFICIAL CLASS AWARD LIST";
-    const cleanFilename = `${institutionName}_${classTitle}_Award_List`
+    const cleanFilename = `${institutionName}_${classTitle}${selectedDepartment ? `_${selectedDepartment}` : ""}_Award_List`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -340,7 +372,7 @@ export default function ClassAwardList({
     const footerBlockHeight = 76;
     const contentHeight =
       headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
-    const width = Math.max(1260, 760 + subjects.length * 85, Math.round(contentHeight * 1.44));
+    const width = Math.max(1340, 860 + subjects.length * 85, Math.round(contentHeight * 1.44));
     const height = contentHeight;
 
     const scale = 2;
@@ -374,7 +406,7 @@ export default function ClassAwardList({
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      `Class: ${classTitle}   |   Session: ${activeExam?.academic_year || "2026-2027"}   |   Total Students: ${rankedRows.length}`,
+      `Class: ${classTitle}${deptLabel}   |   Session: ${activeExam?.academic_year || "2026-2027"}   |   Total Students: ${rankedRows.length}`,
       width / 2,
       90
     );
@@ -394,7 +426,7 @@ export default function ClassAwardList({
     ctx.lineWidth = 1;
     ctx.strokeRect(32, tableTop, innerWidth, tableHeaderHeight);
 
-    const fixedLeftWidth = 430;
+    const fixedLeftWidth = 535;
     const fixedRightWidth = 250;
     const subjectAreaWidth = Math.max(innerWidth - fixedLeftWidth - fixedRightWidth, 120);
     const subjStep = subjects.length > 0 ? subjectAreaWidth / subjects.length : 0;
@@ -403,9 +435,10 @@ export default function ClassAwardList({
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "700 12px system-ui, -apple-system, sans-serif";
     ctx.fillText("Pos", 44, tableTop + 21);
-    ctx.fillText("Adm / Roll", 95, tableTop + 21);
-    ctx.fillText("Student Name", 185, tableTop + 21);
-    ctx.fillText("Father Name", 325, tableTop + 21);
+    ctx.fillText("Adm / Roll", 92, tableTop + 21);
+    ctx.fillText("Student Name", 180, tableTop + 21);
+    ctx.fillText("Father Name", 315, tableTop + 21);
+    ctx.fillText("Department", 445, tableTop + 21);
 
     subjects.forEach((subj, idx) => {
       const x = 32 + fixedLeftWidth + idx * subjStep;
@@ -422,7 +455,7 @@ export default function ClassAwardList({
     if (rankedRows.length === 0) {
       ctx.fillStyle = "#7c6b56";
       ctx.font = "500 13px system-ui, -apple-system, sans-serif";
-      ctx.fillText("No students enrolled in this class yet.", 44, y + 22);
+      ctx.fillText("No students enrolled matching this filter.", 44, y + 22);
       y += rowHeight;
     } else {
       rankedRows.forEach((row) => {
@@ -440,25 +473,35 @@ export default function ClassAwardList({
         ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
         ctx.fillText(
           row.student.roll_no ? `#${row.student.roll_no}` : row.student.admission_no || "—",
-          95,
+          92,
           y + 22
         );
 
         ctx.fillStyle = "#2b2115";
         ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText((row.student.full_name || "Unnamed").slice(0, 20), 185, y + 22);
+        ctx.fillText((row.student.full_name || "Unnamed").slice(0, 19), 180, y + 22);
 
         ctx.fillStyle = "#4a3b28";
         ctx.font = "500 12px system-ui, -apple-system, sans-serif";
         ctx.fillText(
-          (row.student.father_name || row.student.guardian_name || "—").slice(0, 18),
-          325,
+          (row.student.father_name || row.student.guardian_name || "—").slice(0, 17),
+          315,
+          y + 22
+        );
+
+        ctx.fillStyle = "#2c5282";
+        ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          (row.student.department || "—").slice(0, 14),
+          445,
           y + 22
         );
 
         subjects.forEach((subj, idx) => {
           const x = 32 + fixedLeftWidth + idx * subjStep;
           const sc = row.subjectScores[subj];
+          ctx.fillStyle = "#4a3b28";
+          ctx.font = "500 12px system-ui, -apple-system, sans-serif";
           ctx.fillText(sc ? String(sc.obtained) : "—", x, y + 22);
         });
 
@@ -489,6 +532,7 @@ export default function ClassAwardList({
     ctx.lineTo(width - 32, footerY);
     ctx.stroke();
 
+    ctx.textAlign = "left";
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 12px system-ui, -apple-system, sans-serif";
     ctx.fillText(
@@ -588,7 +632,7 @@ export default function ClassAwardList({
           </div>
           <h2 style={headingStyle}>
             {activeClass
-              ? `${activeClass.name}${activeClass.section ? ` (${activeClass.section})` : ""} — Class Award List`
+              ? `${activeClass.name}${activeClass.section ? ` (${activeClass.section})` : ""}${selectedDepartment ? ` · ${selectedDepartment}` : ""} — Class Award List`
               : "Select a Class to View Award List"}
           </h2>
           <p style={subStyle}>
@@ -629,7 +673,7 @@ export default function ClassAwardList({
         </div>
       </div>
 
-      {/* CLASS & EXAMINATION SELECTORS */}
+      {/* CLASS, DEPARTMENT & EXAMINATION SELECTORS */}
       <div className="no-print" style={selectorBarStyle}>
         <label style={labelStyle}>
           Select Class *
@@ -642,6 +686,22 @@ export default function ClassAwardList({
             {classes.map((cls) => (
               <option key={cls.id} value={cls.id}>
                 {cls.name} {cls.section ? `- ${cls.section}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label style={labelStyle}>
+          Filter by Department
+          <select
+            value={selectedDepartment}
+            onChange={(e) => setSelectedDepartment(e.target.value)}
+            style={inputStyle}
+          >
+            <option value="">All Departments</option>
+            {availableDepartments.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
               </option>
             ))}
           </select>
@@ -679,17 +739,18 @@ export default function ClassAwardList({
         </div>
       ) : rankedRows.length === 0 ? (
         <div style={{ padding: "24px", textAlign: "center", color: "#7a6850" }}>
-          <p style={{ margin: 0, fontWeight: 600 }}>No students found in this class.</p>
+          <p style={{ margin: 0, fontWeight: 600 }}>No students found matching the selected filters.</p>
         </div>
       ) : (
         <div style={{ width: "100%", overflowX: "auto", border: "1px solid #eadec6", borderRadius: 12 }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 780 }}>
             <thead>
               <tr style={{ background: "#f7f2e7" }}>
                 <th style={thStyle}>Position</th>
                 <th style={thStyle}>Adm / Roll</th>
                 <th style={thStyle}>Student Name</th>
                 <th style={thStyle}>Father Name</th>
+                <th style={thStyle}>Department</th>
                 {subjects.map((subj) => (
                   <th key={subj} style={thStyle}>
                     {subj}
@@ -746,6 +807,13 @@ export default function ClassAwardList({
                     </td>
                     <td style={tdStyle}>
                       {row.student.father_name || row.student.guardian_name || "—"}
+                    </td>
+                    <td style={tdStyle}>
+                      {row.student.department ? (
+                        <span style={deptPill}>{row.student.department}</span>
+                      ) : (
+                        <span style={{ color: "#a0907a" }}>—</span>
+                      )}
                     </td>
                     {subjects.map((subj) => {
                       const sc = row.subjectScores[subj];
@@ -902,6 +970,17 @@ const rankTopStyle: React.CSSProperties = {
 const rankNormalStyle: React.CSSProperties = {
   background: "#f5f1e8",
   color: "#5c4d3c",
+};
+
+const deptPill: React.CSSProperties = {
+  display: "inline-block",
+  padding: "2px 8px",
+  borderRadius: 999,
+  background: "#eef4ff",
+  border: "1px solid #c7d9fc",
+  color: "#2c5282",
+  fontWeight: 700,
+  fontSize: 11.5,
 };
 
 const gradePill: React.CSSProperties = {
