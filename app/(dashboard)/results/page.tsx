@@ -63,6 +63,7 @@ type Student = {
   full_name: string | null;
   admission_no: string;
   class_id: string | null;
+  department?: string | null;
   institution_id?: string | null;
 };
 
@@ -125,6 +126,7 @@ export default function ResultsPage() {
   // Active Filter & Excel Sync Context
   const [selectedExamId, setSelectedExamId] = useState("");
   const [selectedClassId, setSelectedClassId] = useState("");
+  const [selectedDepartment, setSelectedDepartment] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
 
   // Multi-Subject Selection & Custom Subject State
@@ -226,7 +228,7 @@ export default function ResultsPage() {
         .order("exam_date", { ascending: true }),
       supabase
         .from("students")
-        .select("id, full_name, admission_no, class_id, institution_id")
+        .select("id, full_name, admission_no, class_id, department, institution_id")
         .eq("institution_id", targetInstitutionId)
         .order("full_name"),
     ]);
@@ -288,7 +290,10 @@ export default function ResultsPage() {
       const loadedClasses = classRes.data || [];
       const loadedExams = examRes.data || [];
       const loadedSchedules = scheduleRes.data || [];
-      const loadedStudents = studentRes.data || [];
+      const loadedStudents = ((studentRes.data || []) as Student[]).map((s) => ({
+        ...s,
+        department: s.department && s.department.trim() ? s.department.trim() : null,
+      }));
 
       setClasses(loadedClasses);
       setExaminations(loadedExams);
@@ -301,6 +306,7 @@ export default function ResultsPage() {
         setSelectedExamId(firstExamId);
         setFormExamId(firstExamId);
         setSelectedClassId("");
+        setSelectedDepartment("");
         setFormStudentId("");
 
         const scheduledForExam = loadedSchedules
@@ -412,6 +418,7 @@ export default function ResultsPage() {
     cancelSingleEdit();
     setCustomSubjectsList([]);
     setSubjectDrafts({});
+    setSelectedDepartment("");
     setSearchTerm("");
     setNotice(null);
     await loadData(newInstitutionId, false);
@@ -447,6 +454,14 @@ export default function ResultsPage() {
     setFormExamId(data.id);
     return data.id;
   }
+
+  const departmentOptions = Array.from(
+    new Set(
+      students
+        .map((s) => (s.department || "").trim())
+        .filter((d) => d.length > 0)
+    )
+  ).sort((a, b) => a.localeCompare(b));
 
   const selectedExam = examinations.find((e) => e.id === selectedExamId) || null;
   const selectedClassObj = classes.find((c) => c.id === selectedClassId) || null;
@@ -899,10 +914,19 @@ export default function ResultsPage() {
     const classLabel = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
       : "All-Classes";
+    const deptSuffix = selectedDepartment ? `_${selectedDepartment.replace(/\s+/g, "_")}` : "";
 
-    const targetStudents = selectedClassId
-      ? students.filter((s) => s.class_id === selectedClassId)
-      : students;
+    const targetStudents = students.filter((s) => {
+      if (selectedClassId && s.class_id !== selectedClassId) return false;
+      if (
+        selectedDepartment &&
+        (s.department || "").trim().toLowerCase() !==
+          selectedDepartment.trim().toLowerCase()
+      ) {
+        return false;
+      }
+      return true;
+    });
 
     const subjectsList =
       selectedSubjects.length > 0
@@ -914,6 +938,7 @@ export default function ResultsPage() {
     const headers = [
       "Admission_No",
       "Student_Name",
+      "Department",
       "Subject",
       "MCQs_Marks",
       "Theory_Marks",
@@ -944,6 +969,7 @@ export default function ResultsPage() {
             rows.push([
               `"${(st.admission_no || "").replace(/"/g, '""')}"`,
               `"${(st.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
+              `"${(st.department || "").replace(/"/g, '""')}"`,
               `"${subjName.replace(/"/g, '""')}"`,
               String(existing.mcqs_marks ?? 0),
               String(existing.theory_marks ?? existing.obtained_marks),
@@ -954,6 +980,7 @@ export default function ResultsPage() {
             rows.push([
               `"${(st.admission_no || "").replace(/"/g, '""')}"`,
               `"${(st.full_name || "Unnamed Student").replace(/"/g, '""')}"`,
+              `"${(st.department || "").replace(/"/g, '""')}"`,
               `"${subjName.replace(/"/g, '""')}"`,
               "",
               "",
@@ -965,7 +992,7 @@ export default function ResultsPage() {
       }
     } else {
       for (const subjName of subjectsList) {
-        rows.push(['"ADM-001"', '"Student Name"', `"${subjName}"`, "20", "65", "100", "85"]);
+        rows.push(['"ADM-001"', '"Student Name"', '"General"', `"${subjName}"`, "20", "65", "100", "85"]);
       }
     }
 
@@ -976,7 +1003,7 @@ export default function ResultsPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${examFilePrefix}_${classLabel}_${subjectsList.length}_Subjects_Results.csv`;
+    link.download = `${examFilePrefix}_${classLabel}${deptSuffix}_${subjectsList.length}_Subjects_Results.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -984,7 +1011,7 @@ export default function ResultsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel Result Sheet for ${subjectsList.length} subject(s) (${classLabel}). Fill marks offline on your laptop, save, and click "Choose File & Upload"!`,
+      text: `Downloaded Excel Result Sheet for ${subjectsList.length} subject(s) (${classLabel}${selectedDepartment ? ` • ${selectedDepartment}` : ""}). Fill marks offline on your laptop, save, and click "Choose File & Upload"!`,
     });
   }
 
@@ -1056,8 +1083,10 @@ export default function ResultsPage() {
       }
 
       const headerCols = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
-      const has7Cols =
-        headerCols.some((h) => h.includes("mcq")) || headerCols.length >= 7;
+      const hasDeptCol = headerCols.some((h) => h.includes("department"));
+      const hasMcqCol =
+        headerCols.some((h) => h.includes("mcq")) ||
+        headerCols.length >= (hasDeptCol ? 8 : 7);
 
       const dataLines = lines.slice(1);
       let processedCount = 0;
@@ -1068,18 +1097,19 @@ export default function ResultsPage() {
         const cols = parseCsvLine(line);
         const admNo = (cols[0] || "").trim();
         const stName = (cols[1] || "").trim();
-        const subj = (cols[2] || "").trim();
+        const offset = hasDeptCol ? 1 : 0;
+        const subj = (cols[2 + offset] || "").trim();
 
         let mcqs = 0;
         let theory = 0;
         let total = 100;
         let obtained: number | null = null;
 
-        if (has7Cols) {
-          const rawMcqs = (cols[3] || "").trim();
-          const rawTheory = (cols[4] || "").trim();
-          const rawTotal = (cols[5] || "").trim();
-          const rawObtained = (cols[6] || "").trim();
+        if (hasMcqCol) {
+          const rawMcqs = (cols[3 + offset] || "").trim();
+          const rawTheory = (cols[4 + offset] || "").trim();
+          const rawTotal = (cols[5 + offset] || "").trim();
+          const rawObtained = (cols[6 + offset] || "").trim();
 
           if (rawMcqs === "" && rawTheory === "" && rawObtained === "") {
             skippedBlankMarks++;
@@ -1092,8 +1122,8 @@ export default function ResultsPage() {
           obtained =
             rawObtained !== "" ? Number(rawObtained) : mcqs + theory;
         } else {
-          const rawTotal = (cols[3] || "").trim();
-          const rawObtained = (cols[4] || "").trim();
+          const rawTotal = (cols[3 + offset] || "").trim();
+          const rawObtained = (cols[4 + offset] || "").trim();
           if (rawObtained === "") {
             skippedBlankMarks++;
             continue;
@@ -1216,16 +1246,17 @@ export default function ResultsPage() {
     const classLabel = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
       : "All Classes";
+    const deptLabel = selectedDepartment || "All Departments";
     const examTitle = selectedExam
       ? `${selectedExam.name.toUpperCase()} — RESULT GAZETTE`
       : "OFFICIAL EXAMINATION RESULT GAZETTE";
     const academicSession = selectedExam?.academic_year || "2026-2027";
-    const cleanFilename = `${selectedExam ? selectedExam.name : "Examination"}_${classLabel}_Results_Landscape`
+    const cleanFilename = `${selectedExam ? selectedExam.name : "Examination"}_${classLabel}${selectedDepartment ? `_${selectedDepartment}` : ""}_Results_Landscape`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
     const rowsToRender = filteredResults;
-    const rowHeight = 34;
+    const rowHeight = 36;
     const headerBlockHeight = 148;
     const tableHeaderHeight = 34;
     const bodyRowsCount = Math.max(rowsToRender.length, 1);
@@ -1266,7 +1297,7 @@ export default function ResultsPage() {
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      `Class: ${classLabel}   |   Session: ${academicSession}   |   Entries: ${rowsToRender.length}   |   Class Avg: ${averagePercentage}%`,
+      `Class: ${classLabel}   |   Department: ${deptLabel}   |   Session: ${academicSession}   |   Entries: ${rowsToRender.length}   |   Avg: ${averagePercentage}%`,
       width / 2,
       90
     );
@@ -1289,10 +1320,10 @@ export default function ResultsPage() {
     const cols = [
       { label: "Adm No", x: 46 },
       { label: "Student Name", x: 46 + Math.round(innerWidth * 0.11) },
-      { label: "Class", x: 46 + Math.round(innerWidth * 0.30) },
-      { label: "Subject", x: 46 + Math.round(innerWidth * 0.42) },
-      { label: "MCQs", x: 46 + Math.round(innerWidth * 0.58) },
-      { label: "Theory", x: 46 + Math.round(innerWidth * 0.66) },
+      { label: "Class / Dept", x: 46 + Math.round(innerWidth * 0.29) },
+      { label: "Subject", x: 46 + Math.round(innerWidth * 0.44) },
+      { label: "MCQs", x: 46 + Math.round(innerWidth * 0.59) },
+      { label: "Theory", x: 46 + Math.round(innerWidth * 0.67) },
       { label: "Obtained / Total", x: 46 + Math.round(innerWidth * 0.75) },
       { label: "Grade", x: 46 + Math.round(innerWidth * 0.89) },
     ];
@@ -1313,6 +1344,7 @@ export default function ResultsPage() {
         const pct = (Number(row.obtained_marks) / (Number(row.total_marks) || 1)) * 100;
         const mcqsVal = row.mcqs_marks ?? 0;
         const theoryVal = row.theory_marks ?? row.obtained_marks;
+        const dept = studentDepartment(row.student_id);
 
         ctx.strokeStyle = "#f0e8d8";
         ctx.beginPath();
@@ -1328,8 +1360,13 @@ export default function ResultsPage() {
         ctx.font = "700 13px system-ui, -apple-system, sans-serif";
         ctx.fillText(studentName(row.student_id), cols[1].x, y + 22);
 
-        ctx.font = "400 12.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(studentClassLabel(row.student_id), cols[2].x, y + 22);
+        ctx.fillStyle = "#2b2115";
+        ctx.font = "400 12px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          `${studentClassLabel(row.student_id)}${dept ? ` (${dept})` : ""}`,
+          cols[2].x,
+          y + 22
+        );
 
         ctx.fillStyle = "#735318";
         ctx.font = "700 13px system-ui, -apple-system, sans-serif";
@@ -1469,6 +1506,11 @@ export default function ResultsPage() {
     return students.find((item) => item.id === id)?.admission_no || "—";
   }
 
+  function studentDepartment(id: string) {
+    const dept = students.find((item) => item.id === id)?.department;
+    return dept && dept.trim() ? dept.trim() : null;
+  }
+
   function studentClassLabel(id: string) {
     const student = students.find((item) => item.id === id);
     if (!student?.class_id) return "—";
@@ -1496,21 +1538,35 @@ export default function ResultsPage() {
     return "F";
   }
 
-  const formAvailableStudents = selectedClassId
-    ? students.filter((s) => s.class_id === selectedClassId)
-    : students;
+  const formAvailableStudents = students.filter((s) => {
+    if (selectedClassId && s.class_id !== selectedClassId) return false;
+    if (
+      selectedDepartment &&
+      (s.department || "").trim().toLowerCase() !==
+        selectedDepartment.trim().toLowerCase()
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   const filteredResults = results.filter((r) => {
     if (selectedExamId && r.examination_id !== selectedExamId) return false;
-    if (selectedClassId) {
-      const st = students.find((s) => s.id === r.student_id);
-      if (st?.class_id !== selectedClassId) return false;
+    const st = students.find((s) => s.id === r.student_id);
+    if (selectedClassId && st?.class_id !== selectedClassId) return false;
+    if (
+      selectedDepartment &&
+      (st?.department || "").trim().toLowerCase() !==
+        selectedDepartment.trim().toLowerCase()
+    ) {
+      return false;
     }
     if (searchTerm.trim()) {
       const q = searchTerm.trim().toLowerCase();
       const hay = [
         studentName(r.student_id),
         studentAdmission(r.student_id),
+        studentDepartment(r.student_id) || "",
         examName(r.examination_id),
         r.subject,
       ]
@@ -1569,7 +1625,7 @@ export default function ResultsPage() {
         }
         @media (min-width: 768px) {
           .zres-filter-bar {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
             padding: 16px;
           }
         }
@@ -1854,6 +1910,22 @@ export default function ResultsPage() {
                 ))}
               </select>
             </label>
+
+            <label style={labelStyle}>
+              Filter by Department
+              <select
+                value={selectedDepartment}
+                onChange={(e) => setSelectedDepartment(e.target.value)}
+                style={inputStyle}
+              >
+                <option value="">All Departments</option>
+                {departmentOptions.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           {/* MULTI-SUBJECT SELECTION BOX */}
@@ -1977,6 +2049,7 @@ export default function ResultsPage() {
                   {formAvailableStudents.map((st) => (
                     <option key={st.id} value={st.id}>
                       {st.full_name || "Unnamed"} ({st.admission_no})
+                      {st.department ? ` [${st.department}]` : ""}
                     </option>
                   ))}
                 </select>
@@ -2163,6 +2236,7 @@ export default function ResultsPage() {
                 {selectedClassObj
                   ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
                   : "All Classes"}
+                {selectedDepartment ? ` • ${selectedDepartment}` : ""}
               </p>
             </div>
 
@@ -2177,7 +2251,7 @@ export default function ResultsPage() {
                   type="search"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search student or subject..."
+                  placeholder="Search student, dept, subject..."
                   style={{ ...inputStyle, marginTop: 0, paddingLeft: 34 }}
                 />
               </div>
@@ -2238,6 +2312,7 @@ export default function ResultsPage() {
                       const tone = percentageTone(pct);
                       const mcqsVal = row.mcqs_marks ?? 0;
                       const theoryVal = row.theory_marks ?? row.obtained_marks;
+                      const dept = studentDepartment(row.student_id);
                       return (
                         <tr key={row.id}>
                           <td style={tdStyle}>
@@ -2245,6 +2320,7 @@ export default function ResultsPage() {
                             <div style={{ fontSize: 11.5, color: "#7a6850" }}>
                               {studentAdmission(row.student_id)}
                             </div>
+                            {dept && <span style={deptBadge}>{dept}</span>}
                           </td>
                           <td style={tdStyle}>{studentClassLabel(row.student_id)}</td>
                           <td style={tdStyle}>{examName(row.examination_id)}</td>
@@ -2307,6 +2383,7 @@ export default function ResultsPage() {
                   const tone = percentageTone(pct);
                   const mcqsVal = row.mcqs_marks ?? 0;
                   const theoryVal = row.theory_marks ?? row.obtained_marks;
+                  const dept = studentDepartment(row.student_id);
                   return (
                     <div key={row.id} style={mobileResultCard}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
@@ -2317,6 +2394,11 @@ export default function ResultsPage() {
                           <span style={{ fontSize: 12, color: "#7a6850" }}>
                             {studentAdmission(row.student_id)} • {studentClassLabel(row.student_id)}
                           </span>
+                          {dept && (
+                            <div>
+                              <span style={deptBadge}>{dept}</span>
+                            </div>
+                          )}
                         </div>
                         <span
                           style={{
@@ -2716,6 +2798,18 @@ const tdStyle: React.CSSProperties = {
   fontSize: 13,
   color: "#2b2115",
   borderBottom: "1px solid #f0e8d8",
+};
+
+const deptBadge: React.CSSProperties = {
+  display: "inline-block",
+  marginTop: 3,
+  padding: "2px 8px",
+  borderRadius: 999,
+  background: "#eef4ff",
+  border: "1px solid #c7d9fc",
+  color: "#2c5282",
+  fontWeight: 700,
+  fontSize: 10.5,
 };
 
 const subjectPill: React.CSSProperties = {
