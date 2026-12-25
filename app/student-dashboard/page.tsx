@@ -23,6 +23,7 @@ import {
   Sparkles,
   Send,
   Layers,
+  Download,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import InstitutionBrandingCard from "../components/InstitutionBrandingCard";
@@ -34,6 +35,7 @@ type StudentData = {
   class_id: string | null;
   department?: string | null;
   institution_id?: string | null;
+  photo_url?: string | null;
 };
 
 type HomeworkItem = {
@@ -166,6 +168,13 @@ const MODULES: ModuleItem[] = [
     background: "#fcf4e3",
   },
 ];
+
+function getHdPhotoUrl(url: string): string {
+  if (url.includes("-thumb.webp")) {
+    return url.replace("-thumb.webp", "-hd.webp");
+  }
+  return url;
+}
 
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error) {
@@ -542,6 +551,7 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 12px;
     margin-bottom: 18px;
   }
@@ -562,6 +572,44 @@ const ZAMORA_STUDENT_PORTAL_CSS = `
     color: #9b7435;
     display: grid;
     place-items: center;
+  }
+
+  .zsd-profile-avatar {
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 2px solid #c59b43;
+    background: #fcf6e8;
+    color: #9b7435;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .zsd-download-hd-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 13px;
+    border-radius: 10px;
+    border: 1px solid #c59b43;
+    background: #fbf6ea;
+    color: #7d5b1b;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+
+  .zsd-download-hd-btn:hover:not(:disabled) {
+    background: #f5ebd2;
+    border-color: #a67f3e;
+  }
+
+  .zsd-download-hd-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
   }
 
   .zsd-section-head h2,
@@ -1215,6 +1263,7 @@ export default function StudentDashboard() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [downloadingPhoto, setDownloadingPhoto] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
 
@@ -1243,6 +1292,37 @@ export default function StudentDashboard() {
 
     return () => observer.disconnect();
   }, []);
+
+  async function handleDownloadHdPhoto() {
+    if (!student?.photo_url || downloadingPhoto) return;
+    setDownloadingPhoto(true);
+    try {
+      const hdUrl = getHdPhotoUrl(student.photo_url);
+      let response = await fetch(hdUrl);
+      if (!response.ok && hdUrl !== student.photo_url) {
+        response = await fetch(student.photo_url);
+      }
+      if (!response.ok) throw new Error("Failed to download photo.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+
+      const safeName = (student.full_name || student.admission_no || "student-photo")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${safeName}-HD.webp`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("HD photo download error:", err);
+    } finally {
+      setDownloadingPhoto(false);
+    }
+  }
 
   async function loadDashboard(isRefresh = false) {
     if (!supabase) {
@@ -1302,7 +1382,7 @@ export default function StudentDashboard() {
 
       let studentBaseQuery = supabase
         .from("students")
-        .select("id, full_name, admission_no, class_id, department, institution_id")
+        .select("id, full_name, admission_no, class_id, department, institution_id, photo_url")
         .eq("profile_id", user.id);
 
       if (profile.institution_id) {
@@ -1328,6 +1408,10 @@ export default function StudentDashboard() {
         department:
           studentData.department && String(studentData.department).trim()
             ? String(studentData.department).trim()
+            : null,
+        photo_url:
+          studentData.photo_url && String(studentData.photo_url).trim()
+            ? String(studentData.photo_url).trim()
             : null,
       };
       const activeInstitutionId =
@@ -1783,14 +1867,40 @@ export default function StudentDashboard() {
         <section className="zsd-card-section">
           <div className="zsd-section-head">
             <div className="zsd-section-title-group">
-              <div className="zsd-section-badge-icon">
-                <User size={20} />
+              <div className="zsd-profile-avatar">
+                {student?.photo_url ? (
+                  <img
+                    src={student.photo_url}
+                    alt={student.full_name || "Student"}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  <User size={26} />
+                )}
               </div>
               <div>
                 <h3>My Profile</h3>
                 <p>Your enrolled student details</p>
               </div>
             </div>
+
+            {student?.photo_url && (
+              <button
+                type="button"
+                className="zsd-download-hd-btn"
+                onClick={() => void handleDownloadHdPhoto()}
+                disabled={downloadingPhoto}
+              >
+                {downloadingPhoto ? (
+                  <Loader2 size={14} className="zsd-spin" />
+                ) : (
+                  <Download size={14} />
+                )}
+                <span>
+                  {downloadingPhoto ? "Downloading HD..." : "Download HD Photo"}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="zsd-profile-grid">
