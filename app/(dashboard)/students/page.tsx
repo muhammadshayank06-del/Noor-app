@@ -173,6 +173,8 @@ export default function StudentsManagementPage() {
   const [saving, setSaving] = useState(false);
   const [uploadingExcel, setUploadingExcel] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [authorized, setAuthorized] = useState(false);
 
   async function verifyAdmin(): Promise<AuthContext | null> {
@@ -448,6 +450,7 @@ export default function StudentsManagementPage() {
     setSelectedInstitutionId(newInstitutionId);
     setSelectedClassId("");
     setSelectedDepartment("");
+    setSelectedIds([]);
     setShowForm(false);
     setEditingStudentId(null);
     setNotice(null);
@@ -902,6 +905,7 @@ export default function StudentsManagementPage() {
     if (error) {
       setNotice({ type: "err", text: error.message });
     } else {
+      setSelectedIds((prev) => prev.filter((id) => id !== st.id));
       setNotice({
         type: "ok",
         text: `Removed student ${st.full_name || st.admission_no}.`,
@@ -910,6 +914,80 @@ export default function StudentsManagementPage() {
       await loadData(activeInstitutionId);
     }
     setDeletingId(null);
+  }
+
+  function toggleSelectStudent(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  function toggleSelectAllFiltered() {
+    const filteredIds = filteredStudents.map((s) => s.id);
+    const allSelected =
+      filteredIds.length > 0 && filteredIds.every((id) => selectedIds.includes(id));
+
+    if (allSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  }
+
+  async function handleBulkDeleteStudents() {
+    if (!supabase || selectedIds.length === 0 || bulkDeleting) return;
+    const sb = supabase;
+
+    const confirmed = window.confirm(
+      `Permanently delete ${selectedIds.length} selected student(s)? This will also remove their linked records.`
+    );
+    if (!confirmed) return;
+
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({ type: "err", text: "Institution context missing." });
+      return;
+    }
+
+    setBulkDeleting(true);
+    setNotice(null);
+
+    try {
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < selectedIds.length; i += CHUNK_SIZE) {
+        const chunk = selectedIds.slice(i, i + CHUNK_SIZE);
+        const { error } = await sb
+          .from("students")
+          .delete()
+          .in("id", chunk)
+          .eq("institution_id", activeInstitutionId);
+
+        if (error) throw error;
+      }
+
+      const deletedCount = selectedIds.length;
+      if (editingStudentId && selectedIds.includes(editingStudentId)) {
+        resetForm();
+      }
+      setSelectedIds([]);
+      setNotice({
+        type: "ok",
+        text: `Successfully deleted ${deletedCount} student(s).`,
+      });
+      await loadData(activeInstitutionId);
+    } catch (err: unknown) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Bulk delete failed.",
+      });
+    } finally {
+      setBulkDeleting(false);
+    }
   }
 
   function classLabel(id: string | null) {
@@ -2682,6 +2760,55 @@ export default function StudentsManagementPage() {
             </div>
           </div>
 
+          {selectedIds.length > 0 && (
+            <div
+              className="no-print"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 10,
+                padding: "10px 14px",
+                marginBottom: 12,
+                borderRadius: 12,
+                background: "#fff5f5",
+                border: "1px solid #f1c2c2",
+                color: "#992626",
+                fontSize: 13.5,
+                fontWeight: 700,
+              }}
+            >
+              <span>{selectedIds.length} student(s) selected</span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  style={backBtn}
+                >
+                  Clear Selection
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBulkDeleteStudents}
+                  disabled={bulkDeleting}
+                  style={{
+                    ...iconDeleteBtn,
+                    padding: "9px 14px",
+                    gap: 6,
+                    fontWeight: 700,
+                    background: "#a82828",
+                    color: "#ffffff",
+                    borderColor: "#8f1f1f",
+                  }}
+                >
+                  <Trash2 size={15} />
+                  {bulkDeleting ? "Deleting..." : `Delete Selected (${selectedIds.length})`}
+                </button>
+              </div>
+            </div>
+          )}
+
           {loading ? (
             <p style={mutedText}>Loading student records...</p>
           ) : filteredStudents.length === 0 ? (
@@ -2699,6 +2826,17 @@ export default function StudentsManagementPage() {
                 <table style={tableStyle}>
                   <thead>
                     <tr style={{ background: "#f7f2e7" }}>
+                      <th style={thStyle} className="no-print">
+                        <input
+                          type="checkbox"
+                          checked={
+                            filteredStudents.length > 0 &&
+                            filteredStudents.every((s) => selectedIds.includes(s.id))
+                          }
+                          onChange={toggleSelectAllFiltered}
+                          aria-label="Select all filtered students"
+                        />
+                      </th>
                       <th style={thStyle}>Adm / Roll No</th>
                       <th style={thStyle}>Student Name</th>
                       <th style={thStyle}>Father Name</th>
@@ -2716,6 +2854,14 @@ export default function StudentsManagementPage() {
                       const isActive = (st.status || "active") === "active";
                       return (
                         <tr key={st.id}>
+                          <td style={tdStyle} className="no-print">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(st.id)}
+                              onChange={() => toggleSelectStudent(st.id)}
+                              aria-label={`Select ${st.full_name || st.admission_no}`}
+                            />
+                          </td>
                           <td style={tdStyle}>
                             <strong>{st.admission_no || "—"}</strong>
                             {st.roll_no && (
@@ -2816,16 +2962,25 @@ export default function StudentsManagementPage() {
                   return (
                     <div key={st.id} style={mobileStudentCard}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                        <div>
-                          <span style={{ fontSize: 11, fontWeight: 700, color: "#8f6922" }}>
-                            {st.admission_no} {st.roll_no ? `• Roll #${st.roll_no}` : ""}
-                          </span>
-                          <strong style={{ display: "block", fontSize: 15.5, color: "#2b2115" }}>
-                            {st.full_name || "Unnamed Student"}
-                          </strong>
-                          <span style={{ fontSize: 12.5, color: "#6d5c46" }}>
-                            S/O, D/O: <strong>{st.father_name || st.guardian_name || "—"}</strong>
-                          </span>
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(st.id)}
+                            onChange={() => toggleSelectStudent(st.id)}
+                            aria-label={`Select ${st.full_name || st.admission_no}`}
+                            style={{ marginTop: 4 }}
+                          />
+                          <div>
+                            <span style={{ fontSize: 11, fontWeight: 700, color: "#8f6922" }}>
+                              {st.admission_no} {st.roll_no ? `• Roll #${st.roll_no}` : ""}
+                            </span>
+                            <strong style={{ display: "block", fontSize: 15.5, color: "#2b2115" }}>
+                              {st.full_name || "Unnamed Student"}
+                            </strong>
+                            <span style={{ fontSize: 12.5, color: "#6d5c46" }}>
+                              S/O, D/O: <strong>{st.father_name || st.guardian_name || "—"}</strong>
+                            </span>
+                          </div>
                         </div>
                         <span style={isActive ? statusActiveBadge : statusInactiveBadge}>
                           {(st.status || "active").toUpperCase()}
@@ -3355,7 +3510,7 @@ const noticeBanner: React.CSSProperties = {
 const tableStyle: React.CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
-  minWidth: 820,
+  minWidth: 860,
 };
 
 const thStyle: React.CSSProperties = {
