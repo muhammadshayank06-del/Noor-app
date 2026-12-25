@@ -78,6 +78,13 @@ const EMPTY_FORM: TeacherForm = {
 const SUPABASE_UNAVAILABLE_ERROR =
   "Supabase client is not configured. Check NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.";
 
+function getHdPhotoUrl(url: string): string {
+  if (url.includes("-thumb.webp")) {
+    return url.replace("-thumb.webp", "-hd.webp");
+  }
+  return url;
+}
+
 const nullableText = (value: string): string | null => {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
@@ -342,6 +349,32 @@ const ZAMORA_TEACHERS_CSS = `
   .zt-btn-secondary:hover:not(:disabled) {
     border-color: #c5a05d;
     background: #fff9ec;
+  }
+
+  .zt-btn-gold-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid #c59b43;
+    border-radius: 11px;
+    background: #fbf6ea;
+    color: #7d5b1b;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.18s ease;
+  }
+
+  .zt-btn-gold-outline:hover:not(:disabled) {
+    background: #f4e8ca;
+  }
+
+  .zt-btn-gold-outline:disabled {
+    opacity: 0.6;
+    cursor: wait;
   }
 
   .zt-btn-danger {
@@ -767,9 +800,14 @@ const ZAMORA_TEACHERS_CSS = `
   }
 
   .zt-card-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .zt-card-actions > button {
+    flex: 1;
+    min-width: 90px;
   }
 
   .zt-table-wrap {
@@ -1038,6 +1076,7 @@ export default function TeachersPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [downloadingPhotoId, setDownloadingPhotoId] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -1232,6 +1271,43 @@ export default function TeachersPage() {
     setSuccess(null);
     setError(null);
     await fetchTeachersForInstitution(newInstitutionId);
+  }
+
+  async function handleDownloadHdPhoto(teacher: Teacher) {
+    if (!teacher.photo_url || downloadingPhotoId) return;
+    setDownloadingPhotoId(teacher.id);
+    try {
+      const hdUrl = getHdPhotoUrl(teacher.photo_url);
+      let response = await fetch(hdUrl);
+      if (!response.ok && hdUrl !== teacher.photo_url) {
+        response = await fetch(teacher.photo_url);
+      }
+      if (!response.ok) throw new Error("Failed to download HD photo.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+
+      const safeName = (
+        teacher.full_name ||
+        teacher.employee_no ||
+        "teacher-photo"
+      )
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${safeName}-HD.webp`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to download HD photo."
+      );
+    } finally {
+      setDownloadingPhotoId(null);
+    }
   }
 
   useEffect(() => {
@@ -2099,6 +2175,18 @@ export default function TeachersPage() {
               </div>
 
               <div className="zt-card-actions">
+                {teacher.photo_url && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadHdPhoto(teacher)}
+                    disabled={downloadingPhotoId === teacher.id}
+                    className="zt-btn-gold-outline"
+                  >
+                    {downloadingPhotoId === teacher.id
+                      ? "Downloading..."
+                      : "HD Photo"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openEditModal(teacher)}
@@ -2182,6 +2270,18 @@ export default function TeachersPage() {
                   <td>{renderStatus(teacher.status)}</td>
                   <td>
                     <div className="zt-table-actions">
+                      {teacher.photo_url && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadHdPhoto(teacher)}
+                          disabled={downloadingPhotoId === teacher.id}
+                          className="zt-btn-gold-outline"
+                        >
+                          {downloadingPhotoId === teacher.id
+                            ? "..."
+                            : "HD Photo"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditModal(teacher)}
