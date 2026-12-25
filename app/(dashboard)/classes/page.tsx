@@ -262,6 +262,48 @@ const ZAMORA_CLASSES_CSS = `
     }
   }
 
+  .zc-panel-header {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  @media (min-width: 640px) {
+    .zc-panel-header {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+
+  .zc-mode-toggle {
+    display: inline-flex;
+    padding: 4px;
+    border: 1px solid #e3d8c5;
+    border-radius: 12px;
+    background: #f6efe2;
+    gap: 4px;
+    width: fit-content;
+  }
+
+  .zc-mode-btn {
+    padding: 7px 14px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: #6b5f4b;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .zc-mode-btn.active {
+    background: #ffffff;
+    color: #454258;
+    box-shadow: 0 2px 6px rgba(89, 72, 39, 0.12);
+  }
+
   .zc-panel-title {
     margin: 0;
     color: #454258;
@@ -291,6 +333,20 @@ const ZAMORA_CLASSES_CSS = `
     }
   }
 
+  .zc-bulk-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-top: 18px;
+  }
+
+  @media (min-width: 768px) {
+    .zc-bulk-grid {
+      grid-template-columns: 2fr 1fr;
+      gap: 16px;
+    }
+  }
+
   .zc-label {
     display: block;
     margin-bottom: 7px;
@@ -299,6 +355,13 @@ const ZAMORA_CLASSES_CSS = `
     font-weight: 800;
     letter-spacing: 0.4px;
     text-transform: uppercase;
+  }
+
+  .zc-hint {
+    margin: 6px 0 0;
+    color: #85899b;
+    font-size: 12px;
+    line-height: 1.45;
   }
 
   .zc-input {
@@ -314,6 +377,12 @@ const ZAMORA_CLASSES_CSS = `
     font-size: 14px;
     outline: none;
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zc-textarea {
+    min-height: 150px;
+    resize: vertical;
+    line-height: 1.5;
   }
 
   .zc-input:focus {
@@ -583,8 +652,10 @@ export default function ClassesPage() {
   const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
   const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
 
+  const [mode, setMode] = useState<"single" | "bulk">("single");
   const [name, setName] = useState("");
   const [section, setSection] = useState("");
+  const [bulkInput, setBulkInput] = useState("");
   const [academicYear, setAcademicYear] = useState("2026-2027");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -722,6 +793,7 @@ export default function ClassesPage() {
     setEditingId(null);
     setName("");
     setSection("");
+    setBulkInput("");
     setNotice("");
     setLoading(true);
     await fetchClassesForInstitution(newInstitutionId);
@@ -729,6 +801,7 @@ export default function ClassesPage() {
   }
 
   function startEditing(schoolClass: SchoolClass) {
+    setMode("single");
     setEditingId(schoolClass.id);
     setName(schoolClass.name);
     setSection(schoolClass.section || "");
@@ -799,6 +872,106 @@ export default function ClassesPage() {
       setSection("");
       setAcademicYear("2026-2027");
 
+      await fetchClassesForInstitution(activeInstitutionId);
+    }
+
+    setSaving(false);
+  }
+
+  async function handleBulkSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !academicYear.trim()) {
+      setNotice("Please enter the academic year.");
+      return;
+    }
+
+    const sb = supabase;
+    const rawLines = bulkInput
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    if (rawLines.length === 0) {
+      setNotice("Please enter at least one class name (one per line).");
+      return;
+    }
+
+    setSaving(true);
+    setNotice("");
+
+    const auth = await verifyAdmin();
+    if (!auth) {
+      setSaving(false);
+      return;
+    }
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice("Please select an institution before adding classes.");
+      setSaving(false);
+      return;
+    }
+
+    const year = academicYear.trim();
+    const existingKeys = new Set(
+      classes.map(
+        (c) =>
+          `${c.name.trim().toLowerCase()}|${(c.section || "").trim().toLowerCase()}|${c.academic_year.trim().toLowerCase()}`
+      )
+    );
+
+    const newRows: Array<{
+      name: string;
+      section: string | null;
+      academic_year: string;
+      institution_id: string;
+    }> = [];
+    let skipped = 0;
+
+    for (const line of rawLines) {
+      // Supports "Class 9", "Class 9 - A", or "Class 9, B"
+      const parts = line.split(/\s*[-,|]\s*/).filter(Boolean);
+      const className = (parts[0] || "").trim();
+      const classSection = parts.length > 1 ? parts.slice(1).join(" ").trim() : null;
+
+      if (!className) continue;
+
+      const key = `${className.toLowerCase()}|${(classSection || "").toLowerCase()}|${year.toLowerCase()}`;
+      if (existingKeys.has(key)) {
+        skipped++;
+        continue;
+      }
+
+      existingKeys.add(key);
+      newRows.push({
+        name: className,
+        section: classSection,
+        academic_year: year,
+        institution_id: activeInstitutionId,
+      });
+    }
+
+    if (newRows.length === 0) {
+      setNotice(
+        `All ${skipped} class(es) already exist for ${year}—nothing new to add.`
+      );
+      setSaving(false);
+      return;
+    }
+
+    const { error } = await sb.from("classes").insert(newRows);
+
+    if (error) {
+      setNotice(error.message);
+    } else {
+      setNotice(
+        `Successfully created ${newRows.length} class(es)!${
+          skipped > 0 ? ` (${skipped} duplicate(s) skipped)` : ""
+        }`
+      );
+      setBulkInput("");
       await fetchClassesForInstitution(activeInstitutionId);
     }
 
@@ -989,89 +1162,190 @@ export default function ClassesPage() {
         </div>
       </section>
 
-      {/* ADD / EDIT CLASS FORM */}
+      {/* ADD / EDIT / BULK CREATE CLASS FORM */}
       <section className="zc-panel">
-        <h2 className="zc-panel-title">
-          {editingId ? "Edit Class" : "Add New Class"}
-        </h2>
-        <p className="zc-panel-subtitle">
-          {editingId
-            ? "Update the selected class name, section, or academic year."
-            : "Enter class details below to add a new class to the portal."}
-        </p>
-
-        <form onSubmit={handleSubmit}>
-          <div className="zc-form-grid">
-            <div>
-              <label className="zc-label">Class Name</label>
-              <input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Class 12"
-                className="zc-input"
-              />
-            </div>
-
-            <div>
-              <label className="zc-label">Section (Optional)</label>
-              <input
-                value={section}
-                onChange={(e) => setSection(e.target.value)}
-                placeholder="e.g. A or B"
-                className="zc-input"
-              />
-            </div>
-
-            <div>
-              <label className="zc-label">Academic Year</label>
-              <input
-                required
-                value={academicYear}
-                onChange={(e) => setAcademicYear(e.target.value)}
-                placeholder="2026-2027"
-                className="zc-input"
-              />
-            </div>
+        <div className="zc-panel-header">
+          <div>
+            <h2 className="zc-panel-title">
+              {editingId
+                ? "Edit Class"
+                : mode === "bulk"
+                ? "Create Multiple Classes at Once"
+                : "Add New Class"}
+            </h2>
+            <p className="zc-panel-subtitle">
+              {editingId
+                ? "Update the selected class name, section, or academic year."
+                : mode === "bulk"
+                ? "Enter one class per line. Add optional sections with a dash or comma (e.g., Class 9 - A)."
+                : "Enter class details below to add a new class to the portal."}
+            </p>
           </div>
 
-          <div className="zc-form-actions">
-            <button
-              type="submit"
-              disabled={saving || !selectedInstitutionId}
-              className="zc-btn-primary"
-            >
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                aria-hidden="true"
-              >
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              {saving
-                ? "Saving..."
-                : editingId
-                ? "Update Class"
-                : "Add Class"}
-            </button>
-
-            {editingId && (
+          {!editingId && (
+            <div className="zc-mode-toggle" role="tablist" aria-label="Class creation mode">
               <button
                 type="button"
-                onClick={cancelEditing}
-                disabled={saving}
+                role="tab"
+                aria-selected={mode === "single"}
+                onClick={() => {
+                  setMode("single");
+                  setNotice("");
+                }}
+                className={`zc-mode-btn${mode === "single" ? " active" : ""}`}
+              >
+                Single Class
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "bulk"}
+                onClick={() => {
+                  setMode("bulk");
+                  setNotice("");
+                }}
+                className={`zc-mode-btn${mode === "bulk" ? " active" : ""}`}
+              >
+                Multiple Classes
+              </button>
+            </div>
+          )}
+        </div>
+
+        {mode === "single" || editingId ? (
+          <form onSubmit={handleSubmit}>
+            <div className="zc-form-grid">
+              <div>
+                <label className="zc-label">Class Name</label>
+                <input
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Class 12"
+                  className="zc-input"
+                />
+              </div>
+
+              <div>
+                <label className="zc-label">Section (Optional)</label>
+                <input
+                  value={section}
+                  onChange={(e) => setSection(e.target.value)}
+                  placeholder="e.g. A or B"
+                  className="zc-input"
+                />
+              </div>
+
+              <div>
+                <label className="zc-label">Academic Year</label>
+                <input
+                  required
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(e.target.value)}
+                  placeholder="2026-2027"
+                  className="zc-input"
+                />
+              </div>
+            </div>
+
+            <div className="zc-form-actions">
+              <button
+                type="submit"
+                disabled={saving || !selectedInstitutionId}
+                className="zc-btn-primary"
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  aria-hidden="true"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                {saving
+                  ? "Saving..."
+                  : editingId
+                  ? "Update Class"
+                  : "Add Class"}
+              </button>
+
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={cancelEditing}
+                  disabled={saving}
+                  className="zc-btn-secondary"
+                >
+                  Cancel Editing
+                </button>
+              )}
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleBulkSubmit}>
+            <div className="zc-bulk-grid">
+              <div>
+                <label className="zc-label">Class Names (One Per Line)</label>
+                <textarea
+                  required
+                  value={bulkInput}
+                  onChange={(e) => setBulkInput(e.target.value)}
+                  placeholder={"Nursery\nPrep\nClass 1\nClass 2\nClass 9 - A\nClass 9 - B"}
+                  className="zc-input zc-textarea"
+                />
+                <p className="zc-hint">
+                  Duplicate classes for the same academic year are automatically skipped.
+                </p>
+              </div>
+
+              <div>
+                <label className="zc-label">Academic Year</label>
+                <input
+                  required
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(e.target.value)}
+                  placeholder="2026-2027"
+                  className="zc-input"
+                />
+              </div>
+            </div>
+
+            <div className="zc-form-actions">
+              <button
+                type="submit"
+                disabled={saving || !selectedInstitutionId}
+                className="zc-btn-primary"
+              >
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  aria-hidden="true"
+                >
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                {saving ? "Creating Classes..." : "Create All Classes"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setBulkInput("")}
+                disabled={saving || !bulkInput}
                 className="zc-btn-secondary"
               >
-                Cancel Editing
+                Clear List
               </button>
-            )}
-          </div>
-        </form>
+            </div>
+          </form>
+        )}
 
         {notice && (
           <div role="status" className="zc-notice">
