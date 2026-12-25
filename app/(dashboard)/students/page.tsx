@@ -946,14 +946,35 @@ export default function StudentsManagementPage() {
   function normalizeExcelDate(raw: string): string | null {
     const val = raw.trim();
     if (!val) return null;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
 
+    // Handle YYYY-MM-DD or accidentally swapped YYYY-DD-MM (e.g., 2019-14-04 -> 2019-04-14)
+    const ymd = val.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+    if (ymd) {
+      const yyyy = ymd[1];
+      let p1 = Number(ymd[2]);
+      let p2 = Number(ymd[3]);
+      if (p1 > 12 && p2 >= 1 && p2 <= 12) {
+        [p1, p2] = [p2, p1];
+      }
+      if (p1 >= 1 && p1 <= 12 && p2 >= 1 && p2 <= 31) {
+        return `${yyyy}-${String(p1).padStart(2, "0")}-${String(p2).padStart(2, "0")}`;
+      }
+      return null;
+    }
+
+    // Handle DD/MM/YYYY or MM/DD/YYYY
     const dmy = val.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
     if (dmy) {
-      const dd = dmy[1].padStart(2, "0");
-      const mm = dmy[2].padStart(2, "0");
+      let dd = Number(dmy[1]);
+      let mm = Number(dmy[2]);
       const yyyy = dmy[3];
-      return `${yyyy}-${mm}-${dd}`;
+      if (mm > 12 && dd >= 1 && dd <= 12) {
+        [dd, mm] = [mm, dd];
+      }
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        return `${yyyy}-${String(mm).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+      }
+      return null;
     }
 
     const parsed = new Date(val);
@@ -1190,8 +1211,29 @@ export default function StudentsManagementPage() {
       const idxStatus = colIndex("enrollment_status");
 
       const dataLines = lines.slice(1);
-      let updatedCount = 0;
-      let insertedCount = 0;
+      const existingById = new Map(students.map((s) => [s.id, s]));
+      const existingByAdm = new Map(
+        students.map((s) => [s.admission_no.trim().toLowerCase(), s])
+      );
+
+      type PendingNew = {
+        payload: Record<string, unknown>;
+        loginUserVal: string;
+        loginPassVal: string;
+        feeVal: number;
+        resolvedStatus: string;
+      };
+
+      type PendingUpdate = {
+        id: string;
+        payload: Record<string, unknown>;
+        profileId: string | null;
+        loginUserVal: string;
+        loginPassVal: string;
+      };
+
+      const toInsert: PendingNew[] = [];
+      const toUpdate: PendingUpdate[] = [];
 
       for (let idx = 0; idx < dataLines.length; idx++) {
         const cols = parseCsvLine(dataLines[idx]);
@@ -1229,12 +1271,8 @@ export default function StudentsManagementPage() {
           null;
 
         const existing =
-          (rowStudentId
-            ? students.find((s) => s.id === rowStudentId)
-            : undefined) ||
-          students.find(
-            (s) => s.admission_no.trim().toLowerCase() === adm.toLowerCase()
-          );
+          (rowStudentId ? existingById.get(rowStudentId) : undefined) ||
+          existingByAdm.get(adm.toLowerCase());
 
         const resolvedStatus = ["active", "inactive", "graduated"].includes(statusRaw)
           ? statusRaw
@@ -1272,133 +1310,151 @@ export default function StudentsManagementPage() {
         }
 
         if (existing) {
-          const { error } = await supabase
-            .from("students")
-            .update(recordPayload)
-            .eq("id", existing.id)
-            .eq("institution_id", activeInstitutionId);
-
-          if (error) {
-            if (error.message.includes("column")) {
-              const { error: retryErr } = await supabase
-                .from("students")
-                .update({
-                  admission_no: adm,
-                  full_name: sName,
-                  class_id: matchedClass ? matchedClass.id : existing.class_id || null,
-                  institution_id: activeInstitutionId,
-                  guardian_name: fName || null,
-                  date_of_birth: dobVal,
-                  gender: genVal || null,
-                  guardian_phone: phoneVal || null,
-                  email: emailVal || null,
-                  address: addrVal || null,
-                  status: resolvedStatus,
-                })
-                .eq("id", existing.id)
-                .eq("institution_id", activeInstitutionId);
-              if (retryErr) throw retryErr;
-            } else {
-              throw error;
-            }
-          }
-
-          if (
-            !existing.profile_id &&
-            /^[a-z0-9._-]{3,30}$/.test(loginUserVal) &&
-            loginPassVal.length >= 8
-          ) {
-            await fetch("/api/login-accounts", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                record_id: existing.id,
-                username: loginUserVal,
-                password: loginPassVal,
-                account_type: "student",
-                institution_id: activeInstitutionId,
-              }),
-            }).catch(() => null);
-          }
-
-          updatedCount++;
+          toUpdate.push({
+            id: existing.id,
+            payload: recordPayload,
+            profileId: existing.profile_id,
+            loginUserVal,
+            loginPassVal,
+          });
         } else {
-          let newInsertedId: string | null = null;
-          const { data: insData, error } = await supabase
-            .from("students")
-            .insert(recordPayload)
-            .select("id")
-            .single();
-
-          if (error) {
-            if (error.message.includes("column")) {
-              const { data: retryIns, error: retryErr } = await supabase
-                .from("students")
-                .insert({
-                  admission_no: adm,
-                  full_name: sName,
-                  class_id: matchedClass ? matchedClass.id : null,
-                  institution_id: activeInstitutionId,
-                  guardian_name: fName || null,
-                  date_of_birth: dobVal,
-                  gender: genVal || null,
-                  guardian_phone: phoneVal || null,
-                  email: emailVal || null,
-                  address: addrVal || null,
-                  status: resolvedStatus,
-                })
-                .select("id")
-                .single();
-              if (retryErr) throw retryErr;
-              newInsertedId = retryIns?.id || null;
-            } else {
-              throw error;
-            }
-          } else {
-            newInsertedId = insData?.id || null;
-          }
-
-          if (
-            newInsertedId &&
-            /^[a-z0-9._-]{3,30}$/.test(loginUserVal) &&
-            loginPassVal.length >= 8
-          ) {
-            await fetch("/api/login-accounts", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                record_id: newInsertedId,
-                username: loginUserVal,
-                password: loginPassVal,
-                account_type: "student",
-                institution_id: activeInstitutionId,
-              }),
-            }).catch(() => null);
-          }
-
-          if (newInsertedId && feeVal > 0 && resolvedStatus === "active") {
-            await createInitialMonthlyFeeBill({
-              institutionId: activeInstitutionId,
-              studentId: newInsertedId,
-              monthlyFeeAmount: feeVal,
-              admissionDateStr: new Date().toISOString().slice(0, 10),
-            });
-          }
-
-          insertedCount++;
+          toInsert.push({
+            payload: recordPayload,
+            loginUserVal,
+            loginPassVal,
+            feeVal,
+            resolvedStatus,
+          });
         }
       }
 
-      const totalProcessed = updatedCount + insertedCount;
-      if (totalProcessed === 0) {
+      if (toInsert.length === 0 && toUpdate.length === 0) {
         throw new Error(
           "No valid student rows were found in the uploaded file. Ensure Student_Name is filled."
         );
       }
 
+      const loginQueue: Array<{
+        record_id: string;
+        username: string;
+        password: string;
+      }> = [];
+
+      // 1) BULK INSERT ALL NEW STUDENTS IN FAST CHUNKS OF 100
+      const CHUNK_SIZE = 100;
+      const insertedFeeBills: Array<Record<string, unknown>> = [];
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const billMonth = getBillingMonthLabel(todayIso);
+      const dueDate = getDefaultDueDateForMonth(todayIso);
+
+      for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
+        const chunk = toInsert.slice(i, i + CHUNK_SIZE);
+        const { data: insRows, error: insError } = await supabase
+          .from("students")
+          .insert(chunk.map((item) => item.payload))
+          .select("id, admission_no");
+
+        if (insError) throw insError;
+
+        const insertedIdByAdm = new Map(
+          ((insRows || []) as Array<{ id: string; admission_no: string }>).map((r) => [
+            r.admission_no.trim().toLowerCase(),
+            r.id,
+          ])
+        );
+
+        for (const item of chunk) {
+          const admKey = String(item.payload.admission_no || "").trim().toLowerCase();
+          const newId = insertedIdByAdm.get(admKey);
+          if (!newId) continue;
+
+          if (item.feeVal > 0 && item.resolvedStatus === "active") {
+            insertedFeeBills.push({
+              institution_id: activeInstitutionId,
+              student_id: newId,
+              amount: item.feeVal,
+              due_date: dueDate,
+              status: "unpaid",
+              billing_month: billMonth,
+            });
+          }
+
+          if (
+            /^[a-z0-9._-]{3,30}$/.test(item.loginUserVal) &&
+            item.loginPassVal.length >= 8
+          ) {
+            loginQueue.push({
+              record_id: newId,
+              username: item.loginUserVal,
+              password: item.loginPassVal,
+            });
+          }
+        }
+      }
+
+      // 2) BULK INSERT ALL INITIAL FEE BILLS IN ONE REQUEST
+      if (insertedFeeBills.length > 0) {
+        const { error: feeErr } = await supabase
+          .from("fee_records")
+          .insert(insertedFeeBills);
+        if (feeErr && feeErr.message.includes("billing_month")) {
+          const fallbackBills = insertedFeeBills.map(({ billing_month: _, ...rest }) => rest);
+          await supabase.from("fee_records").insert(fallbackBills);
+        }
+      }
+
+      // 3) UPDATE EXISTING STUDENTS IN PARALLEL BATCHES OF 20
+      const UPDATE_BATCH = 20;
+      for (let i = 0; i < toUpdate.length; i += UPDATE_BATCH) {
+        const batch = toUpdate.slice(i, i + UPDATE_BATCH);
+        await Promise.all(
+          batch.map(async (item) => {
+            const { error } = await supabase
+              .from("students")
+              .update(item.payload)
+              .eq("id", item.id)
+              .eq("institution_id", activeInstitutionId);
+            if (error) throw error;
+
+            if (
+              !item.profileId &&
+              /^[a-z0-9._-]{3,30}$/.test(item.loginUserVal) &&
+              item.loginPassVal.length >= 8
+            ) {
+              loginQueue.push({
+                record_id: item.id,
+                username: item.loginUserVal,
+                password: item.loginPassVal,
+              });
+            }
+          })
+        );
+      }
+
+      // 4) CREATE PORTAL LOGIN ACCOUNTS IN PARALLEL (batches of 10)
+      const LOGIN_BATCH = 10;
+      for (let i = 0; i < loginQueue.length; i += LOGIN_BATCH) {
+        const batch = loginQueue.slice(i, i + LOGIN_BATCH);
+        await Promise.allSettled(
+          batch.map((acc) =>
+            fetch("/api/login-accounts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                record_id: acc.record_id,
+                username: acc.username,
+                password: acc.password,
+                account_type: "student",
+                institution_id: activeInstitutionId,
+              }),
+            })
+          )
+        );
+      }
+
       setNotice({
         type: "ok",
-        text: `Student records imported from "${file.name}"! Updated ${updatedCount} existing student(s) and added ${insertedCount} new student(s).`,
+        text: `Imported "${file.name}" in bulk! Added ${toInsert.length} new student(s) and updated ${toUpdate.length} existing student(s).`,
       });
       await loadData(activeInstitutionId);
     } catch (err: unknown) {
