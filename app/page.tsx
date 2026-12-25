@@ -1737,7 +1737,7 @@ export default function Home() {
         return;
       }
 
-      // 1. Instant local session check (0ms instead of network round-trip)
+      // 1. Instant local session check
       const {
         data: { session },
         error: authError,
@@ -1820,7 +1820,7 @@ export default function Home() {
         1
       );
 
-      // 4. Lean parallel fetch — NO select("*"), NO duplicate recent queries
+      // 4. Lean parallel fetch using exact table column names
       const [
         instRes,
         studentsDirectoryResult,
@@ -1860,15 +1860,13 @@ export default function Home() {
         supabase
           .from("teachers")
           .select(
-            "id, profile_id, full_name, father_name, employee_id, staff_id, designation, role_title, subject, department, monthly_salary, salary, phone, username, created_at"
+            "id, profile_id, employee_no, full_name, email, phone, gender, designation, qualification, address, joining_date, salary, status, created_at"
           )
           .eq("institution_id", scopedInstitutionId)
           .order("full_name", { ascending: true }),
         supabase
           .from("profiles")
-          .select(
-            "id, full_name, father_name, designation, subject, monthly_salary, salary, phone, username"
-          )
+          .select("id, full_name, username, email")
           .eq("institution_id", scopedInstitutionId)
           .in("role", ["teacher", "Teacher", "staff", "Staff"]),
         supabase
@@ -2042,6 +2040,16 @@ export default function Home() {
                 ? teacherProfMap.get(profId)
                 : undefined;
 
+              const empNo =
+                row.employee_no != null ? String(row.employee_no) : null;
+
+              const resolvedUsername =
+                linkedProf?.username != null
+                  ? String(linkedProf.username)
+                  : linkedProf?.email != null
+                  ? String(linkedProf.email).split("@")[0]
+                  : null;
+
               return {
                 ...linkedProf,
                 ...row,
@@ -2049,48 +2057,18 @@ export default function Home() {
                 profile_id: profId,
                 full_name: String(
                   row.full_name ||
-                    row.name ||
                     linkedProf?.full_name ||
-                    linkedProf?.name ||
                     "Teacher"
                 ),
-                father_name:
-                  row.father_name != null
-                    ? String(row.father_name)
-                    : linkedProf?.father_name != null
-                    ? String(linkedProf.father_name)
-                    : null,
-                employee_id:
-                  row.employee_id != null
-                    ? String(row.employee_id)
-                    : row.staff_id != null
-                    ? String(row.staff_id)
-                    : null,
+                father_name: null,
+                employee_id: empNo,
                 designation:
-                  row.designation != null
-                    ? String(row.designation)
-                    : row.role_title != null
-                    ? String(row.role_title)
-                    : null,
+                  row.designation != null ? String(row.designation) : null,
                 subject:
-                  row.subject != null
-                    ? String(row.subject)
-                    : row.department != null
-                    ? String(row.department)
-                    : null,
-                monthly_salary: Number(row.monthly_salary ?? row.salary ?? 0),
-                phone:
-                  row.phone != null
-                    ? String(row.phone)
-                    : linkedProf?.phone != null
-                    ? String(linkedProf.phone)
-                    : null,
-                username:
-                  row.username != null
-                    ? String(row.username)
-                    : linkedProf?.username != null
-                    ? String(linkedProf.username)
-                    : null,
+                  row.qualification != null ? String(row.qualification) : null,
+                monthly_salary: Number(row.salary ?? 0),
+                phone: row.phone != null ? String(row.phone) : null,
+                username: resolvedUsername,
               };
             })
           : (
@@ -2100,20 +2078,22 @@ export default function Home() {
             ).map((p) => ({
               id: String(p.id ?? ""),
               profile_id: String(p.id ?? ""),
-              full_name: String(p.full_name || p.name || "Teacher"),
-              father_name: p.father_name != null ? String(p.father_name) : null,
-              designation:
-                p.designation != null ? String(p.designation) : "Faculty",
-              subject: p.subject != null ? String(p.subject) : null,
-              monthly_salary: Number(p.monthly_salary ?? p.salary ?? 0),
-              phone: p.phone != null ? String(p.phone) : null,
-              username: p.username != null ? String(p.username) : null,
+              full_name: String(p.full_name || "Teacher"),
+              father_name: null,
+              designation: "Faculty",
+              subject: null,
+              monthly_salary: 0,
+              phone: null,
+              username:
+                p.username != null
+                  ? String(p.username)
+                  : p.email != null
+                  ? String(p.email).split("@")[0]
+                  : null,
             }));
 
       setAllTeachers(normalizedMasterTeachers);
-      if (!teachersDirectoryResult.error) {
-        setTotalTeachers(normalizedMasterTeachers.length);
-      }
+      setTotalTeachers(normalizedMasterTeachers.length);
 
       if (!unreadResult.error) {
         setUnreadMessages(unreadResult.count ?? 0);
@@ -2441,6 +2421,7 @@ export default function Home() {
         .filter((st) => {
           const q = studentQuery.trim().toLowerCase();
           const haystack = [
+            st.id,
             st.full_name,
             st.father_name,
             st.guardian_name,
@@ -2450,6 +2431,7 @@ export default function Home() {
             st.class_name,
             st.guardian_phone,
             st.phone,
+            st.email,
             st.cnic_bform,
           ]
             .filter(Boolean)
@@ -2460,19 +2442,28 @@ export default function Home() {
         .slice(0, 6)
     : [];
 
-  // Instant Universal Teacher Search
+  // Instant Universal Teacher Search (ALL fields)
   const matchingTeachers = studentQuery.trim()
     ? allTeachers
         .filter((tch) => {
           const q = studentQuery.trim().toLowerCase();
+          const raw = tch as Record<string, unknown>;
           const haystack = [
+            tch.id,
             tch.full_name,
-            tch.father_name,
             tch.employee_id,
+            raw.employee_no,
+            tch.username,
+            raw.email,
+            tch.phone,
             tch.designation,
             tch.subject,
-            tch.username,
-            tch.phone,
+            raw.qualification,
+            raw.address,
+            raw.gender,
+            raw.joining_date,
+            raw.status,
+            tch.monthly_salary != null ? String(tch.monthly_salary) : "",
           ]
             .filter(Boolean)
             .join(" ")
@@ -2716,7 +2707,7 @@ export default function Home() {
                       Type any{" "}
                       <strong>
                         Student or Teacher Name, Father Name, Admission/Staff ID,
-                        Roll No, or Username
+                        Roll No, Username, Email, or Phone
                       </strong>{" "}
                       to open and print their complete ledger &amp; advance slip.
                     </p>
@@ -2759,7 +2750,7 @@ export default function Home() {
                     type="search"
                     value={studentQuery}
                     onChange={(e) => setStudentQuery(e.target.value)}
-                    placeholder="Search Student or Teacher Name, Father Name, ID, or Username..."
+                    placeholder="Search Student or Teacher Name, Father Name, ID, Username, Phone..."
                   />
                   {studentQuery && (
                     <button
@@ -2917,6 +2908,8 @@ export default function Home() {
                                 }}
                               >
                                 {tch.designation || tch.subject || "Faculty"} •
+                                Username:{" "}
+                                <strong>{tch.username || "—"}</strong> •
                                 Monthly Salary:{" "}
                                 <strong>
                                   Rs.{" "}
