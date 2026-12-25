@@ -1066,6 +1066,52 @@ export default function StudentsManagementPage() {
     return null;
   }
 
+  function normalizeClassToken(val: string): string {
+    return val
+      .toLowerCase()
+      .replace(/[-_,|/()]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function resolveClassFromExcel(
+    rawClass: string,
+    rawSection?: string
+  ): SchoolClass | null {
+    const combined = rawSection ? `${rawClass} ${rawSection}` : rawClass;
+    const target = normalizeClassToken(combined);
+    const classOnlyTarget = normalizeClassToken(rawClass);
+    if (!target) return null;
+
+    // 1. Exact normalized match on "name section" or "name"
+    const exact = classes.find((c) => {
+      const full = normalizeClassToken(`${c.name} ${c.section || ""}`);
+      const nameOnly = normalizeClassToken(c.name);
+      return target === full || (!c.section && classOnlyTarget === nameOnly);
+    });
+    if (exact) return exact;
+
+    // 2. Compact match ignoring spaces (e.g., "Class9A" vs "Class 9 - A")
+    const compactTarget = target.replace(/\s+/g, "");
+    const compactClassOnly = classOnlyTarget.replace(/\s+/g, "");
+    const compact = classes.find((c) => {
+      const full = normalizeClassToken(`${c.name} ${c.section || ""}`).replace(/\s+/g, "");
+      const nameOnly = normalizeClassToken(c.name).replace(/\s+/g, "");
+      return compactTarget === full || compactClassOnly === nameOnly;
+    });
+    if (compact) return compact;
+
+    // 3. Fallback: match by class name alone if no section was specified in the file
+    if (!rawSection) {
+      const byName = classes.find(
+        (c) => normalizeClassToken(c.name) === classOnlyTarget
+      );
+      if (byName) return byName;
+    }
+
+    return null;
+  }
+
   const selectedClassObj = classes.find((c) => c.id === selectedClassId) || null;
 
   const filteredStudents = students.filter((st) => {
@@ -1267,27 +1313,42 @@ export default function StudentsManagementPage() {
         throw new Error("The uploaded file is empty or contains no student rows.");
       }
 
-      const headerCols = parseCsvLine(lines[0]).map((h) => h.toLowerCase().trim());
-      const colIndex = (name: string) => headerCols.indexOf(name);
+      const headerCols = parseCsvLine(lines[0]).map((h) =>
+        h.toLowerCase().replace(/\s+/g, "_").trim()
+      );
+      const colIndex = (...names: string[]) => {
+        for (const n of names) {
+          const idx = headerCols.indexOf(n);
+          if (idx >= 0) return idx;
+        }
+        return -1;
+      };
 
-      const idxId = colIndex("student_id");
-      const idxAdm = colIndex("admission_no");
-      const idxRoll = colIndex("roll_no");
-      const idxName = colIndex("student_name");
-      const idxFather = colIndex("father_name");
-      const idxDob = colIndex("date_of_birth");
-      const idxGender = colIndex("gender");
-      const idxClass = colIndex("class_section");
-      const idxDept = colIndex("department");
-      const idxFee = colIndex("monthly_fee");
-      const idxPhone = colIndex("guardian_phone");
-      const idxCnic = colIndex("b_form_cnic");
-      const idxBlood = colIndex("blood_group");
+      const idxId = colIndex("student_id", "id");
+      const idxAdm = colIndex("admission_no", "adm_no", "admission_number");
+      const idxRoll = colIndex("roll_no", "roll_number", "roll");
+      const idxName = colIndex("student_name", "full_name", "name", "student");
+      const idxFather = colIndex("father_name", "guardian_name", "father");
+      const idxDob = colIndex("date_of_birth", "dob");
+      const idxGender = colIndex("gender", "sex");
+      const idxClass = colIndex(
+        "class_section",
+        "class_name",
+        "class",
+        "grade",
+        "classname"
+      );
+      const idxSection = colIndex("section", "sec");
+      const idxDept = colIndex("department", "dept", "group");
+      const idxFee = colIndex("monthly_fee", "fee", "tuition_fee");
+      const idxPhone = colIndex("guardian_phone", "phone", "mobile", "contact");
+      const idxCnic = colIndex("b_form_cnic", "cnic_bform", "b_form", "cnic");
+      const idxBlood = colIndex("blood_group", "blood");
       const idxEmail = colIndex("email");
-      const idxUser = colIndex("login_username");
-      const idxPass = colIndex("login_password");
-      const idxAddr = colIndex("residential_address");
-      const idxStatus = colIndex("enrollment_status");
+      const idxUser = colIndex("login_username", "username");
+      const idxPass = colIndex("login_password", "password", "portal_password");
+      const idxAddr = colIndex("residential_address", "address");
+      const idxStatus = colIndex("enrollment_status", "status");
 
       const dataLines = lines.slice(1);
       const existingById = new Map(students.map((s) => [s.id, s]));
@@ -1313,6 +1374,8 @@ export default function StudentsManagementPage() {
 
       const toInsert: PendingNew[] = [];
       const toUpdate: PendingUpdate[] = [];
+      const unmatchedClasses = new Set<string>();
+      let skippedNoClass = 0;
 
       for (let idx = 0; idx < dataLines.length; idx++) {
         const cols = parseCsvLine(dataLines[idx]);
@@ -1326,6 +1389,7 @@ export default function StudentsManagementPage() {
         const dobVal = normalizeExcelDate(getVal(idxDob));
         const genVal = getVal(idxGender);
         const clsText = getVal(idxClass);
+        const secText = getVal(idxSection);
         const deptVal = getVal(idxDept);
         const feeVal = Math.max(0, Number(getVal(idxFee)) || 0);
         const phoneVal = getVal(idxPhone);
@@ -1339,19 +1403,28 @@ export default function StudentsManagementPage() {
 
         if (!sName) continue;
 
-        const matchedClass =
-          classes.find(
-            (c) =>
-              classLabel(c.id).toLowerCase() === clsText.toLowerCase() ||
-              c.name.toLowerCase() === clsText.toLowerCase()
-          ) ||
-          selectedClassObj ||
-          classes[0] ||
-          null;
-
         const existing =
           (rowStudentId ? existingById.get(rowStudentId) : undefined) ||
           existingByAdm.get(adm.toLowerCase());
+
+        // Match ONLY against the class written in the Excel row (no silent fallback to classes[0])
+        let matchedClass: SchoolClass | null = null;
+        if (clsText) {
+          matchedClass = resolveClassFromExcel(clsText, secText);
+          if (!matchedClass) {
+            unmatchedClasses.add(secText ? `${clsText} - ${secText}` : clsText);
+            skippedNoClass++;
+            continue;
+          }
+        } else if (existing?.class_id) {
+          matchedClass = classes.find((c) => c.id === existing.class_id) || null;
+        } else if (selectedClassObj) {
+          matchedClass = selectedClassObj;
+        } else {
+          skippedNoClass++;
+          unmatchedClasses.add("(blank class)");
+          continue;
+        }
 
         const resolvedStatus = ["active", "inactive", "graduated"].includes(statusRaw)
           ? statusRaw
@@ -1408,8 +1481,12 @@ export default function StudentsManagementPage() {
       }
 
       if (toInsert.length === 0 && toUpdate.length === 0) {
+        const missingList =
+          unmatchedClasses.size > 0
+            ? ` Unmatched class name(s): ${Array.from(unmatchedClasses).join(", ")}.`
+            : "";
         throw new Error(
-          "No valid student rows were found in the uploaded file. Ensure Student_Name is filled."
+          `No valid student rows were imported.${missingList} Make sure the class names in your CSV match the Classes page.`
         );
       }
 
@@ -1531,9 +1608,16 @@ export default function StudentsManagementPage() {
         );
       }
 
+      const skippedMsg =
+        skippedNoClass > 0
+          ? ` (${skippedNoClass} row(s) skipped due to unmatched class name: ${Array.from(
+              unmatchedClasses
+            ).join(", ")})`
+          : "";
+
       setNotice({
         type: "ok",
-        text: `Imported "${file.name}" in bulk! Added ${toInsert.length} new student(s) and updated ${toUpdate.length} existing student(s).`,
+        text: `Imported "${file.name}"! Added ${toInsert.length} new student(s) and updated ${toUpdate.length} existing student(s) into their exact matching classes.${skippedMsg}`,
       });
       await loadData(activeInstitutionId);
     } catch (err: unknown) {
