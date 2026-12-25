@@ -3454,15 +3454,61 @@ export default function StudentsManagementPage() {
                     <span>Take Photo</span>
                   </button>
                   {photoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setPhotoUrl("")}
-                      disabled={uploadingPhoto}
-                      style={iconDeleteBtn}
-                      title="Remove photo"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleDownloadStudentPhoto({
+                            id: editingStudentId || "preview",
+                            profile_id: null,
+                            admission_no: admissionNo || "student",
+                            full_name: fullName || "student",
+                            father_name: null,
+                            guardian_name: null,
+                            date_of_birth: null,
+                            admission_date: null,
+                            gender: null,
+                            class_id: null,
+                            department: null,
+                            institution_id: selectedInstitutionId || null,
+                            roll_no: null,
+                            phone: null,
+                            guardian_phone: null,
+                            email: null,
+                            username: null,
+                            portal_password: null,
+                            cnic_bform: null,
+                            blood_group: null,
+                            address: null,
+                            monthly_fee: 0,
+                            status: "active",
+                            photo_url: photoUrl,
+                          })
+                        }
+                        disabled={
+                          uploadingPhoto ||
+                          downloadingPhotoId === (editingStudentId || "preview")
+                        }
+                        style={goldOutlineBtn}
+                        title="Download HD Photo"
+                      >
+                        <Download size={14} />
+                        <span>
+                          {downloadingPhotoId === (editingStudentId || "preview")
+                            ? "Downloading HD..."
+                            : "Download HD"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPhotoUrl("")}
+                        disabled={uploadingPhoto}
+                        style={iconDeleteBtn}
+                        title="Remove photo"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -4114,6 +4160,17 @@ export default function StudentsManagementPage() {
                           </td>
                           <td style={tdStyle} className="no-print">
                             <div style={{ display: "flex", gap: 6 }}>
+                              {st.photo_url && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDownloadStudentPhoto(st)}
+                                  disabled={downloadingPhotoId === st.id}
+                                  style={iconActionBtn}
+                                  title="Download Student HD Photo"
+                                >
+                                  <Download size={14} />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => void handleDownloadStudentFeeSlipPdf(st)}
@@ -4237,6 +4294,17 @@ export default function StudentsManagementPage() {
                       </div>
 
                       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 10, paddingTop: 8, borderTop: "1px solid #efe7d8" }}>
+                        {st.photo_url && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadStudentPhoto(st)}
+                            disabled={downloadingPhotoId === st.id}
+                            style={iconActionBtn}
+                            title="Download HD Photo"
+                          >
+                            <Download size={14} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => void handleDownloadStudentFeeSlipPdf(st)}
