@@ -297,10 +297,9 @@ export default function PlatformOwnerInstitutionsPage() {
     if (!supabase) return;
 
     if (inst.status === "active") {
-      setNotice({
-        type: "err",
-        text: `Suspend "${inst.name}" first before deleting to prevent accidental removal of an active campus.`,
-      });
+      const msg = `Suspend "${inst.name}" first before deleting to prevent accidental removal of an active campus.`;
+      setNotice({ type: "err", text: msg });
+      window.alert(msg);
       return;
     }
 
@@ -309,13 +308,33 @@ export default function PlatformOwnerInstitutionsPage() {
     );
     if (!confirmed) return;
 
-    const { error } = await supabase.from("institutions").delete().eq("id", inst.id);
+    setNotice(null);
+
+    const { data, error } = await supabase
+      .from("institutions")
+      .delete()
+      .eq("id", inst.id)
+      .select("id"); // Forces Supabase to confirm a row was actually deleted
+
     if (error) {
-      setNotice({ type: "err", text: error.message });
-    } else {
-      setNotice({ type: "ok", text: `Deleted institution "${inst.name}".` });
-      await loadInstitutions();
+      const msg = `Delete failed: ${error.message}`;
+      setNotice({ type: "err", text: msg });
+      window.alert(msg);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
+
+    if (!data || data.length === 0) {
+      const msg = `Could not delete "${inst.name}". Permission blocked (RLS DELETE policy on "institutions" table is blocking this user).`;
+      setNotice({ type: "err", text: msg });
+      window.alert(msg);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    setInstitutions((prev) => prev.filter((item) => item.id !== inst.id));
+    setNotice({ type: "ok", text: `Deleted institution "${inst.name}".` });
+    await loadInstitutions();
   }
 
   function copyCredentials(inst: Institution) {
