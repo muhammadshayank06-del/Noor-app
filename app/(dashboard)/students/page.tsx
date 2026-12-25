@@ -189,7 +189,7 @@ async function fetchUnpaidBalancesMap(
   institutionId: string,
   studentIds: string[],
   currentBillingMonth: string
-): Promise> {
+) {
   const map = new Map<string, UnpaidFeeRow[]>();
   if (!supabase || studentIds.length === 0) return map;
 
