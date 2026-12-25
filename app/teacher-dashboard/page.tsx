@@ -18,6 +18,7 @@ import {
   Briefcase,
   ArrowRight,
   Sparkles,
+  Download,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import InstitutionBrandingCard from "../components/InstitutionBrandingCard";
@@ -32,6 +33,7 @@ type TeacherData = {
   email: string | null;
   phone: string | null;
   status: string | null;
+  photo_url?: string | null;
 };
 
 type ClassData = {
@@ -437,6 +439,7 @@ const ZAMORA_TEACHER_PORTAL_CSS = `
 
   .ztd-section-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -459,6 +462,7 @@ const ZAMORA_TEACHER_PORTAL_CSS = `
     color: #9b7435;
     display: grid;
     place-items: center;
+    overflow: hidden;
   }
 
   .ztd-section-head h2,
@@ -480,6 +484,81 @@ const ZAMORA_TEACHER_PORTAL_CSS = `
     margin: 3px 0 0;
     color: #848799;
     font-size: 12.5px;
+  }
+
+  /* TEACHER PROFILE PHOTO BAR */
+  .ztd-profile-photo-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    border: 1px solid #ebe2d0;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #fffefb, #faf5ea);
+  }
+
+  .ztd-profile-avatar {
+    width: 64px;
+    height: 64px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 2px solid #c59b43;
+    background: #ffffff;
+    display: grid;
+    place-items: center;
+    color: #9c8a70;
+  }
+
+  .ztd-profile-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .ztd-profile-photo-meta {
+    flex: 1;
+    min-width: 160px;
+  }
+
+  .ztd-profile-photo-meta strong {
+    display: block;
+    color: #363447;
+    font-size: 14.5px;
+    font-weight: 800;
+  }
+
+  .ztd-profile-photo-meta span {
+    display: block;
+    margin-top: 2px;
+    color: #7c7f91;
+    font-size: 12px;
+  }
+
+  .ztd-download-photo-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 13px;
+    border-radius: 10px;
+    border: 1px solid #c59b43;
+    background: #fbf6ea;
+    color: #7d5b1b;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+
+  .ztd-download-photo-btn:hover:not(:disabled) {
+    background: #f4e8ca;
+  }
+
+  .ztd-download-photo-btn:disabled {
+    opacity: 0.65;
+    cursor: wait;
   }
 
   /* PROFILE GRID */
@@ -878,6 +957,7 @@ export default function TeacherDashboard() {
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [downloadingPhoto, setDownloadingPhoto] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -956,7 +1036,7 @@ export default function TeacherDashboard() {
         let teacherQuery = client
           .from("teachers")
           .select(
-            "id, institution_id, full_name, employee_no, designation, qualification, email, phone, status"
+            "id, institution_id, full_name, employee_no, designation, qualification, email, phone, status, photo_url"
           )
           .eq("profile_id", user.id);
 
@@ -1093,6 +1173,33 @@ export default function TeacherDashboard() {
     setLoggingOut(true);
     await client.auth.signOut();
     router.replace("/login");
+  }
+
+  async function handleDownloadPhoto() {
+    if (!teacher?.photo_url || downloadingPhoto) return;
+    setDownloadingPhoto(true);
+    try {
+      const response = await fetch(teacher.photo_url);
+      if (!response.ok) throw new Error("Failed to download photo.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+
+      const safeName = (teacher.full_name || teacher.employee_no || "teacher-photo")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${safeName}.webp`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Photo download error:", err);
+    } finally {
+      setDownloadingPhoto(false);
+    }
   }
 
   const assignedClasses = Array.from(
@@ -1307,6 +1414,42 @@ export default function TeacherDashboard() {
                 <p>Your verified faculty credentials</p>
               </div>
             </div>
+          </div>
+
+          <div className="ztd-profile-photo-bar">
+            <div className="ztd-profile-avatar">
+              {teacher?.photo_url ? (
+                <img
+                  src={teacher.photo_url}
+                  alt={teacher.full_name || "Teacher photo"}
+                />
+              ) : (
+                <User size={28} />
+              )}
+            </div>
+
+            <div className="ztd-profile-photo-meta">
+              <strong>{teacher?.full_name || "Teacher"}</strong>
+              <span>
+                {teacher?.photo_url
+                  ? "Official profile picture"
+                  : "No profile picture uploaded yet"}
+              </span>
+            </div>
+
+            {teacher?.photo_url && (
+              <button
+                type="button"
+                className="ztd-download-photo-btn"
+                onClick={() => void handleDownloadPhoto()}
+                disabled={downloadingPhoto}
+              >
+                <Download size={14} />
+                <span>
+                  {downloadingPhoto ? "Downloading..." : "Download Photo"}
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="ztd-profile-grid">
