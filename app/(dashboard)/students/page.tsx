@@ -1102,7 +1102,7 @@ export default function StudentsManagementPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel sheet for "${clsName}" (${rowsToExport.length} student(s)). Edit or add student records on your laptop, save, and click "Add Student Records" to upload!`,
+      text: `Downloaded Excel template for "${clsName}" (${rowsToExport.length} student(s)). Fill in your students, save as CSV, and click "Import Class from Excel" above!`,
     });
   }
 
@@ -1990,7 +1990,7 @@ export default function StudentsManagementPage() {
               </div>
               <h1 style={titleStyle}>Student Directory & Class Rosters</h1>
               <p style={subtitleStyle}>
-                Admit students with their class, department, and fixed monthly fee, upload records from Excel, or export class rosters & credentials.
+                Admit students with their class, department, and fixed monthly fee, import an entire class from Excel, or export class rosters &amp; credentials.
               </p>
             </div>
             <Link href="/" style={backBtn}>
@@ -2018,7 +2018,7 @@ export default function StudentsManagementPage() {
             >
               <Upload size={18} />
               <span>
-                {uploadingExcel ? "Importing Records..." : "Add Student Records"}
+                {uploadingExcel ? "Importing Excel..." : "Import Class from Excel"}
               </span>
             </button>
 
@@ -2063,7 +2063,7 @@ export default function StudentsManagementPage() {
             }}
           >
             <span>
-              Want to prepare or edit student records in Excel first? Download the spreadsheet template (includes <strong>Department</strong> &amp; <strong>Monthly_Fee</strong>), fill it in, and click <strong>Add Student Records</strong> above.
+              <strong>Bulk Add Whole Class:</strong> 1) Download the Excel template → 2) Fill in your students &amp; save as CSV → 3) Click <strong>Import Class from Excel</strong> above.
             </span>
             <button
               type="button"
@@ -2625,7 +2625,7 @@ export default function StudentsManagementPage() {
               <FileSpreadsheet size={28} color="#b68d40" style={{ marginBottom: 8 }} />
               <p style={{ margin: 0, fontWeight: 600 }}>No students match the current filter.</p>
               <p style={{ margin: "4px 0 0", fontSize: 13 }}>
-                Click <strong>Add New Student</strong> or <strong>Add Student Records</strong> at the top of the page.
+                Click <strong>Add New Student</strong> or <strong>Import Class from Excel</strong> at the top of the page.
               </p>
             </div>
           ) : (
