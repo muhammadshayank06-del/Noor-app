@@ -64,6 +64,13 @@ const DAYS = [
   "Sunday",
 ];
 
+function getHdPhotoUrl(url: string): string {
+  if (url.includes("-thumb.webp")) {
+    return url.replace("-thumb.webp", "-hd.webp");
+  }
+  return url;
+}
+
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === "string") return err;
@@ -1179,7 +1186,11 @@ export default function TeacherDashboard() {
     if (!teacher?.photo_url || downloadingPhoto) return;
     setDownloadingPhoto(true);
     try {
-      const response = await fetch(teacher.photo_url);
+      const hdUrl = getHdPhotoUrl(teacher.photo_url);
+      let response = await fetch(hdUrl);
+      if (!response.ok && hdUrl !== teacher.photo_url) {
+        response = await fetch(teacher.photo_url);
+      }
       if (!response.ok) throw new Error("Failed to download photo.");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -1190,13 +1201,13 @@ export default function TeacherDashboard() {
 
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${safeName}.webp`;
+      link.download = `${safeName}-HD.webp`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
     } catch (err) {
-      console.error("Photo download error:", err);
+      console.error("HD photo download error:", err);
     } finally {
       setDownloadingPhoto(false);
     }
@@ -1444,9 +1455,13 @@ export default function TeacherDashboard() {
                 onClick={() => void handleDownloadPhoto()}
                 disabled={downloadingPhoto}
               >
-                <Download size={14} />
+                {downloadingPhoto ? (
+                  <Loader2 size={14} className="ztd-spin" />
+                ) : (
+                  <Download size={14} />
+                )}
                 <span>
-                  {downloadingPhoto ? "Downloading..." : "Download Photo"}
+                  {downloadingPhoto ? "Downloading HD..." : "Download HD Photo"}
                 </span>
               </button>
             )}
