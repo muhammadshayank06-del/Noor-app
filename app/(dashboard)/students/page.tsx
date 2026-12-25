@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Building2,
   Calendar,
+  Camera,
   CheckCircle2,
   Download,
   Edit3,
@@ -23,6 +24,7 @@ import {
   Trash2,
   Trophy,
   Upload,
+  User,
   UserCheck,
   Users,
   Wallet,
@@ -75,6 +77,7 @@ type Student = {
   address: string | null;
   monthly_fee: number;
   status: string;
+  photo_url?: string | null;
   created_at?: string | null;
 };
 
@@ -116,6 +119,64 @@ const CLASS_ORDER = [
   "Class 11",
   "Class 12",
 ];
+
+const PHOTO_BUCKET = "student-photos";
+
+async function compressImageToWebp(
+  file: File,
+  maxSize = 480,
+  quality = 0.82
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let { width, height } = img;
+      if (width > maxSize || height > maxSize) {
+        if (width >= height) {
+          height = Math.round((height * maxSize) / width);
+          width = maxSize;
+        } else {
+          width = Math.round((width * maxSize) / height);
+          height = maxSize;
+        }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Could not initialize image canvas."));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error("Failed to compress image to WebP."));
+          }
+        },
+        "image/webp",
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not read the selected image file."));
+    };
+    img.src = objectUrl;
+  });
+}
+
+function getHdPhotoUrl(url: string): string {
+  if (url.includes("-thumb.webp")) {
+    return url.replace("-thumb.webp", "-hd.webp");
+  }
+  return url;
+}
 
 function getBillingMonthLabel(dateStr?: string | null): string {
   const base = dateStr ? new Date(dateStr) : new Date();
@@ -205,7 +266,6 @@ async function fetchUnpaidBalancesMap(
   for (const row of data as UnpaidFeeRow[]) {
     const rowMonth = (row.billing_month || "").trim().toLowerCase();
     const currMonth = currentBillingMonth.trim().toLowerCase();
-    // Skip the current month if it's already listed as the main tuition fee
     if (rowMonth && rowMonth === currMonth) continue;
 
     const list = map.get(row.student_id) || [];
@@ -222,6 +282,8 @@ async function fetchUnpaidBalancesMap(
 export default function StudentsManagementPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const photoUploadRef = useRef<HTMLInputElement | null>(null);
+  const photoCameraRef = useRef<HTMLInputElement | null>(null);
 
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -261,6 +323,9 @@ export default function StudentsManagementPage() {
   const [monthlyFee, setMonthlyFee] = useState("");
   const [autoCreateFirstBill, setAutoCreateFirstBill] = useState(true);
   const [status, setStatus] = useState("active");
+  const [photoUrl, setPhotoUrl] = useState<string>("");
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [downloadingPhotoId, setDownloadingPhotoId] = useState<string | null>(null);
 
   // Student Quick-View Modal
   const [viewingStudent, setViewingStudent] = useState<Student | null>(null);
@@ -466,6 +531,10 @@ export default function StudentsManagementPage() {
           address: row.address != null ? String(row.address) : null,
           monthly_fee: Number(row.monthly_fee || 0),
           status: row.status != null ? String(row.status).toLowerCase() : "active",
+          photo_url:
+            row.photo_url != null && String(row.photo_url).trim()
+              ? String(row.photo_url).trim()
+              : null,
           created_at: row.created_at != null ? String(row.created_at) : null,
         };
       });
@@ -625,6 +694,115 @@ export default function StudentsManagementPage() {
     }
   }
 
+  async function handlePhotoSelected(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !supabase) return;
+
+    if (!file.type.startsWith("image/")) {
+      setNotice({ type: "err", text: "Please select a valid image file." });
+      return;
+    }
+
+    const activeInstitutionId = selectedInstitutionId;
+    if (!activeInstitutionId) {
+      setNotice({ type: "err", text: "Please select an institution first." });
+      return;
+    }
+
+    setUploadingPhoto(true);
+    setNotice(null);
+
+    try {
+      // Compress TWO versions:
+      // 1) Low-quality fast thumbnail for in-app viewing (saves bandwidth)
+      // 2) High-definition version for clear downloads to PC/device
+      const [thumbBlob, hdBlob] = await Promise.all([
+        compressImageToWebp(file, 220, 0.62),
+        compressImageToWebp(file, 1600, 0.92),
+      ]);
+
+      const safeAdm = (admissionNo || "student")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-");
+      const timestamp = Date.now();
+      const thumbPath = `${activeInstitutionId}/${safeAdm}-${timestamp}-thumb.webp`;
+      const hdPath = `${activeInstitutionId}/${safeAdm}-${timestamp}-hd.webp`;
+
+      const [thumbRes, hdRes] = await Promise.all([
+        supabase.storage.from(PHOTO_BUCKET).upload(thumbPath, thumbBlob, {
+          contentType: "image/webp",
+          upsert: true,
+        }),
+        supabase.storage.from(PHOTO_BUCKET).upload(hdPath, hdBlob, {
+          contentType: "image/webp",
+          upsert: true,
+        }),
+      ]);
+
+      if (thumbRes.error) throw thumbRes.error;
+      if (hdRes.error) throw hdRes.error;
+
+      const { data: pubData } = supabase.storage
+        .from(PHOTO_BUCKET)
+        .getPublicUrl(thumbPath);
+
+      if (!pubData?.publicUrl) {
+        throw new Error("Could not get public URL for uploaded photo.");
+      }
+
+      setPhotoUrl(pubData.publicUrl);
+      setNotice({
+        type: "ok",
+        text: "Saved fast low-res preview for the app AND crisp HD version for downloads! Save the form to apply.",
+      });
+    } catch (err: unknown) {
+      setNotice({
+        type: "err",
+        text:
+          err instanceof Error
+            ? `Photo upload failed: ${err.message}`
+            : "Photo upload failed. Make sure the 'student-photos' bucket exists in Supabase Storage.",
+      });
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
+  async function handleDownloadStudentPhoto(st: Student) {
+    if (!st.photo_url || downloadingPhotoId === st.id) return;
+    setDownloadingPhotoId(st.id);
+    try {
+      const hdUrl = getHdPhotoUrl(st.photo_url);
+      let response = await fetch(hdUrl);
+      // Fallback to standard URL if an older photo doesn't have an -hd.webp copy
+      if (!response.ok && hdUrl !== st.photo_url) {
+        response = await fetch(st.photo_url);
+      }
+      if (!response.ok) throw new Error("Failed to download photo.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+
+      const safeName = (st.full_name || st.admission_no || "student-photo")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${safeName}-HD.webp`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Student photo download error:", err);
+      setNotice({ type: "err", text: "Could not download student photo." });
+    } finally {
+      setDownloadingPhotoId(null);
+    }
+  }
+
   function openNewAdmissionForm() {
     const nextAdm = generateNextAdmissionNo(1);
     const cleanDefaultUser = nextAdm.toLowerCase().replace(/[^a-z0-9._-]+/g, "");
@@ -649,6 +827,7 @@ export default function StudentsManagementPage() {
     setMonthlyFee(suggestMonthlyFeeForClass(initialCls));
     setAutoCreateFirstBill(true);
     setStatus("active");
+    setPhotoUrl("");
     setShowForm(true);
     setTimeout(() => {
       document
@@ -678,6 +857,7 @@ export default function StudentsManagementPage() {
     setMonthlyFee(st.monthly_fee > 0 ? String(st.monthly_fee) : "");
     setAutoCreateFirstBill(false);
     setStatus(st.status || "active");
+    setPhotoUrl(st.photo_url || "");
     setShowForm(true);
     setTimeout(() => {
       document
@@ -688,6 +868,7 @@ export default function StudentsManagementPage() {
 
   function resetForm() {
     setEditingStudentId(null);
+    setPhotoUrl("");
     setShowForm(false);
   }
 
@@ -760,6 +941,7 @@ export default function StudentsManagementPage() {
       ["cnic_bform", cnicBform.trim() || null],
       ["blood_group", bloodGroup || null],
       ["monthly_fee", parsedFee],
+      ["photo_url", photoUrl.trim() || null],
     ];
 
     for (const [col, val] of optionalFields) {
@@ -1766,7 +1948,6 @@ export default function StudentsManagementPage() {
 
     const pushText = (str: string) => pushBytes(encoder.encode(str));
 
-    // Standard A4 Landscape in PDF points (72 dpi)
     const pdfW = 842;
     const pdfH = 595;
 
@@ -1898,7 +2079,6 @@ export default function StudentsManagementPage() {
       ctx.lineWidth = 4;
       ctx.strokeRect(10, 10, width - 20, height - 20);
 
-      // Header logo
       drawHeaderLogo(ctx, logoImg, 54, 34, 86);
 
       ctx.textAlign = "center";
@@ -2026,7 +2206,6 @@ export default function StudentsManagementPage() {
         footerY + 34
       );
 
-      // Visible centered watermark (multiply blend so boxes/rows never hide it)
       drawWatermarkLogo(ctx, logoImg, 0, 0, width, height, 480, 0.16);
 
       canvases.push(canvas);
@@ -2083,7 +2262,6 @@ export default function StudentsManagementPage() {
       ctx.lineWidth = 4;
       ctx.strokeRect(10, 10, width - 20, height - 20);
 
-      // Header logo
       drawHeaderLogo(ctx, logoImg, 54, 34, 86);
 
       ctx.textAlign = "center";
@@ -2223,7 +2401,6 @@ export default function StudentsManagementPage() {
         footerY + 34
       );
 
-      // Visible centered watermark (multiply blend so boxes/rows never hide it)
       drawWatermarkLogo(ctx, logoImg, 0, 0, width, height, 480, 0.16);
 
       canvases.push(canvas);
@@ -2308,7 +2485,6 @@ export default function StudentsManagementPage() {
         ctx.lineWidth = 4;
         ctx.strokeRect(10, 10, width - 20, height - 20);
 
-        // Header logo
         drawHeaderLogo(ctx, logoImg, 54, 30, 84);
 
         ctx.textAlign = "center";
@@ -2471,7 +2647,6 @@ export default function StudentsManagementPage() {
           footerY + 28
         );
 
-        // Visible centered watermark (multiply blend so cards/boxes never hide it)
         drawWatermarkLogo(ctx, logoImg, 0, 0, width, height, 480, 0.16);
 
         canvases.push(canvas);
@@ -2516,7 +2691,6 @@ export default function StudentsManagementPage() {
             .join(", ")
         : "";
 
-    // Card background & gold borders
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(x, y, w, h);
     ctx.strokeStyle = "#b68d40";
@@ -2526,7 +2700,6 @@ export default function StudentsManagementPage() {
     ctx.lineWidth = 1.5;
     ctx.strokeRect(x + 8, y + 8, w - 16, h - 16);
 
-    // Header Logo + Title
     drawHeaderLogo(ctx, logoImg, x + 22, y + 24, 72);
     ctx.textAlign = "center";
     ctx.fillStyle = "#9c752b";
@@ -2552,7 +2725,6 @@ export default function StudentsManagementPage() {
     ctx.lineTo(x + w - 22, y + 116);
     ctx.stroke();
 
-    // Student Details Box
     const infoX = x + 22;
     const infoY = y + 132;
     const infoW = w - 44;
@@ -2583,7 +2755,6 @@ export default function StudentsManagementPage() {
     drawField(c1, infoY + 130, "DEPARTMENT", st.department || "—");
     drawField(c2, infoY + 130, "GUARDIAN PHONE", st.guardian_phone || st.phone || "—");
 
-    // Fee Table
     const tblY = infoY + infoH + 20;
     ctx.fillStyle = "#2b2115";
     ctx.fillRect(infoX, tblY, infoW, 38);
@@ -2630,13 +2801,11 @@ export default function StudentsManagementPage() {
       currRowY += rowH;
     };
 
-    // Current Month Fee
     drawFeeRow(
       `Monthly Tuition Fee — ${billMonth}`,
       `Rs. ${feeAmt.toLocaleString("en-PK")}`
     );
 
-    // Previous Unpaid Balance (if any)
     if (previousUnpaid.length > 0) {
       drawFeeRow(
         `Previous Unpaid Balance (${prevMonthsText})`,
@@ -2645,20 +2814,17 @@ export default function StudentsManagementPage() {
       );
     }
 
-    // Annual Fee Reference
     drawFeeRow(
       "Annual Fee Reference (12 Months)",
       `Rs. ${(feeAmt * 12).toLocaleString("en-PK")}`
     );
 
-    // Combined Grand Total Row
     drawFeeRow(
       `Due: ${formatDateDisplay(dueDate)}  |  ${previousUnpaid.length > 0 ? "TOTAL WITH ARREARS" : "PAYABLE"}`,
       `TOTAL: Rs. ${grandTotal.toLocaleString("en-PK")}`,
       { bold: true, highlight: "total" }
     );
 
-    // Detailed month-by-month breakdown note if previous unpaid exists
     ctx.textAlign = "left";
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
@@ -2686,7 +2852,6 @@ export default function StudentsManagementPage() {
       ctx.fillText(`Unpaid Details: ${breakdownLine}`.slice(0, 78), infoX, noteStartY + 46);
     }
 
-    // Computer-generated notice (No signatures required)
     const footerBoxY = y + h - 92;
     ctx.fillStyle = "#faf6ed";
     ctx.fillRect(infoX, footerBoxY, infoW, 48);
@@ -2703,7 +2868,6 @@ export default function StudentsManagementPage() {
       footerBoxY + 29
     );
 
-    // Visible centered watermark (multiply blend so boxes never hide it)
     drawWatermarkLogo(ctx, logoImg, x, y, w, h, 340, 0.16);
   }
 
@@ -2742,7 +2906,6 @@ export default function StudentsManagementPage() {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, width, height);
 
-      // Left column fee slip (includes previous unpaid months & balance)
       drawSingleFeeSlipCard(
         ctx,
         rows[i],
@@ -2755,7 +2918,6 @@ export default function StudentsManagementPage() {
         unpaidMap.get(rows[i].id) || []
       );
 
-      // Dashed cut line in the middle
       ctx.save();
       ctx.setLineDash([8, 8]);
       ctx.strokeStyle = "#b8a88e";
@@ -2766,7 +2928,6 @@ export default function StudentsManagementPage() {
       ctx.stroke();
       ctx.restore();
 
-      // Right column fee slip (if exists)
       if (rows[i + 1]) {
         drawSingleFeeSlipCard(
           ctx,
@@ -3017,6 +3178,23 @@ export default function StudentsManagementPage() {
         style={{ display: "none" }}
       />
 
+      {/* HIDDEN STUDENT PHOTO INPUTS */}
+      <input
+        ref={photoUploadRef}
+        type="file"
+        accept="image/*"
+        onChange={(e) => void handlePhotoSelected(e)}
+        style={{ display: "none" }}
+      />
+      <input
+        ref={photoCameraRef}
+        type="file"
+        accept="image/*"
+        capture="user"
+        onChange={(e) => void handlePhotoSelected(e)}
+        style={{ display: "none" }}
+      />
+
       <div style={containerStyle}>
         {/* LUXURY HERO HEADER WITH 4 CLEAR DEDICATED ACTION BUTTONS */}
         <header style={headerCard} className="no-print">
@@ -3227,12 +3405,67 @@ export default function StudentsManagementPage() {
                   </span>
                 </h2>
                 <p style={mutedText}>
-                  Set the student&apos;s class, department, monthly fee, and login credentials. Their monthly fee is used automatically for monthly fee slip generation.
+                  Set the student&apos;s photo, class, department, monthly fee, and login credentials. Their monthly fee is used automatically for monthly fee slip generation.
                 </p>
               </div>
               <button type="button" onClick={resetForm} style={backBtn}>
                 <X size={15} /> Close Form
               </button>
+            </div>
+
+            {/* STUDENT PHOTO UPLOAD & CAMERA CAPTURE */}
+            <div style={photoUploadCard}>
+              <div style={photoPreviewCircle}>
+                {photoUrl ? (
+                  <img
+                    src={photoUrl}
+                    alt={fullName || "Student preview"}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                ) : (
+                  <User size={30} color="#9c8a70" />
+                )}
+              </div>
+
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <strong style={{ display: "block", fontSize: 13.5, color: "#2b2115" }}>
+                  Student Profile Picture (Fast Preview + HD Download)
+                </strong>
+                <span style={{ display: "block", fontSize: 12, color: "#6d5c46", marginTop: 2 }}>
+                  Saves a lightweight 220px thumbnail for fast loading in the app, plus a crisp 1600px HD copy when downloaded to PC/device.
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+                  <button
+                    type="button"
+                    onClick={() => photoUploadRef.current?.click()}
+                    disabled={uploadingPhoto}
+                    style={goldOutlineBtn}
+                  >
+                    <Upload size={14} />
+                    <span>{uploadingPhoto ? "Uploading..." : "Upload Photo"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => photoCameraRef.current?.click()}
+                    disabled={uploadingPhoto}
+                    style={backBtn}
+                  >
+                    <Camera size={14} />
+                    <span>Take Photo</span>
+                  </button>
+                  {photoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPhotoUrl("")}
+                      disabled={uploadingPhoto}
+                      style={iconDeleteBtn}
+                      title="Remove photo"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             <form onSubmit={handleSaveStudent}>
@@ -3522,7 +3755,7 @@ export default function StudentsManagementPage() {
               )}
 
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
-                <button type="submit" disabled={saving} style={goldPrimaryBtn}>
+                <button type="submit" disabled={saving || uploadingPhoto} style={goldPrimaryBtn}>
                   <Plus size={16} />
                   {saving
                     ? "Saving Record..."
@@ -3816,15 +4049,30 @@ export default function StudentsManagementPage() {
                             )}
                           </td>
                           <td style={tdStyle}>
-                            <strong>{st.full_name || "Unnamed Student"}</strong>
-                            {st.gender && (
-                              <div style={{ fontSize: 11.5, color: "#7a6850" }}>
-                                {st.gender}
-                                {st.guardian_phone || st.phone
-                                  ? ` • ${st.guardian_phone || st.phone}`
-                                  : ""}
+                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                              <div style={tableAvatarCircle}>
+                                {st.photo_url ? (
+                                  <img
+                                    src={st.photo_url}
+                                    alt={st.full_name || "Student"}
+                                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                                  />
+                                ) : (
+                                  <User size={16} color="#9c8a70" />
+                                )}
                               </div>
-                            )}
+                              <div>
+                                <strong>{st.full_name || "Unnamed Student"}</strong>
+                                {st.gender && (
+                                  <div style={{ fontSize: 11.5, color: "#7a6850" }}>
+                                    {st.gender}
+                                    {st.guardian_phone || st.phone
+                                      ? ` • ${st.guardian_phone || st.phone}`
+                                      : ""}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
                           </td>
                           <td style={tdStyle}>
                             {st.father_name || st.guardian_name || "—"}
@@ -3915,14 +4163,24 @@ export default function StudentsManagementPage() {
                   return (
                     <div key={st.id} style={mobileStudentCard}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                           <input
                             type="checkbox"
                             checked={selectedIds.includes(st.id)}
                             onChange={() => toggleSelectStudent(st.id)}
                             aria-label={`Select ${st.full_name || st.admission_no}`}
-                            style={{ marginTop: 4 }}
                           />
+                          <div style={tableAvatarCircle}>
+                            {st.photo_url ? (
+                              <img
+                                src={st.photo_url}
+                                alt={st.full_name || "Student"}
+                                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                              />
+                            ) : (
+                              <User size={16} color="#9c8a70" />
+                            )}
+                          </div>
                           <div>
                             <span style={{ fontSize: 11, fontWeight: 700, color: "#8f6922" }}>
                               {st.admission_no} {st.roll_no ? `• Roll #${st.roll_no}` : ""}
@@ -4030,17 +4288,30 @@ export default function StudentsManagementPage() {
           >
             <div style={modalCard} onClick={(e) => e.stopPropagation()}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, borderBottom: "1px solid #eadec6", paddingBottom: 12, marginBottom: 14 }}>
-                <div>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: "#8f6922", letterSpacing: 0.8 }}>
-                    {activeInstitutionName()} • STUDENT IDENTITY & PORTAL CARD
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <div style={modalAvatarCircle}>
+                    {viewingStudent.photo_url ? (
+                      <img
+                        src={viewingStudent.photo_url}
+                        alt={viewingStudent.full_name || "Student"}
+                        style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                      />
+                    ) : (
+                      <User size={28} color="#9c8a70" />
+                    )}
                   </div>
-                  <h3 style={{ margin: "4px 0 2px", fontSize: 20, fontWeight: 800, color: "#2b2115" }}>
-                    {viewingStudent.full_name || "Unnamed Student"}
-                  </h3>
-                  <span style={{ fontSize: 13, color: "#6d5c46" }}>
-                    {viewingStudent.admission_no} • {classLabel(viewingStudent.class_id)}
-                    {viewingStudent.department ? ` • ${viewingStudent.department}` : ""}
-                  </span>
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 800, color: "#8f6922", letterSpacing: 0.8 }}>
+                      {activeInstitutionName()} • STUDENT IDENTITY & PORTAL CARD
+                    </div>
+                    <h3 style={{ margin: "4px 0 2px", fontSize: 20, fontWeight: 800, color: "#2b2115" }}>
+                      {viewingStudent.full_name || "Unnamed Student"}
+                    </h3>
+                    <span style={{ fontSize: 13, color: "#6d5c46" }}>
+                      {viewingStudent.admission_no} • {classLabel(viewingStudent.class_id)}
+                      {viewingStudent.department ? ` • ${viewingStudent.department}` : ""}
+                    </span>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -4103,6 +4374,21 @@ export default function StudentsManagementPage() {
               </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 18, paddingTop: 14, borderTop: "1px solid #eadec6" }}>
+                {viewingStudent.photo_url && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadStudentPhoto(viewingStudent)}
+                    disabled={downloadingPhotoId === viewingStudent.id}
+                    style={goldOutlineBtn}
+                  >
+                    <Download size={15} />
+                    <span>
+                      {downloadingPhotoId === viewingStudent.id
+                        ? "Downloading HD..."
+                        : "Download HD Photo"}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleDownloadStudentFeeSlipPdf(viewingStudent)}
@@ -4162,6 +4448,54 @@ const headerCard: React.CSSProperties = {
   borderRadius: 18,
   padding: "20px 16px",
   boxShadow: "0 10px 30px rgba(84, 63, 30, 0.06)",
+};
+
+const photoUploadCard: React.CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: 14,
+  padding: "14px 16px",
+  marginBottom: 16,
+  borderRadius: 14,
+  border: "1px solid #e6d7b8",
+  background: "#faf6ed",
+};
+
+const photoPreviewCircle: React.CSSProperties = {
+  width: 72,
+  height: 72,
+  borderRadius: "50%",
+  overflow: "hidden",
+  border: "2px solid #c59b43",
+  background: "#ffffff",
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+};
+
+const tableAvatarCircle: React.CSSProperties = {
+  width: 38,
+  height: 38,
+  borderRadius: "50%",
+  overflow: "hidden",
+  border: "1.5px solid #dccfb8",
+  background: "#faf6ed",
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
+};
+
+const modalAvatarCircle: React.CSSProperties = {
+  width: 60,
+  height: 60,
+  borderRadius: "50%",
+  overflow: "hidden",
+  border: "2px solid #c59b43",
+  background: "#faf6ed",
+  display: "grid",
+  placeItems: "center",
+  flexShrink: 0,
 };
 
 const actionCardPrimary: React.CSSProperties = {
