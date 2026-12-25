@@ -1402,9 +1402,16 @@ export default function StudentsManagementPage() {
       });
       await loadData(activeInstitutionId);
     } catch (err: unknown) {
+      const realMessage =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" && err !== null && "message" in err
+          ? String((err as { message: unknown }).message)
+          : "Failed to upload student Excel file.";
+
       setNotice({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to upload student Excel file.",
+        text: `Upload failed: ${realMessage}`,
       });
     } finally {
       setUploadingExcel(false);
