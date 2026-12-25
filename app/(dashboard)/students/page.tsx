@@ -1638,55 +1638,101 @@ export default function StudentsManagementPage() {
     }
   }
 
-  function exportCanvasAsExactPdf(canvas: HTMLCanvasElement, filenameBase: string) {
-    const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.96);
-    const base64 = jpegDataUrl.split(",")[1];
-    const binaryStr = atob(base64);
-    const imgBytes = new Uint8Array(binaryStr.length);
-    for (let i = 0; i < binaryStr.length; i++) {
-      imgBytes[i] = binaryStr.charCodeAt(i);
+  function exportCanvasesAsMultiPagePdf(
+    canvases: HTMLCanvasElement[],
+    filenameBase: string
+  ) {
+    if (canvases.length === 0) return;
+
+    const encoder = new TextEncoder();
+    const parts: Uint8Array[] = [];
+    const offsets: number[] = [];
+    let pos = 0;
+
+    const pushBytes = (bytes: Uint8Array) => {
+      parts.push(bytes);
+      pos += bytes.length;
+    };
+
+    const pushText = (str: string) => pushBytes(encoder.encode(str));
+
+    // Standard A4 Landscape in PDF points (72 dpi)
+    const pdfW = 842;
+    const pdfH = 595;
+
+    const startObj = (objNum: number) => {
+      offsets[objNum] = pos;
+      pushText(`${objNum} 0 obj\n`);
+    };
+
+    pushText("%PDF-1.4\n");
+
+    const pageCount = canvases.length;
+    const kidsRefs: string[] = [];
+    for (let i = 0; i < pageCount; i++) {
+      kidsRefs.push(`${3 + i * 3} 0 R`);
     }
 
-    const pdfW = canvas.width / 2;
-    const pdfH = canvas.height / 2;
-    const encoder = new TextEncoder();
+    // 1: Catalog
+    startObj(1);
+    pushText(`<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
 
-    const obj1 = encoder.encode("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-    const obj2 = encoder.encode("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-    const obj3 = encoder.encode(
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
-    );
-    const obj4Header = encoder.encode(
-      `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
-    );
-    const obj4Footer = encoder.encode("\nendstream\nendobj\n");
-    const contentStream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im0 Do\nQ\n`;
-    const obj5 = encoder.encode(
-      `5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
+    // 2: Pages
+    startObj(2);
+    pushText(
+      `<< /Type /Pages /Kids [${kidsRefs.join(" ")}] /Count ${pageCount} >>\nendobj\n`
     );
 
-    const header = encoder.encode("%PDF-1.4\n");
-    const parts: Uint8Array[] = [header, obj1, obj2, obj3, obj4Header, imgBytes, obj4Footer, obj5];
+    // 3..N: Page, Image XObject, and Content Stream per canvas
+    for (let i = 0; i < pageCount; i++) {
+      const canvas = canvases[i];
+      const pageObjNum = 3 + i * 3;
+      const imgObjNum = pageObjNum + 1;
+      const contentObjNum = pageObjNum + 2;
 
-    const offsets: number[] = [];
-    let pos = header.length;
-    offsets[1] = pos;
-    pos += obj1.length;
-    offsets[2] = pos;
-    pos += obj2.length;
-    offsets[3] = pos;
-    pos += obj3.length;
-    offsets[4] = pos;
-    pos += obj4Header.length + imgBytes.length + obj4Footer.length;
-    offsets[5] = pos;
-    pos += obj5.length;
+      const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.9);
+      const base64 = jpegDataUrl.split(",")[1];
+      if (!base64) continue;
+      const binaryStr = atob(base64);
+      const imgBytes = new Uint8Array(binaryStr.length);
+      for (let j = 0; j < binaryStr.length; j++) {
+        imgBytes[j] = binaryStr.charCodeAt(j);
+      }
 
+      // Page object
+      startObj(pageObjNum);
+      pushText(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im${i} ${imgObjNum} 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`
+      );
+
+      // Image XObject
+      startObj(imgObjNum);
+      pushText(
+        `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
+      );
+      pushBytes(imgBytes);
+      pushText("\nendstream\nendobj\n");
+
+      // Content stream
+      const stream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im${i} Do\nQ\n`;
+      startObj(contentObjNum);
+      pushText(
+        `<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`
+      );
+    }
+
+    const totalObjs = 2 + pageCount * 3 + 1;
     const xrefStart = pos;
     const pad = (n: number) => String(n).padStart(10, "0");
-    const xref = encoder.encode(
-      `xref\n0 6\n0000000000 65535 f \n${pad(offsets[1])} 00000 n \n${pad(offsets[2])} 00000 n \n${pad(offsets[3])} 00000 n \n${pad(offsets[4])} 00000 n \n${pad(offsets[5])} 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+
+    pushText(`xref\n0 ${totalObjs}\n`);
+    pushText(`0000000000 65535 f \n`);
+    for (let i = 1; i < totalObjs; i++) {
+      pushText(`${pad(offsets[i] || 0)} 00000 n \n`);
+    }
+    pushText(
+      `trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
     );
-    parts.push(xref);
 
     const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
     const pdfBytes = new Uint8Array(totalLen);
@@ -1716,155 +1762,175 @@ export default function StudentsManagementPage() {
       .replace(/^_+|_+$/g, "");
 
     const rowsToRender = filteredStudents;
-    const rowHeight = 36;
-    const headerBlockHeight = 148;
-    const tableHeaderHeight = 36;
-    const bodyRowsCount = Math.max(rowsToRender.length, 1);
-    const footerBlockHeight = 76;
-    const contentHeight =
-      headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
-    const width = Math.max(1260, Math.round(contentHeight * 1.44));
-    const height = contentHeight;
+    const ROWS_PER_PAGE = 22;
+    const totalPages = Math.max(1, Math.ceil(rowsToRender.length / ROWS_PER_PAGE));
 
-    const scale = 2;
-    const canvas = document.createElement("canvas");
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    // Safe fixed A4 Landscape canvas dimensions
+    const width = 1684;
+    const height = 1190;
+    const rowHeight = 40;
+    const tableTop = 162;
+    const tableHeaderHeight = 42;
+    const innerWidth = width - 88;
+    const canvases: HTMLCanvasElement[] = [];
 
-    ctx.scale(scale, scale);
+    for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+      const slice = rowsToRender.slice(
+        pageIdx * ROWS_PER_PAGE,
+        (pageIdx + 1) * ROWS_PER_PAGE
+      );
 
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = "#b68d40";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(4, 4, width - 8, height - 8);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
 
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#9c752b";
-    ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      `${activeInstitutionName()}  •  STUDENT PORTAL ACCESS & LOGIN CREDENTIALS`,
-      width / 2,
-      34
-    );
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = "#b68d40";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(10, 10, width - 20, height - 20);
 
-    ctx.fillStyle = "#2b2115";
-    ctx.font = "800 22px system-ui, -apple-system, sans-serif";
-    ctx.fillText(`STUDENT USERNAMES & PASSWORDS — ${clsName.toUpperCase()}`, width / 2, 64);
+      // Header
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#9c752b";
+      ctx.font = "700 15px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `${activeInstitutionName()}  •  STUDENT PORTAL ACCESS & LOGIN CREDENTIALS`,
+        width / 2,
+        52
+      );
 
-    ctx.fillStyle = "#5c4d3c";
-    ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      `Total Accounts: ${rowsToRender.length}   |   Session: 2026-2027   |   Confidential IT & Registrar Copy`,
-      width / 2,
-      90
-    );
+      ctx.fillStyle = "#2b2115";
+      ctx.font = "800 30px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `STUDENT USERNAMES & PASSWORDS — ${clsName.toUpperCase()}`,
+        width / 2,
+        92
+      );
 
-    ctx.strokeStyle = "#e6d7b8";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(32, 108);
-    ctx.lineTo(width - 32, 108);
-    ctx.stroke();
+      ctx.fillStyle = "#5c4d3c";
+      ctx.font = "600 17px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `Total Accounts: ${rowsToRender.length}   |   Session: 2026-2027   |   Page ${pageIdx + 1} of ${totalPages}`,
+        width / 2,
+        126
+      );
 
-    const tableTop = 122;
-    const innerWidth = width - 64;
-    ctx.fillStyle = "#f7f2e7";
-    ctx.fillRect(32, tableTop, innerWidth, tableHeaderHeight);
-    ctx.strokeStyle = "#e4d7be";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(32, tableTop, innerWidth, tableHeaderHeight);
+      ctx.strokeStyle = "#e6d7b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(44, 144);
+      ctx.lineTo(width - 44, 144);
+      ctx.stroke();
 
-    const cols = [
-      { label: "Adm No", x: 46 },
-      { label: "Student Name", x: 46 + Math.round(innerWidth * 0.12) },
-      { label: "Father Name", x: 46 + Math.round(innerWidth * 0.30) },
-      { label: "Class / Dept", x: 46 + Math.round(innerWidth * 0.47) },
-      { label: "Portal Username", x: 46 + Math.round(innerWidth * 0.64) },
-      { label: "Login Password", x: 46 + Math.round(innerWidth * 0.81) },
-    ];
+      // Table Header
+      ctx.fillStyle = "#f7f2e7";
+      ctx.fillRect(44, tableTop, innerWidth, tableHeaderHeight);
+      ctx.strokeStyle = "#e4d7be";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(44, tableTop, innerWidth, tableHeaderHeight);
 
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#5c4d3c";
-    ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
-    cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 22));
+      const cols = [
+        { label: "Adm No", x: 58 },
+        { label: "Student Name", x: 58 + Math.round(innerWidth * 0.12) },
+        { label: "Father Name", x: 58 + Math.round(innerWidth * 0.30) },
+        { label: "Class / Dept", x: 58 + Math.round(innerWidth * 0.47) },
+        { label: "Portal Username", x: 58 + Math.round(innerWidth * 0.65) },
+        { label: "Login Password", x: 58 + Math.round(innerWidth * 0.82) },
+      ];
 
-    let y = tableTop + tableHeaderHeight;
-    if (rowsToRender.length === 0) {
-      ctx.fillStyle = "#7c6b56";
-      ctx.font = "500 13px system-ui, -apple-system, sans-serif";
-      ctx.fillText("No students found for the selected class.", 46, y + 23);
-      y += rowHeight;
-    } else {
-      rowsToRender.forEach((st) => {
-        ctx.strokeStyle = "#f0e8d8";
-        ctx.beginPath();
-        ctx.moveTo(32, y + rowHeight);
-        ctx.lineTo(width - 32, y + rowHeight);
-        ctx.stroke();
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#5c4d3c";
+      ctx.font = "700 16px system-ui, -apple-system, sans-serif";
+      cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 27));
 
-        ctx.fillStyle = "#5c4d3c";
-        ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.admission_no || "—", cols[0].x, y + 23);
+      // Table Rows
+      let y = tableTop + tableHeaderHeight;
+      if (slice.length === 0) {
+        ctx.fillStyle = "#7c6b56";
+        ctx.font = "500 17px system-ui, -apple-system, sans-serif";
+        ctx.fillText("No students found for the selected class.", 58, y + 27);
+      } else {
+        slice.forEach((st) => {
+          ctx.strokeStyle = "#f0e8d8";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(44, y + rowHeight);
+          ctx.lineTo(width - 44, y + rowHeight);
+          ctx.stroke();
 
-        ctx.fillStyle = "#2b2115";
-        ctx.font = "700 13px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.full_name || "Unnamed", cols[1].x, y + 23);
+          ctx.fillStyle = "#5c4d3c";
+          ctx.font = "600 15px system-ui, -apple-system, sans-serif";
+          ctx.fillText(st.admission_no || "—", cols[0].x, y + 26);
 
-        ctx.fillStyle = "#4a3b28";
-        ctx.font = "500 12.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.father_name || st.guardian_name || "—", cols[2].x, y + 23);
-        ctx.fillText(
-          `${classLabel(st.class_id)}${st.department ? ` (${st.department})` : ""}`,
-          cols[3].x,
-          y + 23
-        );
+          ctx.fillStyle = "#2b2115";
+          ctx.font = "700 16px system-ui, -apple-system, sans-serif";
+          ctx.fillText((st.full_name || "Unnamed").slice(0, 26), cols[1].x, y + 26);
 
-        ctx.fillStyle = "#1e5b3f";
-        ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(resolveStudentLoginUsername(st), cols[4].x, y + 23);
+          ctx.fillStyle = "#4a3b28";
+          ctx.font = "500 15.5px system-ui, -apple-system, sans-serif";
+          ctx.fillText(
+            (st.father_name || st.guardian_name || "—").slice(0, 24),
+            cols[2].x,
+            y + 26
+          );
+          ctx.fillText(
+            `${classLabel(st.class_id)}${st.department ? ` (${st.department})` : ""}`.slice(0, 25),
+            cols[3].x,
+            y + 26
+          );
 
-        ctx.fillStyle = st.portal_password ? "#735318" : "#7c6b56";
-        ctx.font = st.portal_password
-          ? "800 13px monospace"
-          : "italic 11.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(resolveStudentLoginPassword(st), cols[5].x, y + 23);
+          ctx.fillStyle = "#1e5b3f";
+          ctx.font = "700 15.5px system-ui, -apple-system, sans-serif";
+          ctx.fillText(resolveStudentLoginUsername(st).slice(0, 26), cols[4].x, y + 26);
 
-        y += rowHeight;
-      });
+          ctx.fillStyle = st.portal_password ? "#735318" : "#7c6b56";
+          ctx.font = st.portal_password
+            ? "800 15.5px monospace"
+            : "italic 14px system-ui, -apple-system, sans-serif";
+          ctx.fillText(resolveStudentLoginPassword(st).slice(0, 22), cols[5].x, y + 26);
+
+          y += rowHeight;
+        });
+      }
+
+      // Footer
+      const footerY = height - 88;
+      ctx.strokeStyle = "#ede2cc";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(44, footerY);
+      ctx.lineTo(width - 44, footerY);
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#5c4d3c";
+      ctx.font = "600 14.5px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        "ZAMORA Student Portal Credentials • Please advise students to change their password after first login.",
+        44,
+        footerY + 34
+      );
+
+      ctx.textAlign = "right";
+      ctx.fillText(
+        `Page ${pageIdx + 1} of ${totalPages}  •  IT Administrator / Registrar`,
+        width - 44,
+        footerY + 34
+      );
+
+      canvases.push(canvas);
     }
 
-    const footerY = y + 18;
-    ctx.strokeStyle = "#ede2cc";
-    ctx.beginPath();
-    ctx.moveTo(32, footerY);
-    ctx.lineTo(width - 32, footerY);
-    ctx.stroke();
-
-    ctx.fillStyle = "#5c4d3c";
-    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      "ZAMORA Student Portal Credentials • Please advise students to change their password after first login.",
-      32,
-      footerY + 24
-    );
-
-    ctx.strokeStyle = "#8a7356";
-    ctx.beginPath();
-    ctx.moveTo(width - 220, footerY + 34);
-    ctx.lineTo(width - 32, footerY + 34);
-    ctx.stroke();
-
-    ctx.textAlign = "right";
-    ctx.fillText("IT Administrator / Registrar", width - 32, footerY + 49);
-
-    exportCanvasAsExactPdf(canvas, cleanFilename);
+    exportCanvasesAsMultiPagePdf(canvases, cleanFilename);
 
     setNotice({
       type: "ok",
-      text: `Downloaded "${cleanFilename}.pdf" with Student Names, Usernames, and Passwords for ${clsName}!`,
+      text: `Downloaded "${cleanFilename}.pdf" (${totalPages} A4 Landscape page${
+        totalPages > 1 ? "s" : ""
+      }) with ${rowsToRender.length} student(s)!`,
     });
   }
 
@@ -1877,163 +1943,187 @@ export default function StudentsManagementPage() {
       .replace(/^_+|_+$/g, "");
 
     const rowsToRender = filteredStudents;
-    const rowHeight = 34;
-    const headerBlockHeight = 148;
-    const tableHeaderHeight = 34;
-    const bodyRowsCount = Math.max(rowsToRender.length, 1);
-    const footerBlockHeight = 76;
-    const contentHeight =
-      headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
-    const width = Math.max(1280, Math.round(contentHeight * 1.44));
-    const height = contentHeight;
+    const ROWS_PER_PAGE = 22;
+    const totalPages = Math.max(1, Math.ceil(rowsToRender.length / ROWS_PER_PAGE));
 
-    const scale = 2;
-    const canvas = document.createElement("canvas");
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    // Safe fixed A4 Landscape canvas dimensions
+    const width = 1684;
+    const height = 1190;
+    const rowHeight = 40;
+    const tableTop = 162;
+    const tableHeaderHeight = 42;
+    const innerWidth = width - 88;
+    const canvases: HTMLCanvasElement[] = [];
 
-    ctx.scale(scale, scale);
+    for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+      const slice = rowsToRender.slice(
+        pageIdx * ROWS_PER_PAGE,
+        (pageIdx + 1) * ROWS_PER_PAGE
+      );
 
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = "#b68d40";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(4, 4, width - 8, height - 8);
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
 
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#9c752b";
-    ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      `${activeInstitutionName()}  •  REGISTRAR & ADMISSIONS OFFICE`,
-      width / 2,
-      34
-    );
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = "#b68d40";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(10, 10, width - 20, height - 20);
 
-    ctx.fillStyle = "#2b2115";
-    ctx.font = "800 22px system-ui, -apple-system, sans-serif";
-    ctx.fillText(`OFFICIAL CLASS STUDENT DIRECTORY — ${clsName.toUpperCase()}`, width / 2, 64);
+      // Header
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#9c752b";
+      ctx.font = "700 15px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `${activeInstitutionName()}  •  REGISTRAR & ADMISSIONS OFFICE`,
+        width / 2,
+        52
+      );
 
-    ctx.fillStyle = "#5c4d3c";
-    ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      `Total Students: ${rowsToRender.length}   |   Session: 2026-2027   |   Generated: ${new Date().toLocaleDateString("en-GB")}`,
-      width / 2,
-      90
-    );
+      ctx.fillStyle = "#2b2115";
+      ctx.font = "800 30px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `OFFICIAL CLASS STUDENT DIRECTORY — ${clsName.toUpperCase()}`,
+        width / 2,
+        92
+      );
 
-    ctx.strokeStyle = "#e6d7b8";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(32, 108);
-    ctx.lineTo(width - 32, 108);
-    ctx.stroke();
+      ctx.fillStyle = "#5c4d3c";
+      ctx.font = "600 17px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `Total Students: ${rowsToRender.length}   |   Session: 2026-2027   |   Generated: ${new Date().toLocaleDateString(
+          "en-GB"
+        )}   |   Page ${pageIdx + 1} of ${totalPages}`,
+        width / 2,
+        126
+      );
 
-    const tableTop = 122;
-    const innerWidth = width - 64;
-    ctx.fillStyle = "#f7f2e7";
-    ctx.fillRect(32, tableTop, innerWidth, tableHeaderHeight);
-    ctx.strokeStyle = "#e4d7be";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(32, tableTop, innerWidth, tableHeaderHeight);
+      ctx.strokeStyle = "#e6d7b8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(44, 144);
+      ctx.lineTo(width - 44, 144);
+      ctx.stroke();
 
-    const cols = [
-      { label: "Adm No", x: 44 },
-      { label: "Student Name", x: 44 + Math.round(innerWidth * 0.10) },
-      { label: "Father Name", x: 44 + Math.round(innerWidth * 0.25) },
-      { label: "Class", x: 44 + Math.round(innerWidth * 0.40) },
-      { label: "Department", x: 44 + Math.round(innerWidth * 0.51) },
-      { label: "Gender", x: 44 + Math.round(innerWidth * 0.65) },
-      { label: "Monthly Fee", x: 44 + Math.round(innerWidth * 0.74) },
-      { label: "Guardian Phone", x: 44 + Math.round(innerWidth * 0.86) },
-    ];
+      // Table Header
+      ctx.fillStyle = "#f7f2e7";
+      ctx.fillRect(44, tableTop, innerWidth, tableHeaderHeight);
+      ctx.strokeStyle = "#e4d7be";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(44, tableTop, innerWidth, tableHeaderHeight);
 
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#5c4d3c";
-    ctx.font = "700 12px system-ui, -apple-system, sans-serif";
-    cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 21));
+      const cols = [
+        { label: "Adm No", x: 56 },
+        { label: "Student Name", x: 56 + Math.round(innerWidth * 0.11) },
+        { label: "Father Name", x: 56 + Math.round(innerWidth * 0.27) },
+        { label: "Class", x: 56 + Math.round(innerWidth * 0.42) },
+        { label: "Department", x: 56 + Math.round(innerWidth * 0.53) },
+        { label: "Gender", x: 56 + Math.round(innerWidth * 0.66) },
+        { label: "Monthly Fee", x: 56 + Math.round(innerWidth * 0.74) },
+        { label: "Guardian Phone", x: 56 + Math.round(innerWidth * 0.85) },
+      ];
 
-    let y = tableTop + tableHeaderHeight;
-    if (rowsToRender.length === 0) {
-      ctx.fillStyle = "#7c6b56";
-      ctx.font = "500 13px system-ui, -apple-system, sans-serif";
-      ctx.fillText("No students found for the selected filter.", 44, y + 22);
-      y += rowHeight;
-    } else {
-      rowsToRender.forEach((st) => {
-        ctx.strokeStyle = "#f0e8d8";
-        ctx.beginPath();
-        ctx.moveTo(32, y + rowHeight);
-        ctx.lineTo(width - 32, y + rowHeight);
-        ctx.stroke();
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#5c4d3c";
+      ctx.font = "700 15.5px system-ui, -apple-system, sans-serif";
+      cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 27));
 
-        ctx.fillStyle = "#5c4d3c";
-        ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.admission_no || "—", cols[0].x, y + 22);
+      // Table Rows
+      let y = tableTop + tableHeaderHeight;
+      if (slice.length === 0) {
+        ctx.fillStyle = "#7c6b56";
+        ctx.font = "500 17px system-ui, -apple-system, sans-serif";
+        ctx.fillText("No students found for the selected filter.", 56, y + 27);
+      } else {
+        slice.forEach((st) => {
+          ctx.strokeStyle = "#f0e8d8";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(44, y + rowHeight);
+          ctx.lineTo(width - 44, y + rowHeight);
+          ctx.stroke();
 
-        ctx.fillStyle = "#2b2115";
-        ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.full_name || "Unnamed", cols[1].x, y + 22);
+          ctx.fillStyle = "#5c4d3c";
+          ctx.font = "600 14.5px system-ui, -apple-system, sans-serif";
+          ctx.fillText(st.admission_no || "—", cols[0].x, y + 26);
 
-        ctx.fillStyle = "#4a3b28";
-        ctx.font = "500 12.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.father_name || st.guardian_name || "—", cols[2].x, y + 22);
-        ctx.fillText(classLabel(st.class_id), cols[3].x, y + 22);
+          ctx.fillStyle = "#2b2115";
+          ctx.font = "700 15.5px system-ui, -apple-system, sans-serif";
+          ctx.fillText((st.full_name || "Unnamed").slice(0, 24), cols[1].x, y + 26);
 
-        ctx.fillStyle = "#735318";
-        ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.department || "—", cols[4].x, y + 22);
+          ctx.fillStyle = "#4a3b28";
+          ctx.font = "500 15px system-ui, -apple-system, sans-serif";
+          ctx.fillText(
+            (st.father_name || st.guardian_name || "—").slice(0, 22),
+            cols[2].x,
+            y + 26
+          );
+          ctx.fillText(classLabel(st.class_id).slice(0, 16), cols[3].x, y + 26);
 
-        ctx.fillStyle = "#4a3b28";
-        ctx.font = "500 12px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.gender || "—", cols[5].x, y + 22);
+          ctx.fillStyle = "#735318";
+          ctx.font = "700 14.5px system-ui, -apple-system, sans-serif";
+          ctx.fillText((st.department || "—").slice(0, 18), cols[4].x, y + 26);
 
-        ctx.fillStyle = "#1e5b3f";
-        ctx.font = "700 12px system-ui, -apple-system, sans-serif";
-        ctx.fillText(
-          st.monthly_fee > 0 ? `Rs. ${st.monthly_fee.toLocaleString("en-PK")}` : "—",
-          cols[6].x,
-          y + 22
-        );
+          ctx.fillStyle = "#4a3b28";
+          ctx.font = "500 14.5px system-ui, -apple-system, sans-serif";
+          ctx.fillText(st.gender || "—", cols[5].x, y + 26);
 
-        ctx.fillStyle = "#4a3b28";
-        ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(st.guardian_phone || st.phone || "—", cols[7].x, y + 22);
+          ctx.fillStyle = "#1e5b3f";
+          ctx.font = "700 15px system-ui, -apple-system, sans-serif";
+          ctx.fillText(
+            st.monthly_fee > 0
+              ? `Rs. ${st.monthly_fee.toLocaleString("en-PK")}`
+              : "—",
+            cols[6].x,
+            y + 26
+          );
 
-        y += rowHeight;
-      });
+          ctx.fillStyle = "#4a3b28";
+          ctx.font = "600 14.5px system-ui, -apple-system, sans-serif";
+          ctx.fillText(st.guardian_phone || st.phone || "—", cols[7].x, y + 26);
+
+          y += rowHeight;
+        });
+      }
+
+      // Footer
+      const footerY = height - 88;
+      ctx.strokeStyle = "#ede2cc";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(44, footerY);
+      ctx.lineTo(width - 44, footerY);
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#5c4d3c";
+      ctx.font = "600 14.5px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        "Official ZAMORA Student Nominal Roll • Verified by Admissions & Registrar Office",
+        44,
+        footerY + 34
+      );
+
+      ctx.textAlign = "right";
+      ctx.fillText(
+        `Page ${pageIdx + 1} of ${totalPages}  •  Principal / Registrar Signature`,
+        width - 44,
+        footerY + 34
+      );
+
+      canvases.push(canvas);
     }
 
-    const footerY = y + 18;
-    ctx.strokeStyle = "#ede2cc";
-    ctx.beginPath();
-    ctx.moveTo(32, footerY);
-    ctx.lineTo(width - 32, footerY);
-    ctx.stroke();
-
-    ctx.fillStyle = "#5c4d3c";
-    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      "Official ZAMORA Student Nominal Roll • Verified by Admissions & Registrar Office",
-      32,
-      footerY + 24
-    );
-
-    ctx.strokeStyle = "#8a7356";
-    ctx.beginPath();
-    ctx.moveTo(width - 220, footerY + 34);
-    ctx.lineTo(width - 32, footerY + 34);
-    ctx.stroke();
-
-    ctx.textAlign = "right";
-    ctx.fillText("Principal / Registrar Signature", width - 32, footerY + 49);
-
-    exportCanvasAsExactPdf(canvas, cleanFilename);
+    exportCanvasesAsMultiPagePdf(canvases, cleanFilename);
 
     setNotice({
       type: "ok",
-      text: `Downloaded "${cleanFilename}.pdf" in Landscape orientation cropped strictly to the outer gold border!`,
+      text: `Downloaded "${cleanFilename}.pdf" (${totalPages} A4 Landscape page${
+        totalPages > 1 ? "s" : ""
+      }) with ${rowsToRender.length} student(s)!`,
     });
   }
 
