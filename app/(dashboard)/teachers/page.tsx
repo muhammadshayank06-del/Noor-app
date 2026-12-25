@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
+import ProfilePhotoUploader from "../../components/ProfilePhotoUploader";
 
 type Teacher = {
   id: string;
@@ -25,6 +26,7 @@ type Teacher = {
   joining_date: string | null;
   salary: number | null;
   status: string | null;
+  photo_url?: string | null;
   institution_id?: string | null;
 };
 
@@ -53,6 +55,7 @@ type TeacherForm = {
   joining_date: string;
   salary: string;
   status: string;
+  photo_url: string | null;
 };
 
 const EMPTY_FORM: TeacherForm = {
@@ -69,6 +72,7 @@ const EMPTY_FORM: TeacherForm = {
   joining_date: "",
   salary: "",
   status: "active",
+  photo_url: null,
 };
 
 const SUPABASE_UNAVAILABLE_ERROR =
@@ -699,12 +703,19 @@ const ZAMORA_TEACHERS_CSS = `
     flex-shrink: 0;
     display: grid;
     place-items: center;
+    overflow: hidden;
     border: 1px solid #dfc693;
     border-radius: 13px;
     background: linear-gradient(145deg, #f7e8c9, #e3c88b);
     color: #6b4f26;
     font-size: 15px;
     font-weight: 800;
+  }
+
+  .zt-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
 
   .zt-teacher-name {
@@ -1474,6 +1485,7 @@ export default function TeachersPage() {
           ? String(teacher.salary)
           : "",
       status: teacher.status ?? "active",
+      photo_url: teacher.photo_url ?? null,
     });
 
     setError(null);
@@ -1575,6 +1587,7 @@ export default function TeachersPage() {
       joining_date: nullableText(form.joining_date),
       salary: nullableNumber(form.salary),
       status: nullableText(form.status) ?? "active",
+      photo_url: form.photo_url || null,
       institution_id: activeInstitutionId,
     };
 
@@ -1729,6 +1742,16 @@ export default function TeachersPage() {
       </span>
     );
   };
+
+  const renderAvatar = (teacher: Teacher) => (
+    <div className="zt-avatar">
+      {teacher.photo_url ? (
+        <img src={teacher.photo_url} alt={teacher.full_name} />
+      ) : (
+        getInitials(teacher.full_name)
+      )}
+    </div>
+  );
 
   if (!authorized && loading) {
     return (
@@ -1998,9 +2021,7 @@ export default function TeachersPage() {
               <div>
                 <div className="zt-card-top">
                   <div className="zt-teacher-identity">
-                    <div className="zt-avatar">
-                      {getInitials(teacher.full_name)}
-                    </div>
+                    {renderAvatar(teacher)}
                     <div>
                       <h3 className="zt-teacher-name">{teacher.full_name}</h3>
                       <p className="zt-teacher-role">
@@ -2131,9 +2152,7 @@ export default function TeachersPage() {
                 <tr key={teacher.id}>
                   <td>
                     <div className="zt-teacher-identity">
-                      <div className="zt-avatar">
-                        {getInitials(teacher.full_name)}
-                      </div>
+                      {renderAvatar(teacher)}
                       <div>
                         <div className="zt-teacher-name">
                           {teacher.full_name}
@@ -2347,6 +2366,19 @@ export default function TeachersPage() {
                 onSubmit={handleSubmit}
                 className="zt-form-grid"
               >
+                <div className="zt-field-full">
+                  <ProfilePhotoUploader
+                    value={form.photo_url}
+                    onChange={(url) => updateField("photo_url", url)}
+                    folder="teachers"
+                    label="Teacher Photo (Optional — Upload, Camera, or Download)"
+                    targetMaxKb={4}
+                    downloadFileName={
+                      form.full_name || form.employee_no || "teacher-photo"
+                    }
+                  />
+                </div>
+
                 <div>
                   <label className="zt-label">Employee No *</label>
                   <input
