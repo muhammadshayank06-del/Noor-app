@@ -13,10 +13,14 @@ type ProfilePhotoUploaderProps = {
   downloadFileName?: string;
 };
 
-async function compressImageToTinyWebP(
-  file: File,
-  targetMaxKb = 4
-): Promise<{ blob: Blob; sizeKb: number }> {
+function getHdPhotoUrl(url: string): string {
+  if (url.includes("-thumb.webp")) {
+    return url.replace("-thumb.webp", "-hd.webp");
+  }
+  return url;
+}
+
+async function loadImage(file: File): Promise<{ img: HTMLImageElement; cleanup: () => void }> {
   const bitmapUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -25,48 +29,62 @@ async function compressImageToTinyWebP(
       el.onerror = () => reject(new Error("Image load failed"));
       el.src = bitmapUrl;
     });
+    return { img, cleanup: () => URL.revokeObjectURL(bitmapUrl) };
+  } catch (err) {
+    URL.revokeObjectURL(bitmapUrl);
+    throw err;
+  }
+}
 
-    const maxBytes = Math.max(1500, targetMaxKb * 1024);
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Canvas not supported");
+async function renderWebP(
+  img: HTMLImageElement,
+  maxDim: number,
+  quality: number
+): Promise<Blob> {
+  const ratio = Math.min(maxDim / img.width, maxDim / img.height, 1);
+  const w = Math.max(1, Math.round(img.width * ratio));
+  const h = Math.max(1, Math.round(img.height * ratio));
 
-    const sizeSteps = [120, 96, 80, 64, 56];
-    let bestBlob: Blob | null = null;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas not supported");
 
-    for (const dim of sizeSteps) {
-      const ratio = Math.min(dim / img.width, dim / img.height, 1);
-      const w = Math.max(1, Math.round(img.width * ratio));
-      const h = Math.max(1, Math.round(img.height * ratio));
-      canvas.width = w;
-      canvas.height = h;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
 
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), "image/webp", quality)
+  );
+  if (!blob) throw new Error("WebP conversion failed");
+  return blob;
+}
 
-      for (const quality of [0.65, 0.5, 0.38, 0.28, 0.2]) {
-        const blob = await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((b) => resolve(b), "image/webp", quality)
-        );
-        if (!blob) continue;
-        bestBlob = blob;
-        if (blob.size <= maxBytes) {
-          return {
-            blob,
-            sizeKb: Number((blob.size / 1024).toFixed(2)),
-          };
-        }
-      }
-    }
+async function createDualQualityWebP(
+  file: File
+): Promise<{
+  thumbBlob: Blob;
+  thumbKb: number;
+  hdBlob: Blob;
+  hdKb: number;
+}> {
+  const { img, cleanup } = await loadImage(file);
+  try {
+    // 1. Lightweight 220px thumbnail for instant UI loading
+    const thumbBlob = await renderWebP(img, 220, 0.72);
+    // 2. Crisp 1600px HD copy for downloads & printing
+    const hdBlob = await renderWebP(img, 1600, 0.9);
 
-    if (!bestBlob) throw new Error("Compression failed");
     return {
-      blob: bestBlob,
-      sizeKb: Number((bestBlob.size / 1024).toFixed(2)),
+      thumbBlob,
+      thumbKb: Number((thumbBlob.size / 1024).toFixed(1)),
+      hdBlob,
+      hdKb: Number((hdBlob.size / 1024).toFixed(1)),
     };
   } finally {
-    URL.revokeObjectURL(bitmapUrl);
+    cleanup();
   }
 }
 
@@ -74,8 +92,7 @@ export default function ProfilePhotoUploader({
   value,
   onChange,
   folder,
-  label = "Profile Photo (Optional)",
-  targetMaxKb = 4,
+  label = "Profile Photo (Optional — Fast Preview + HD Download)",
   downloadFileName,
 }: ProfilePhotoUploaderProps) {
   const galleryRef = useRef<HTMLInputElement | null>(null);
@@ -98,29 +115,36 @@ export default function ProfilePhotoUploader({
 
     setUploading(true);
     setErrorText(null);
-    setInfoText("Compressing & uploading...");
+    setInfoText("Saving fast preview & HD copy...");
 
     try {
-      const { blob, sizeKb } = await compressImageToTinyWebP(file, targetMaxKb);
-      const uniqueName = `${folder}/${Date.now()}-${Math.random()
+      const { thumbBlob, thumbKb, hdBlob, hdKb } = await createDualQualityWebP(file);
+      const baseName = `${folder}/${Date.now()}-${Math.random()
         .toString(36)
-        .slice(2, 8)}.webp`;
+        .slice(2, 8)}`;
+      const thumbPath = `${baseName}-thumb.webp`;
+      const hdPath = `${baseName}-hd.webp`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(uniqueName, blob, {
+      const [thumbUpload, hdUpload] = await Promise.all([
+        supabase.storage.from("avatars").upload(thumbPath, thumbBlob, {
           contentType: "image/webp",
           upsert: true,
-        });
+        }),
+        supabase.storage.from("avatars").upload(hdPath, hdBlob, {
+          contentType: "image/webp",
+          upsert: true,
+        }),
+      ]);
 
-      if (uploadError) throw uploadError;
+      if (thumbUpload.error) throw thumbUpload.error;
+      if (hdUpload.error) throw hdUpload.error;
 
       const { data: pubData } = supabase.storage
         .from("avatars")
-        .getPublicUrl(uniqueName);
+        .getPublicUrl(thumbPath);
 
       onChange(pubData.publicUrl);
-      setInfoText(`Saved (${sizeKb} KB WebP)`);
+      setInfoText(`Saved: ${thumbKb} KB preview + ${hdKb} KB HD copy`);
     } catch (err: unknown) {
       setInfoText(null);
       setErrorText(
@@ -137,8 +161,12 @@ export default function ProfilePhotoUploader({
     setErrorText(null);
 
     try {
-      const response = await fetch(value);
-      if (!response.ok) throw new Error("Failed to download photo.");
+      const hdUrl = getHdPhotoUrl(value);
+      let response = await fetch(hdUrl);
+      if (!response.ok && hdUrl !== value) {
+        response = await fetch(value);
+      }
+      if (!response.ok) throw new Error("Failed to download HD photo.");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
 
@@ -148,14 +176,14 @@ export default function ProfilePhotoUploader({
 
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${safeName}.webp`;
+      link.download = `${safeName}-HD.webp`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
     } catch (err: unknown) {
       setErrorText(
-        err instanceof Error ? err.message : "Could not download photo."
+        err instanceof Error ? err.message : "Could not download HD photo."
       );
     } finally {
       setDownloading(false);
@@ -299,7 +327,7 @@ export default function ProfilePhotoUploader({
                 }}
               >
                 <Download size={14} />
-                {downloading ? "Downloading..." : "Download"}
+                {downloading ? "Downloading HD..." : "Download HD"}
               </button>
 
               <button
