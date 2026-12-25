@@ -15,6 +15,7 @@ type Teacher = {
   profile_id?: string | null;
   employee_no: string;
   full_name: string;
+  username?: string | null;
   email: string | null;
   phone: string | null;
   gender: string | null;
@@ -1044,17 +1045,38 @@ export default function TeachersPage() {
         return;
       }
 
+      // Join profiles to fetch each teacher's login username
       const { data, error: fetchError } = await client
         .from("teachers")
-        .select("*")
+        .select("*, profiles:profile_id(username)")
         .eq("institution_id", targetInstitutionId)
         .order("full_name", { ascending: true });
 
       if (fetchError) {
-        setError(fetchError.message);
-        setTeachers([]);
+        // Fallback if foreign-key join isn't configured in PostgREST
+        const { data: plainData, error: plainError } = await client
+          .from("teachers")
+          .select("*")
+          .eq("institution_id", targetInstitutionId)
+          .order("full_name", { ascending: true });
+
+        if (plainError) {
+          setError(plainError.message);
+          setTeachers([]);
+        } else {
+          setTeachers((plainData as Teacher[]) ?? []);
+        }
       } else {
-        setTeachers((data as Teacher[]) ?? []);
+        const mapped = (data ?? []).map((row: Record<string, unknown>) => {
+          const profileObj = row.profiles as { username?: string | null } | null;
+          return {
+            ...(row as unknown as Teacher),
+            username:
+              profileObj?.username ??
+              (typeof row.username === "string" ? row.username : null),
+          };
+        });
+        setTeachers(mapped);
       }
 
       setLoading(false);
@@ -1159,6 +1181,7 @@ export default function TeachersPage() {
     };
   }, [modalOpen, saving]);
 
+  // All-fields search (name, employee no/ID, username, email, phone, designation, qualification, address, gender, joining date, status, salary)
   const filteredTeachers = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -1170,13 +1193,28 @@ export default function TeachersPage() {
       if (!matchesStatus) return false;
       if (!query) return true;
 
-      return (
-        (teacher.full_name ?? "").toLowerCase().includes(query) ||
-        (teacher.employee_no ?? "").toLowerCase().includes(query) ||
-        (teacher.email ?? "").toLowerCase().includes(query) ||
-        (teacher.designation ?? "").toLowerCase().includes(query) ||
-        (teacher.phone ?? "").toLowerCase().includes(query)
-      );
+      const searchableText = [
+        teacher.id,
+        teacher.full_name,
+        teacher.employee_no,
+        teacher.username,
+        teacher.email,
+        teacher.phone,
+        teacher.designation,
+        teacher.qualification,
+        teacher.address,
+        teacher.gender,
+        teacher.joining_date,
+        teacher.status,
+        teacher.salary !== null && teacher.salary !== undefined
+          ? String(teacher.salary)
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      return searchableText.includes(query);
     });
   }, [teachers, search, statusFilter]);
 
@@ -1212,7 +1250,7 @@ export default function TeachersPage() {
     setForm({
       employee_no: teacher.employee_no ?? "",
       full_name: teacher.full_name ?? "",
-      username: "",
+      username: teacher.username ?? "",
       email: teacher.email ?? "",
       password: "",
       phone: teacher.phone ?? "",
@@ -1299,6 +1337,20 @@ export default function TeachersPage() {
         setSaving(false);
         return;
       }
+    } else {
+      if (username && !/^[a-z0-9._-]{3,30}$/.test(username)) {
+        setError(
+          "Username must be 3-30 characters and contain only letters, numbers, dots, underscores, or hyphens."
+        );
+        setSaving(false);
+        return;
+      }
+
+      if (form.password && form.password.length < 8) {
+        setError("The new password must contain at least 8 characters.");
+        setSaving(false);
+        return;
+      }
     }
 
     const payload = {
@@ -1323,19 +1375,45 @@ export default function TeachersPage() {
     }
 
     if (editingTeacher) {
-      const { error: updateError } = await client
-        .from("teachers")
-        .update(payload)
-        .eq("id", editingTeacher.id)
-        .eq("institution_id", activeInstitutionId);
+      try {
+        const response = await fetch("/api/teachers", {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            id: editingTeacher.id,
+            profile_id: editingTeacher.profile_id ?? null,
+            ...payload,
+            ...(username ? { username } : {}),
+            ...(form.password ? { password: form.password } : {}),
+          }),
+        });
 
-      if (updateError) {
-        setError(updateError.message);
+        const result = (await response.json()) as {
+          error?: string;
+          message?: string;
+        };
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              result.message ||
+              "Failed to update teacher profile."
+          );
+        }
+
+        setSuccess(`Updated ${payload.full_name}'s profile successfully.`);
+      } catch (requestError) {
+        setError(
+          requestError instanceof Error
+            ? requestError.message
+            : "An unexpected error occurred while updating the teacher."
+        );
+
         setSaving(false);
         return;
       }
-
-      setSuccess(`Updated ${payload.full_name}'s profile successfully.`);
     } else {
       try {
         const response = await fetch("/api/teachers", {
@@ -1632,7 +1710,7 @@ export default function TeachersPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, ID, email or phone..."
+              placeholder="Search name, ID, username, email, phone, qualification..."
               className="zt-input"
             />
           </div>
@@ -1709,9 +1787,23 @@ export default function TeachersPage() {
                   </div>
 
                   <div>
+                    <span className="zt-detail-label">Username</span>
+                    <span className="zt-detail-value">
+                      {teacher.username || "-"}
+                    </span>
+                  </div>
+
+                  <div>
                     <span className="zt-detail-label">Phone</span>
                     <span className="zt-detail-value">
                       {teacher.phone || "-"}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="zt-detail-label">Salary</span>
+                    <span className="zt-detail-value">
+                      {formatSalary(teacher.salary)}
                     </span>
                   </div>
 
@@ -1726,13 +1818,6 @@ export default function TeachersPage() {
                     <span className="zt-detail-label">Qualification</span>
                     <span className="zt-detail-value">
                       {teacher.qualification || "-"}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="zt-detail-label">Salary</span>
-                    <span className="zt-detail-value">
-                      {formatSalary(teacher.salary)}
                     </span>
                   </div>
 
@@ -1787,6 +1872,7 @@ export default function TeachersPage() {
             <tr>
               <th>Teacher</th>
               <th>Emp. No.</th>
+              <th>Username</th>
               <th>Designation</th>
               <th>Contact</th>
               <th>Salary</th>
@@ -1797,13 +1883,13 @@ export default function TeachersPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: "center", padding: "40px" }}>
+                <td colSpan={8} style={{ textAlign: "center", padding: "40px" }}>
                   Loading teachers directory...
                 </td>
               </tr>
             ) : filteredTeachers.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: "center", padding: "40px" }}>
+                <td colSpan={8} style={{ textAlign: "center", padding: "40px" }}>
                   No teachers match your search criteria.
                 </td>
               </tr>
@@ -1830,6 +1916,7 @@ export default function TeachersPage() {
                   <td>
                     <strong>{teacher.employee_no || "-"}</strong>
                   </td>
+                  <td>{teacher.username || "-"}</td>
                   <td>{teacher.designation || "-"}</td>
                   <td>
                     <div>{teacher.phone || "-"}</div>
@@ -1900,13 +1987,21 @@ export default function TeachersPage() {
             </div>
 
             <div className="zt-modal-body">
-              {!editingTeacher && (
-                <div className="zt-info-box">
-                  Assign a <strong>login username</strong> and{" "}
-                  <strong>password</strong> so this teacher can sign in to
-                  ZAMORA immediately. Email is optional.
-                </div>
-              )}
+              <div className="zt-info-box">
+                {editingTeacher ? (
+                  <>
+                    Update any profile details below. Enter a new{" "}
+                    <strong>username</strong> or <strong>password</strong> only
+                    if you want to change the teacher&apos;s login credentials.
+                  </>
+                ) : (
+                  <>
+                    Assign a <strong>login username</strong> and{" "}
+                    <strong>password</strong> so this teacher can sign in to
+                    ZAMORA immediately. Email is optional.
+                  </>
+                )}
+              </div>
 
               {error && (
                 <div role="alert" className="zt-alert zt-alert-error">
@@ -1945,60 +2040,72 @@ export default function TeachersPage() {
                   />
                 </div>
 
-                {!editingTeacher && (
-                  <div>
-                    <label className="zt-label">Login Username *</label>
+                <div>
+                  <label className="zt-label">
+                    {editingTeacher
+                      ? "Login Username (Editable)"
+                      : "Login Username *"}
+                  </label>
+                  <input
+                    required={!editingTeacher}
+                    type="text"
+                    minLength={3}
+                    maxLength={30}
+                    value={form.username}
+                    onChange={(e) =>
+                      updateField(
+                        "username",
+                        e.target.value.toLowerCase().replace(/\s/g, "")
+                      )
+                    }
+                    placeholder={
+                      editingTeacher
+                        ? "Enter new username or keep current"
+                        : "e.g. teacher001"
+                    }
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="zt-input"
+                  />
+                  <span className="zt-hint">
+                    3-30 chars (letters, numbers, dots, underscores, hyphens).
+                  </span>
+                </div>
+
+                <div>
+                  <label className="zt-label">
+                    {editingTeacher
+                      ? "New Password (Optional)"
+                      : "Login Password *"}
+                  </label>
+                  <div className="zt-password-wrap">
                     <input
-                      required
-                      type="text"
-                      minLength={3}
-                      maxLength={30}
-                      value={form.username}
+                      required={!editingTeacher}
+                      type={showPassword ? "text" : "password"}
+                      minLength={8}
+                      value={form.password}
                       onChange={(e) =>
-                        updateField(
-                          "username",
-                          e.target.value.toLowerCase().replace(/\s/g, "")
-                        )
+                        updateField("password", e.target.value)
                       }
-                      placeholder="e.g. teacher001"
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
+                      autoComplete="new-password"
+                      placeholder={
+                        editingTeacher
+                          ? "Leave blank to keep current password"
+                          : "Minimum 8 characters"
+                      }
                       className="zt-input"
                     />
-                    <span className="zt-hint">
-                      3-30 chars (letters, numbers, dots, underscores, hyphens).
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="zt-password-toggle"
+                    >
+                      {showPassword ? "Hide" : "Show"}
+                    </button>
                   </div>
-                )}
-
-                {!editingTeacher && (
-                  <div>
-                    <label className="zt-label">Login Password *</label>
-                    <div className="zt-password-wrap">
-                      <input
-                        required
-                        type={showPassword ? "text" : "password"}
-                        minLength={8}
-                        value={form.password}
-                        onChange={(e) =>
-                          updateField("password", e.target.value)
-                        }
-                        autoComplete="new-password"
-                        placeholder="Minimum 8 characters"
-                        className="zt-input"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        className="zt-password-toggle"
-                      >
-                        {showPassword ? "Hide" : "Show"}
-                      </button>
-                    </div>
-                    <span className="zt-hint">At least 8 characters.</span>
-                  </div>
-                )}
+                  <span className="zt-hint">At least 8 characters.</span>
+                </div>
 
                 <div>
                   <label className="zt-label">Email (Optional)</label>
