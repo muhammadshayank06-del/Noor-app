@@ -102,6 +102,16 @@ const formatJoiningDate = (value: string | null) => {
   });
 };
 
+const getNextMonthLabel = () => {
+  const nextMonth = new Date();
+  nextMonth.setDate(1);
+  nextMonth.setMonth(nextMonth.getMonth() + 1);
+  return nextMonth.toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+};
+
 const getInitials = (name: string) => {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "T";
@@ -155,6 +165,13 @@ const ZAMORA_TEACHERS_CSS = `
       justify-content: space-between;
       padding: 28px 32px;
     }
+  }
+
+  .zt-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
   }
 
   .zt-badge {
@@ -268,6 +285,35 @@ const ZAMORA_TEACHERS_CSS = `
   }
 
   .zt-btn-primary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .zt-btn-green {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 43px;
+    padding: 0 18px;
+    border: 1px solid #276e56;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #3f9678, #2d7c61);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(45, 124, 97, 0.24);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    white-space: nowrap;
+  }
+
+  .zt-btn-green:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(45, 124, 97, 0.34);
+  }
+
+  .zt-btn-green:disabled {
     opacity: 0.6;
     cursor: not-allowed;
   }
@@ -888,6 +934,17 @@ const ZAMORA_TEACHERS_CSS = `
     line-height: 1.55;
   }
 
+  .zt-info-box-green {
+    padding: 13px 15px;
+    margin-bottom: 18px;
+    border: 1px solid #bfe3cf;
+    border-radius: 12px;
+    background: #f1faf5;
+    color: #1f6b4e;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+
   .zt-form-grid {
     display: grid;
     grid-template-columns: 1fr;
@@ -983,6 +1040,14 @@ export default function TeachersPage() {
 
   const [form, setForm] = useState<TeacherForm>(EMPTY_FORM);
 
+  // Bulk Next-Month Salary Generator State
+  const [salaryModalOpen, setSalaryModalOpen] = useState(false);
+  const [salaryMonthLabel, setSalaryMonthLabel] = useState<string>(() =>
+    getNextMonthLabel()
+  );
+  const [generatingSalaries, setGeneratingSalaries] = useState(false);
+  const [salaryModalError, setSalaryModalError] = useState<string | null>(null);
+
   const verifyAdmin = useCallback(async (): Promise<AuthContext | null> => {
     const client = supabase;
 
@@ -1053,7 +1118,6 @@ export default function TeachersPage() {
         .order("full_name", { ascending: true });
 
       if (fetchError) {
-        // Fallback if foreign-key join isn't configured in PostgREST
         const { data: plainData, error: plainError } = await client
           .from("teachers")
           .select("*")
@@ -1160,17 +1224,19 @@ export default function TeachersPage() {
   }
 
   useEffect(() => {
-    if (!modalOpen) return;
+    if (!modalOpen && !salaryModalOpen) return;
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) {
+      if (e.key === "Escape" && !saving && !generatingSalaries) {
         setModalOpen(false);
+        setSalaryModalOpen(false);
         setEditingTeacher(null);
         setForm(EMPTY_FORM);
         setError(null);
+        setSalaryModalError(null);
       }
     };
 
@@ -1179,9 +1245,8 @@ export default function TeachersPage() {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [modalOpen, saving]);
+  }, [modalOpen, salaryModalOpen, saving, generatingSalaries]);
 
-  // All-fields search (name, employee no/ID, username, email, phone, designation, qualification, address, gender, joining date, status, salary)
   const filteredTeachers = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -1233,6 +1298,151 @@ export default function TeachersPage() {
       ).length,
     [teachers]
   );
+
+  const eligibleSalaryTeachers = useMemo(
+    () =>
+      teachers.filter(
+        (t) =>
+          (t.status ?? "").toLowerCase() === "active" &&
+          Number(t.salary ?? 0) > 0
+      ),
+    [teachers]
+  );
+
+  const eligibleSalaryTotal = useMemo(
+    () =>
+      eligibleSalaryTeachers.reduce(
+        (sum, t) => sum + Number(t.salary ?? 0),
+        0
+      ),
+    [eligibleSalaryTeachers]
+  );
+
+  const openGenerateSalariesModal = () => {
+    setSalaryMonthLabel(getNextMonthLabel());
+    setSalaryModalError(null);
+    setError(null);
+    setSuccess(null);
+    setSalaryModalOpen(true);
+  };
+
+  const handleGenerateNextMonthSalaries = async (
+    event: FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+    const client = supabase;
+    if (!client) {
+      setSalaryModalError(SUPABASE_UNAVAILABLE_ERROR);
+      return;
+    }
+
+    const targetMonth = salaryMonthLabel.trim();
+    if (!targetMonth) {
+      setSalaryModalError("Please enter a target month (e.g. January 2027).");
+      return;
+    }
+
+    if (!selectedInstitutionId) {
+      setSalaryModalError("No institution selected.");
+      return;
+    }
+
+    if (eligibleSalaryTeachers.length === 0) {
+      setSalaryModalError(
+        "No active teachers with a monthly salary greater than Rs. 0 were found."
+      );
+      return;
+    }
+
+    setGeneratingSalaries(true);
+    setSalaryModalError(null);
+
+    // Match TeacherMasterSalaryModal: try teacher_salaries first, fallback to staff_salaries
+    let tableUsed = "teacher_salaries";
+    let existingRes = await client
+      .from("teacher_salaries")
+      .select("teacher_id, title, month, status")
+      .eq("institution_id", selectedInstitutionId)
+      .eq("month", targetMonth);
+
+    if (existingRes.error) {
+      tableUsed = "staff_salaries";
+      existingRes = await client
+        .from("staff_salaries")
+        .select("teacher_id, title, month, status")
+        .eq("institution_id", selectedInstitutionId)
+        .eq("month", targetMonth);
+    }
+
+    if (existingRes.error) {
+      setGeneratingSalaries(false);
+      setSalaryModalError(
+        `Could not check existing salaries: ${existingRes.error.message}`
+      );
+      return;
+    }
+
+    const alreadyGeneratedTeacherIds = new Set<string>();
+    (existingRes.data ?? []).forEach((row) => {
+      const titleLower = String(row.title ?? "").toLowerCase();
+      const statusLower = String(row.status ?? "").toLowerCase();
+      // Ignore advance salary entries so they don't block monthly salary billing
+      if (statusLower === "advance" || titleLower.includes("advance salary")) {
+        return;
+      }
+      if (row.teacher_id) {
+        alreadyGeneratedTeacherIds.add(String(row.teacher_id));
+      }
+    });
+
+    const teachersToBill = eligibleSalaryTeachers.filter(
+      (t) => !alreadyGeneratedTeacherIds.has(t.id)
+    );
+
+    if (teachersToBill.length === 0) {
+      setGeneratingSalaries(false);
+      setSalaryModalOpen(false);
+      setSuccess(
+        `All ${eligibleSalaryTeachers.length} active teacher(s) already have a salary entry for ${targetMonth}. No duplicates created.`
+      );
+      return;
+    }
+
+    const rowsToInsert = teachersToBill.map((t) => ({
+      institution_id: selectedInstitutionId,
+      teacher_id: t.id,
+      title: "Monthly Salary",
+      month: targetMonth,
+      amount: Number(t.salary ?? 0),
+      bonus: 0,
+      deduction: 0,
+      paid_amount: 0,
+      status: "pending",
+      paid_at: null,
+      remarks: `Auto-generated monthly salary for ${targetMonth}`,
+    }));
+
+    const { error: insertError } = await client
+      .from(tableUsed)
+      .insert(rowsToInsert);
+
+    setGeneratingSalaries(false);
+
+    if (insertError) {
+      setSalaryModalError(
+        `Failed to generate salaries: ${insertError.message}`
+      );
+      return;
+    }
+
+    const skippedCount = eligibleSalaryTeachers.length - teachersToBill.length;
+    setSalaryModalOpen(false);
+    setSuccess(
+      `Generated ${targetMonth} salary for ${teachersToBill.length} teacher(s)${
+        skippedCount > 0 ? ` (${skippedCount} already existed and were skipped)` : ""
+      }.`
+    );
+  };
 
   const openCreateModal = () => {
     setEditingTeacher(null);
@@ -1556,25 +1766,48 @@ export default function TeachersPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreateModal}
-          disabled={!selectedInstitutionId}
-          className="zt-btn-primary"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            aria-hidden="true"
+        <div className="zt-hero-actions">
+          <button
+            type="button"
+            onClick={openGenerateSalariesModal}
+            disabled={!selectedInstitutionId || eligibleSalaryTeachers.length === 0}
+            className="zt-btn-green"
           >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Add New Teacher
-        </button>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              aria-hidden="true"
+            >
+              <rect x="2" y="6" width="20" height="12" rx="2" />
+              <circle cx="12" cy="12" r="2.5" />
+            </svg>
+            Generate Next Month&apos;s Salary
+          </button>
+
+          <button
+            type="button"
+            onClick={openCreateModal}
+            disabled={!selectedInstitutionId}
+            className="zt-btn-primary"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add New Teacher
+          </button>
+        </div>
       </section>
 
       {/* PLATFORM OWNER INSTITUTION SELECTOR */}
@@ -1952,6 +2185,106 @@ export default function TeachersPage() {
           </tbody>
         </table>
       </section>
+
+      {/* GENERATE NEXT MONTH'S SALARY MODAL */}
+      {salaryModalOpen && (
+        <div
+          className="zt-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !generatingSalaries) {
+              setSalaryModalOpen(false);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="generate-salary-title"
+            className="zt-modal"
+            style={{ maxWidth: 520 }}
+          >
+            <div className="zt-modal-header">
+              <div>
+                <span className="zt-modal-eyebrow">ZAMORA Bulk Payroll</span>
+                <h2 id="generate-salary-title" className="zt-modal-title">
+                  Generate Next Month&apos;s Salary
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSalaryModalOpen(false)}
+                disabled={generatingSalaries}
+                aria-label="Close modal"
+                className="zt-modal-close"
+              >
+                X
+              </button>
+            </div>
+
+            <div className="zt-modal-body">
+              <div className="zt-info-box-green">
+                This will create a <strong>pending</strong> Monthly Salary entry
+                in the ledger for all <strong>{eligibleSalaryTeachers.length}</strong>{" "}
+                active teacher(s) with a fixed salary above Rs. 0 (total:{" "}
+                <strong>Rs. {eligibleSalaryTotal.toLocaleString("en-PK")}</strong>
+                ). Any teacher who already has a salary entry for the selected
+                month will be skipped automatically.
+              </div>
+
+              {salaryModalError && (
+                <div role="alert" className="zt-alert zt-alert-error">
+                  <span>{salaryModalError}</span>
+                </div>
+              )}
+
+              <form
+                id="generate-salaries-form"
+                onSubmit={handleGenerateNextMonthSalaries}
+              >
+                <label className="zt-label" htmlFor="salary-month-input">
+                  Target Salary Month *
+                </label>
+                <input
+                  id="salary-month-input"
+                  required
+                  type="text"
+                  value={salaryMonthLabel}
+                  onChange={(e) => setSalaryMonthLabel(e.target.value)}
+                  placeholder="e.g. January 2027"
+                  className="zt-input"
+                />
+                <span className="zt-hint">
+                  Matches the month format used in Teacher Salary &amp; Advance
+                  Slips.
+                </span>
+              </form>
+            </div>
+
+            <div className="zt-modal-footer">
+              <button
+                type="button"
+                onClick={() => setSalaryModalOpen(false)}
+                disabled={generatingSalaries}
+                className="zt-btn-secondary"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                form="generate-salaries-form"
+                disabled={generatingSalaries}
+                className="zt-btn-green"
+              >
+                {generatingSalaries
+                  ? "Generating..."
+                  : `Generate for ${eligibleSalaryTeachers.length} Teacher(s)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ADD / EDIT MODAL */}
       {modalOpen && (
