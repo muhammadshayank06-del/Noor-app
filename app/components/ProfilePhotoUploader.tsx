@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ChangeEvent } from "react";
-import { Camera, Trash2, Upload, User } from "lucide-react";
+import { Camera, Download, Trash2, Upload, User } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
 type ProfilePhotoUploaderProps = {
@@ -10,6 +10,7 @@ type ProfilePhotoUploaderProps = {
   folder: "students" | "teachers";
   label?: string;
   targetMaxKb?: number;
+  downloadFileName?: string;
 };
 
 async function compressImageToTinyWebP(
@@ -30,7 +31,6 @@ async function compressImageToTinyWebP(
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas not supported");
 
-    // Step down dimensions + quality until tiny
     const sizeSteps = [120, 96, 80, 64, 56];
     let bestBlob: Blob | null = null;
 
@@ -76,11 +76,13 @@ export default function ProfilePhotoUploader({
   folder,
   label = "Profile Photo (Optional)",
   targetMaxKb = 4,
+  downloadFileName,
 }: ProfilePhotoUploaderProps) {
   const galleryRef = useRef<HTMLInputElement | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
 
   const [uploading, setUploading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [infoText, setInfoText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -126,6 +128,37 @@ export default function ProfilePhotoUploader({
       );
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function handleDownloadPhoto() {
+    if (!value || downloading) return;
+    setDownloading(true);
+    setErrorText(null);
+
+    try {
+      const response = await fetch(value);
+      if (!response.ok) throw new Error("Failed to download photo.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+
+      const safeName = (downloadFileName || `${folder}-photo`)
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${safeName}.webp`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setErrorText(
+        err instanceof Error ? err.message : "Could not download photo."
+      );
+    } finally {
+      setDownloading(false);
     }
   }
 
@@ -246,29 +279,53 @@ export default function ProfilePhotoUploader({
           </button>
 
           {value && (
-            <button
-              type="button"
-              onClick={() => {
-                onChange(null);
-                setInfoText(null);
-              }}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                padding: "7px 10px",
-                borderRadius: 8,
-                border: "1px solid #f0caca",
-                background: "#fff4f4",
-                color: "#a82828",
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              <Trash2 size={14} />
-              Remove
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={downloading}
+                onClick={() => void handleDownloadPhoto()}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid #c59b43",
+                  background: "#fbf6ea",
+                  color: "#7d5b1b",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Download size={14} />
+                {downloading ? "Downloading..." : "Download"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(null);
+                  setInfoText(null);
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  padding: "7px 10px",
+                  borderRadius: 8,
+                  border: "1px solid #f0caca",
+                  background: "#fff4f4",
+                  color: "#a82828",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Trash2 size={14} />
+                Remove
+              </button>
+            </>
           )}
         </div>
 
