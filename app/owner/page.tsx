@@ -126,7 +126,11 @@ export default function PlatformOwnerInstitutionsPage() {
 
     // Load Active / Inactive student counts securely via RPC (counts only, no private student data)
     const statsRes = await supabase.rpc("get_institution_student_counts");
-    if (!statsRes.error && statsRes.data) {
+    if (statsRes.error) {
+      const msg = `Student stats RPC error: ${statsRes.error.message}`;
+      setNotice({ type: "err", text: msg });
+      window.alert(msg);
+    } else if (statsRes.data) {
       const map: Record<string, StudentStats> = {};
       for (const row of statsRes.data as Record<string, unknown>[]) {
         const instId = String(row.institution_id ?? "");
