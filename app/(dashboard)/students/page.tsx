@@ -78,6 +78,15 @@ type Student = {
   created_at?: string | null;
 };
 
+type UnpaidFeeRow = {
+  id: string;
+  student_id: string;
+  amount: number;
+  billing_month: string | null;
+  due_date: string | null;
+  status: string;
+};
+
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"];
 
 const DEPARTMENTS = [
@@ -139,21 +148,24 @@ function loadImageForCanvas(src?: string | null): Promise<HTMLImageElement | nul
 function drawWatermarkLogo(
   ctx: CanvasRenderingContext2D,
   logoImg: HTMLImageElement | null,
-  canvasWidth: number,
-  canvasHeight: number,
-  maxDimension = 420,
-  alpha = 0.08
+  x: number,
+  y: number,
+  boxW: number,
+  boxH: number,
+  maxDimension = 480,
+  alpha = 0.16
 ) {
   if (!logoImg || !logoImg.width || !logoImg.height) return;
   const ratio = Math.min(maxDimension / logoImg.width, maxDimension / logoImg.height);
   const drawW = logoImg.width * ratio;
   const drawH = logoImg.height * ratio;
-  const x = (canvasWidth - drawW) / 2;
-  const y = (canvasHeight - drawH) / 2;
+  const cx = x + (boxW - drawW) / 2;
+  const cy = y + (boxH - drawH) / 2;
 
   ctx.save();
+  ctx.globalCompositeOperation = "multiply";
   ctx.globalAlpha = alpha;
-  ctx.drawImage(logoImg, x, y, drawW, drawH);
+  ctx.drawImage(logoImg, cx, cy, drawW, drawH);
   ctx.restore();
 }
 
@@ -171,6 +183,40 @@ function drawHeaderLogo(
   const offsetX = x + (boxSize - drawW) / 2;
   const offsetY = y + (boxSize - drawH) / 2;
   ctx.drawImage(logoImg, offsetX, offsetY, drawW, drawH);
+}
+
+async function fetchUnpaidBalancesMap(
+  institutionId: string,
+  studentIds: string[],
+  currentBillingMonth: string
+): Promise> {
+  const map = new Map<string, UnpaidFeeRow[]>();
+  if (!supabase || studentIds.length === 0) return map;
+
+  const { data, error } = await supabase
+    .from("fee_records")
+    .select("id, student_id, amount, billing_month, due_date, status")
+    .eq("institution_id", institutionId)
+    .in("student_id", studentIds)
+    .eq("status", "unpaid");
+
+  if (error || !Array.isArray(data)) return map;
+
+  for (const row of data as UnpaidFeeRow[]) {
+    const rowMonth = (row.billing_month || "").trim().toLowerCase();
+    const currMonth = currentBillingMonth.trim().toLowerCase();
+    // Skip the current month if it's already listed as the main tuition fee
+    if (rowMonth && rowMonth === currMonth) continue;
+
+    const list = map.get(row.student_id) || [];
+    list.push({
+      ...row,
+      amount: Math.max(0, Number(row.amount) || 0),
+    });
+    map.set(row.student_id, list);
+  }
+
+  return map;
 }
 
 export default function StudentsManagementPage() {
@@ -1848,9 +1894,6 @@ export default function StudentsManagementPage() {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle centered logo watermark
-      drawWatermarkLogo(ctx, logoImg, width, height, 460, 0.08);
-
       ctx.strokeStyle = "#b68d40";
       ctx.lineWidth = 4;
       ctx.strokeRect(10, 10, width - 20, height - 20);
@@ -1890,7 +1933,7 @@ export default function StudentsManagementPage() {
       ctx.lineTo(width - 44, 144);
       ctx.stroke();
 
-      ctx.fillStyle = "rgba(247, 242, 231, 0.92)";
+      ctx.fillStyle = "#f7f2e7";
       ctx.fillRect(44, tableTop, innerWidth, tableHeaderHeight);
       ctx.strokeStyle = "#e4d7be";
       ctx.lineWidth = 1.5;
@@ -1983,6 +2026,9 @@ export default function StudentsManagementPage() {
         footerY + 34
       );
 
+      // Visible centered watermark (multiply blend so boxes/rows never hide it)
+      drawWatermarkLogo(ctx, logoImg, 0, 0, width, height, 480, 0.16);
+
       canvases.push(canvas);
     }
 
@@ -2033,9 +2079,6 @@ export default function StudentsManagementPage() {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, width, height);
 
-      // Subtle centered logo watermark
-      drawWatermarkLogo(ctx, logoImg, width, height, 460, 0.08);
-
       ctx.strokeStyle = "#b68d40";
       ctx.lineWidth = 4;
       ctx.strokeRect(10, 10, width - 20, height - 20);
@@ -2077,7 +2120,7 @@ export default function StudentsManagementPage() {
       ctx.lineTo(width - 44, 144);
       ctx.stroke();
 
-      ctx.fillStyle = "rgba(247, 242, 231, 0.92)";
+      ctx.fillStyle = "#f7f2e7";
       ctx.fillRect(44, tableTop, innerWidth, tableHeaderHeight);
       ctx.strokeStyle = "#e4d7be";
       ctx.lineWidth = 1.5;
@@ -2180,6 +2223,9 @@ export default function StudentsManagementPage() {
         footerY + 34
       );
 
+      // Visible centered watermark (multiply blend so boxes/rows never hide it)
+      drawWatermarkLogo(ctx, logoImg, 0, 0, width, height, 480, 0.16);
+
       canvases.push(canvas);
     }
 
@@ -2258,9 +2304,6 @@ export default function StudentsManagementPage() {
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, width, height);
 
-        // Subtle centered logo watermark
-        drawWatermarkLogo(ctx, logoImg, width, height, 460, 0.08);
-
         ctx.strokeStyle = "#b68d40";
         ctx.lineWidth = 4;
         ctx.strokeRect(10, 10, width - 20, height - 20);
@@ -2309,13 +2352,13 @@ export default function StudentsManagementPage() {
         slice.forEach((st, idxOnPage) => {
           const serial = cpIdx * CARDS_PER_PAGE + idxOnPage + 1;
 
-          ctx.fillStyle = "rgba(255, 253, 249, 0.88)";
+          ctx.fillStyle = "#fffdf9";
           ctx.fillRect(cardX, cardY, cardW, cardH);
           ctx.strokeStyle = "#dccfb8";
           ctx.lineWidth = 1.5;
           ctx.strokeRect(cardX, cardY, cardW, cardH);
 
-          ctx.fillStyle = "rgba(247, 242, 231, 0.92)";
+          ctx.fillStyle = "#f7f2e7";
           ctx.fillRect(cardX, cardY, cardW, 34);
           ctx.strokeStyle = "#e4d7be";
           ctx.beginPath();
@@ -2428,6 +2471,9 @@ export default function StudentsManagementPage() {
           footerY + 28
         );
 
+        // Visible centered watermark (multiply blend so cards/boxes never hide it)
+        drawWatermarkLogo(ctx, logoImg, 0, 0, width, height, 480, 0.16);
+
         canvases.push(canvas);
       }
     }
@@ -2440,16 +2486,330 @@ export default function StudentsManagementPage() {
     });
   }
 
+  function drawSingleFeeSlipCard(
+    ctx: CanvasRenderingContext2D,
+    st: Student,
+    logoImg: HTMLImageElement | null,
+    instName: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    previousUnpaid: UnpaidFeeRow[] = []
+  ) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const billMonth = getBillingMonthLabel(todayIso);
+    const dueDate = getDefaultDueDateForMonth(todayIso);
+    const receiptNo = `FEE-${new Date().getFullYear()}-${(st.admission_no || "000").replace(/[^a-zA-Z0-9]/g, "")}`;
+    const feeAmt = Math.max(0, Number(st.monthly_fee) || 0);
+
+    const prevBalanceTotal = previousUnpaid.reduce((sum, r) => sum + r.amount, 0);
+    const grandTotal = feeAmt + prevBalanceTotal;
+
+    const prevMonthsText =
+      previousUnpaid.length > 0
+        ? previousUnpaid
+            .map(
+              (r) =>
+                `${r.billing_month || (r.due_date ? getBillingMonthLabel(r.due_date) : "Previous")}`
+            )
+            .join(", ")
+        : "";
+
+    // Card background & gold borders
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#b68d40";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(x, y, w, h);
+    ctx.strokeStyle = "#e6d7b8";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x + 8, y + 8, w - 16, h - 16);
+
+    // Header Logo + Title
+    drawHeaderLogo(ctx, logoImg, x + 22, y + 24, 72);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#9c752b";
+    ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+    ctx.fillText("OFFICIAL STUDENT FEE SLIP / CHALLAN", x + w / 2 + 16, y + 46);
+
+    ctx.fillStyle = "#2b2115";
+    ctx.font = "800 24px system-ui, -apple-system, sans-serif";
+    ctx.fillText(instName.slice(0, 30), x + w / 2 + 16, y + 76);
+
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      `${billMonth}  |  Slip: ${receiptNo}  |  Issued: ${new Date().toLocaleDateString("en-GB")}`,
+      x + w / 2 + 16,
+      y + 100
+    );
+
+    ctx.strokeStyle = "#b68d40";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(x + 22, y + 116);
+    ctx.lineTo(x + w - 22, y + 116);
+    ctx.stroke();
+
+    // Student Details Box
+    const infoX = x + 22;
+    const infoY = y + 132;
+    const infoW = w - 44;
+    const infoH = 166;
+    ctx.fillStyle = "#faf6ed";
+    ctx.fillRect(infoX, infoY, infoW, infoH);
+    ctx.strokeStyle = "#dccfb8";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(infoX, infoY, infoW, infoH);
+
+    const drawField = (fx: number, fy: number, label: string, val: string) => {
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#7a6850";
+      ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+      ctx.fillText(label, fx, fy);
+      ctx.fillStyle = "#2b2115";
+      ctx.font = "700 14.5px system-ui, -apple-system, sans-serif";
+      ctx.fillText((val || "—").slice(0, 26), fx, fy + 20);
+    };
+
+    const c1 = infoX + 16;
+    const c2 = infoX + Math.round(infoW * 0.52);
+
+    drawField(c1, infoY + 26, "STUDENT NAME", st.full_name || "Unnamed Student");
+    drawField(c2, infoY + 26, "FATHER / GUARDIAN", st.father_name || st.guardian_name || "—");
+    drawField(c1, infoY + 78, "ADMISSION / ROLL NO", `${st.admission_no || "—"} ${st.roll_no ? `(#${st.roll_no})` : ""}`);
+    drawField(c2, infoY + 78, "CLASS & SECTION", classLabel(st.class_id));
+    drawField(c1, infoY + 130, "DEPARTMENT", st.department || "—");
+    drawField(c2, infoY + 130, "GUARDIAN PHONE", st.guardian_phone || st.phone || "—");
+
+    // Fee Table
+    const tblY = infoY + infoH + 20;
+    ctx.fillStyle = "#2b2115";
+    ctx.fillRect(infoX, tblY, infoW, 38);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 13.5px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("FEE DESCRIPTION", infoX + 16, tblY + 24);
+    ctx.textAlign = "right";
+    ctx.fillText("AMOUNT (PKR)", infoX + infoW - 16, tblY + 24);
+
+    let currRowY = tblY + 38;
+    const drawFeeRow = (
+      desc: string,
+      amt: string,
+      opts?: { bold?: boolean; highlight?: "total" | "due" }
+    ) => {
+      const rowH = 44;
+      if (opts?.highlight === "total") {
+        ctx.fillStyle = "#e7f6ee";
+      } else if (opts?.highlight === "due") {
+        ctx.fillStyle = "#fff5f5";
+      } else {
+        ctx.fillStyle = "#ffffff";
+      }
+      ctx.fillRect(infoX, currRowY, infoW, rowH);
+      ctx.strokeStyle = "#e4d7be";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(infoX, currRowY, infoW, rowH);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle =
+        opts?.highlight === "total"
+          ? "#1e5b3f"
+          : opts?.highlight === "due"
+          ? "#992626"
+          : "#2b2115";
+      ctx.font = opts?.bold
+        ? "800 14.5px system-ui, -apple-system, sans-serif"
+        : "600 13.5px system-ui, -apple-system, sans-serif";
+      ctx.fillText(desc.slice(0, 56), infoX + 16, currRowY + 27);
+
+      ctx.textAlign = "right";
+      ctx.fillText(amt, infoX + infoW - 16, currRowY + 27);
+      currRowY += rowH;
+    };
+
+    // Current Month Fee
+    drawFeeRow(
+      `Monthly Tuition Fee — ${billMonth}`,
+      `Rs. ${feeAmt.toLocaleString("en-PK")}`
+    );
+
+    // Previous Unpaid Balance (if any)
+    if (previousUnpaid.length > 0) {
+      drawFeeRow(
+        `Previous Unpaid Balance (${prevMonthsText})`,
+        `Rs. ${prevBalanceTotal.toLocaleString("en-PK")}`,
+        { bold: true, highlight: "due" }
+      );
+    }
+
+    // Annual Fee Reference
+    drawFeeRow(
+      "Annual Fee Reference (12 Months)",
+      `Rs. ${(feeAmt * 12).toLocaleString("en-PK")}`
+    );
+
+    // Combined Grand Total Row
+    drawFeeRow(
+      `Due: ${formatDateDisplay(dueDate)}  |  ${previousUnpaid.length > 0 ? "TOTAL WITH ARREARS" : "PAYABLE"}`,
+      `TOTAL: Rs. ${grandTotal.toLocaleString("en-PK")}`,
+      { bold: true, highlight: "total" }
+    );
+
+    // Detailed month-by-month breakdown note if previous unpaid exists
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
+    const noteStartY = currRowY + 28;
+    ctx.fillText(
+      "Note: Please pay before the due date at the Accounts Office or Bank Counter.",
+      infoX,
+      noteStartY
+    );
+    ctx.fillText(
+      `Portal Username: ${resolveStudentLoginUsername(st)}`,
+      infoX,
+      noteStartY + 22
+    );
+
+    if (previousUnpaid.length > 0) {
+      const breakdownLine = previousUnpaid
+        .map(
+          (r) =>
+            `${r.billing_month || (r.due_date ? getBillingMonthLabel(r.due_date) : "Prev")}: Rs. ${r.amount.toLocaleString("en-PK")}`
+        )
+        .join("  |  ");
+      ctx.fillStyle = "#992626";
+      ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
+      ctx.fillText(`Unpaid Details: ${breakdownLine}`.slice(0, 78), infoX, noteStartY + 46);
+    }
+
+    // Computer-generated notice (No signatures required)
+    const footerBoxY = y + h - 92;
+    ctx.fillStyle = "#faf6ed";
+    ctx.fillRect(infoX, footerBoxY, infoW, 48);
+    ctx.strokeStyle = "#e4d7be";
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(infoX, footerBoxY, infoW, 48);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#7a6850";
+    ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      "This is a computer-generated fee slip. No signature is required.",
+      x + w / 2,
+      footerBoxY + 29
+    );
+
+    // Visible centered watermark (multiply blend so boxes never hide it)
+    drawWatermarkLogo(ctx, logoImg, x, y, w, h, 340, 0.16);
+  }
+
+  async function handleDownloadAllFeeSlipsTwoColPdf() {
+    const instName = activeInstitutionName();
+    const logoImg = await loadImageForCanvas(activeInstitutionLogoUrl());
+    const rows = filteredStudents;
+    if (rows.length === 0) {
+      setNotice({ type: "err", text: "No students match the current filter." });
+      return;
+    }
+
+    const billMonth = getBillingMonthLabel(new Date().toISOString().slice(0, 10));
+    const unpaidMap = await fetchUnpaidBalancesMap(
+      selectedInstitutionId,
+      rows.map((s) => s.id),
+      billMonth
+    );
+
+    const width = 1684;
+    const height = 1190;
+    const padX = 28;
+    const padY = 28;
+    const gapX = 24;
+    const slipW = (width - padX * 2 - gapX) / 2;
+    const slipH = height - padY * 2;
+    const canvases: HTMLCanvasElement[] = [];
+
+    for (let i = 0; i < rows.length; i += 2) {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+
+      // Left column fee slip (includes previous unpaid months & balance)
+      drawSingleFeeSlipCard(
+        ctx,
+        rows[i],
+        logoImg,
+        instName,
+        padX,
+        padY,
+        slipW,
+        slipH,
+        unpaidMap.get(rows[i].id) || []
+      );
+
+      // Dashed cut line in the middle
+      ctx.save();
+      ctx.setLineDash([8, 8]);
+      ctx.strokeStyle = "#b8a88e";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(width / 2, padY);
+      ctx.lineTo(width / 2, height - padY);
+      ctx.stroke();
+      ctx.restore();
+
+      // Right column fee slip (if exists)
+      if (rows[i + 1]) {
+        drawSingleFeeSlipCard(
+          ctx,
+          rows[i + 1],
+          logoImg,
+          instName,
+          padX + slipW + gapX,
+          padY,
+          slipW,
+          slipH,
+          unpaidMap.get(rows[i + 1].id) || []
+        );
+      }
+
+      canvases.push(canvas);
+    }
+
+    const cleanName = `${instName}_Fee_Slips_2Col`
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    exportCanvasesAsMultiPagePdf(canvases, cleanName);
+
+    setNotice({
+      type: "ok",
+      text: `Downloaded "${cleanName}.pdf" — ${rows.length} fee slips arranged in 2 columns (${canvases.length} A4 Landscape pages) with previous unpaid balances included!`,
+    });
+  }
+
   async function handleDownloadStudentFeeSlipPdf(st: Student) {
     const instName = activeInstitutionName();
     const logoImg = await loadImageForCanvas(activeInstitutionLogoUrl());
     const todayIso = new Date().toISOString().slice(0, 10);
     const billMonth = getBillingMonthLabel(todayIso);
-    const dueDate = getDefaultDueDateForMonth(todayIso);
     const receiptNo = `FEE-${new Date().getFullYear()}-${(st.admission_no || "000").replace(/[^a-zA-Z0-9]/g, "")}`;
     const cleanFilename = `${instName}_${st.full_name || st.admission_no}_Fee_Slip_${billMonth}`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
+
+    const unpaidMap = await fetchUnpaidBalancesMap(
+      selectedInstitutionId,
+      [st.id],
+      billMonth
+    );
 
     const width = 1684;
     const height = 1190;
@@ -2462,171 +2822,21 @@ export default function StudentsManagementPage() {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle centered logo watermark
-    drawWatermarkLogo(ctx, logoImg, width, height, 480, 0.08);
+    const slipW = 920;
+    const slipH = height - 80;
+    const startX = (width - slipW) / 2;
+    const startY = 40;
 
-    // Outer gold border
-    ctx.strokeStyle = "#b68d40";
-    ctx.lineWidth = 6;
-    ctx.strokeRect(20, 20, width - 40, height - 40);
-    ctx.strokeStyle = "#e6d7b8";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(32, 32, width - 64, height - 64);
-
-    // Header Logo
-    drawHeaderLogo(ctx, logoImg, 74, 62, 128);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#9c752b";
-    ctx.font = "700 20px system-ui, -apple-system, sans-serif";
-    ctx.fillText("OFFICIAL STUDENT FEE SLIP / PAYMENT CHALLAN", width / 2, 100);
-
-    ctx.fillStyle = "#2b2115";
-    ctx.font = "800 40px system-ui, -apple-system, sans-serif";
-    ctx.fillText(instName, width / 2, 150);
-
-    ctx.fillStyle = "#5c4d3c";
-    ctx.font = "600 19px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      `Billing Month: ${billMonth}   |   Slip No: ${receiptNo}   |   Issue Date: ${new Date().toLocaleDateString("en-GB")}`,
-      width / 2,
-      190
-    );
-
-    ctx.strokeStyle = "#b68d40";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(64, 218);
-    ctx.lineTo(width - 64, 218);
-    ctx.stroke();
-
-    // Student info box
-    const infoX = 64;
-    const infoY = 250;
-    const infoW = width - 128;
-    const infoH = 260;
-
-    ctx.fillStyle = "rgba(250, 246, 237, 0.88)";
-    ctx.fillRect(infoX, infoY, infoW, infoH);
-    ctx.strokeStyle = "#dccfb8";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(infoX, infoY, infoW, infoH);
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#735318";
-    ctx.font = "800 20px system-ui, -apple-system, sans-serif";
-    ctx.fillText("STUDENT & ENROLLMENT DETAILS", infoX + 28, infoY + 42);
-
-    const drawDetail = (x: number, y: number, label: string, value: string) => {
-      ctx.fillStyle = "#7a6850";
-      ctx.font = "700 15px system-ui, -apple-system, sans-serif";
-      ctx.fillText(label, x, y);
-      ctx.fillStyle = "#2b2115";
-      ctx.font = "700 20px system-ui, -apple-system, sans-serif";
-      ctx.fillText((value || "—").slice(0, 32), x, y + 28);
-    };
-
-    const col1 = infoX + 28;
-    const col2 = infoX + Math.round(infoW * 0.34);
-    const col3 = infoX + Math.round(infoW * 0.67);
-
-    drawDetail(col1, infoY + 86, "STUDENT FULL NAME", st.full_name || "Unnamed Student");
-    drawDetail(col2, infoY + 86, "FATHER / GUARDIAN NAME", st.father_name || st.guardian_name || "—");
-    drawDetail(col3, infoY + 86, "ADMISSION / ROLL NO", `${st.admission_no || "—"} ${st.roll_no ? `(#${st.roll_no})` : ""}`);
-
-    drawDetail(col1, infoY + 170, "CLASS & SECTION", classLabel(st.class_id));
-    drawDetail(col2, infoY + 170, "DEPARTMENT", st.department || "—");
-    drawDetail(col3, infoY + 170, "GUARDIAN CONTACT", st.guardian_phone || st.phone || "—");
-
-    // Fee Breakdown Table
-    const tableY = 550;
-    const tableW = width - 128;
-
-    ctx.fillStyle = "rgba(43, 33, 21, 0.94)";
-    ctx.fillRect(infoX, tableY, tableW, 56);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 20px system-ui, -apple-system, sans-serif";
-    ctx.fillText("FEE DESCRIPTION", infoX + 28, tableY + 36);
-    ctx.textAlign = "right";
-    ctx.fillText("AMOUNT (PKR)", infoX + tableW - 28, tableY + 36);
-
-    const drawFeeRow = (rowY: number, desc: string, amountText: string, isBold = false) => {
-      ctx.fillStyle = isBold ? "rgba(231, 246, 238, 0.92)" : "rgba(255, 255, 255, 0.85)";
-      ctx.fillRect(infoX, rowY, tableW, 66);
-      ctx.strokeStyle = "#e4d7be";
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(infoX, rowY, tableW, 66);
-
-      ctx.textAlign = "left";
-      ctx.fillStyle = isBold ? "#1e5b3f" : "#2b2115";
-      ctx.font = isBold
-        ? "800 22px system-ui, -apple-system, sans-serif"
-        : "600 20px system-ui, -apple-system, sans-serif";
-      ctx.fillText(desc, infoX + 28, rowY + 41);
-
-      ctx.textAlign = "right";
-      ctx.fillText(amountText, infoX + tableW - 28, rowY + 41);
-    };
-
-    const feeAmt = Math.max(0, Number(st.monthly_fee) || 0);
-    drawFeeRow(
-      tableY + 56,
-      `Monthly Tuition Fee — ${billMonth}`,
-      `Rs. ${feeAmt.toLocaleString("en-PK")}`
-    );
-    drawFeeRow(
-      tableY + 122,
-      "Annual Fee Reference (12 Months)",
-      `Rs. ${(feeAmt * 12).toLocaleString("en-PK")}`
-    );
-    drawFeeRow(
-      tableY + 188,
-      `Due Date: ${formatDateDisplay(dueDate)}   |   Payment Status: UNPAID / PAYABLE`,
-      `TOTAL: Rs. ${feeAmt.toLocaleString("en-PK")}`,
-      true
-    );
-
-    // Note box
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#5c4d3c";
-    ctx.font = "600 17px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      "Note: Please submit this fee slip at the Accounts Office or designated bank counter before the due date.",
-      infoX,
-      860
-    );
-    ctx.fillText(
-      `Portal Login Username: ${resolveStudentLoginUsername(st)}   •   Keep this receipt safe for your records.`,
-      infoX,
-      892
-    );
-
-    // Signature lines
-    const sigY = 1040;
-    ctx.strokeStyle = "#8a7356";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(infoX + 20, sigY);
-    ctx.lineTo(infoX + 340, sigY);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(width - infoX - 340, sigY);
-    ctx.lineTo(width - infoX - 20, sigY);
-    ctx.stroke();
-
-    ctx.fillStyle = "#4a3b28";
-    ctx.font = "700 18px system-ui, -apple-system, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("Parent / Guardian Signature", infoX + 180, sigY + 32);
-    ctx.fillText("Accountant / Principal Signature", width - infoX - 180, sigY + 32);
-
-    ctx.fillStyle = "#7a6850";
-    ctx.font = "600 15px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      `${instName} • Official Computer-Generated Fee Slip`,
-      width / 2,
-      height - 46
+    drawSingleFeeSlipCard(
+      ctx,
+      st,
+      logoImg,
+      instName,
+      startX,
+      startY,
+      slipW,
+      slipH,
+      unpaidMap.get(st.id) || []
     );
 
     exportCanvasesAsMultiPagePdf([canvas], cleanFilename);
@@ -3336,7 +3546,7 @@ export default function StudentsManagementPage() {
               <span>Filter Class Roster & Search Students</span>
             </h2>
             <p style={mutedText}>
-              Choose a class and/or department below before downloading the <strong>Student Award List</strong>, <strong>Username & Password PDF</strong>, <strong>Complete Admission Details PDF</strong>, or <strong>Class Excel Sheet</strong>.
+              Choose a class and/or department below before downloading the <strong>Student Award List</strong>, <strong>Username & Password PDF</strong>, <strong>Complete Admission Details PDF</strong>, <strong>All Fee Slips (2-Column PDF)</strong>, or <strong>Class Excel Sheet</strong>.
             </p>
           </div>
 
@@ -3475,6 +3685,14 @@ export default function StudentsManagementPage() {
                 style={fullDetailsPdfBtn}
               >
                 <FileText size={16} /> Class-Wise Full Details PDF
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleDownloadAllFeeSlipsTwoColPdf()}
+                style={loginPdfBtn}
+              >
+                <Receipt size={16} /> All Fee Slips (2-Column PDF)
               </button>
 
               <button
