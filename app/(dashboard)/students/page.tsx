@@ -13,9 +13,11 @@ import {
   Eye,
   FileDown,
   FileSpreadsheet,
+  FileText,
   KeyRound,
   Plus,
   Printer,
+  Receipt,
   Search,
   Sparkles,
   Trash2,
@@ -41,6 +43,7 @@ type InstitutionOption = {
   id: string;
   name: string;
   code: string | null;
+  logo_url?: string | null;
 };
 
 type AuthContext = {
@@ -120,6 +123,54 @@ function getDefaultDueDateForMonth(dateStr?: string | null): string {
   const yyyy = valid.getFullYear();
   const mm = String(valid.getMonth() + 1).padStart(2, "0");
   return `${yyyy}-${mm}-10`;
+}
+
+function loadImageForCanvas(src?: string | null): Promise<HTMLImageElement | null> {
+  if (!src || !src.trim()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src.trim();
+  });
+}
+
+function drawWatermarkLogo(
+  ctx: CanvasRenderingContext2D,
+  logoImg: HTMLImageElement | null,
+  canvasWidth: number,
+  canvasHeight: number,
+  maxDimension = 420,
+  alpha = 0.08
+) {
+  if (!logoImg || !logoImg.width || !logoImg.height) return;
+  const ratio = Math.min(maxDimension / logoImg.width, maxDimension / logoImg.height);
+  const drawW = logoImg.width * ratio;
+  const drawH = logoImg.height * ratio;
+  const x = (canvasWidth - drawW) / 2;
+  const y = (canvasHeight - drawH) / 2;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(logoImg, x, y, drawW, drawH);
+  ctx.restore();
+}
+
+function drawHeaderLogo(
+  ctx: CanvasRenderingContext2D,
+  logoImg: HTMLImageElement | null,
+  x: number,
+  y: number,
+  boxSize = 82
+) {
+  if (!logoImg || !logoImg.width || !logoImg.height) return;
+  const ratio = Math.min(boxSize / logoImg.width, boxSize / logoImg.height);
+  const drawW = logoImg.width * ratio;
+  const drawH = logoImg.height * ratio;
+  const offsetX = x + (boxSize - drawW) / 2;
+  const offsetY = y + (boxSize - drawH) / 2;
+  ctx.drawImage(logoImg, offsetX, offsetY, drawW, drawH);
 }
 
 export default function StudentsManagementPage() {
@@ -403,6 +454,18 @@ export default function StudentsManagementPage() {
           return;
         }
 
+        const { data: myInst } = await supabase
+          .from("institutions")
+          .select("id, name, code, logo_url")
+          .eq("id", auth.institutionId)
+          .maybeSingle();
+
+        if (!active) return;
+
+        if (myInst) {
+          setInstitutions([myInst as InstitutionOption]);
+        }
+
         setSelectedInstitutionId(auth.institutionId);
         await loadData(auth.institutionId);
         return;
@@ -410,7 +473,7 @@ export default function StudentsManagementPage() {
 
       const { data: instList, error: instError } = await supabase
         .from("institutions")
-        .select("id, name, code")
+        .select("id, name, code, logo_url")
         .order("name", { ascending: true });
 
       if (!active) return;
@@ -457,9 +520,20 @@ export default function StudentsManagementPage() {
     await loadData(newInstitutionId);
   }
 
+  function activeInstitution(): InstitutionOption | undefined {
+    return institutions.find((i) => i.id === selectedInstitutionId);
+  }
+
   function activeInstitutionName(): string {
-    const found = institutions.find((i) => i.id === selectedInstitutionId);
-    return found ? found.name.toUpperCase() : "ZAMORA INSTITUTE OF EXCELLENCE";
+    const found = activeInstitution();
+    return found && found.name.trim()
+      ? found.name.trim().toUpperCase()
+      : "OFFICIAL INSTITUTION";
+  }
+
+  function activeInstitutionLogoUrl(): string | null {
+    const found = activeInstitution();
+    return found?.logo_url?.trim() || null;
   }
 
   function generateNextAdmissionNo(offset = 1) {
@@ -1025,7 +1099,6 @@ export default function StudentsManagementPage() {
     const val = raw.trim();
     if (!val) return null;
 
-    // Handle YYYY-MM-DD or accidentally swapped YYYY-DD-MM (e.g., 2019-14-04 -> 2019-04-14)
     const ymd = val.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
     if (ymd) {
       const yyyy = ymd[1];
@@ -1040,7 +1113,6 @@ export default function StudentsManagementPage() {
       return null;
     }
 
-    // Handle DD/MM/YYYY or MM/DD/YYYY
     const dmy = val.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
     if (dmy) {
       let dd = Number(dmy[1]);
@@ -1083,7 +1155,6 @@ export default function StudentsManagementPage() {
     const classOnlyTarget = normalizeClassToken(rawClass);
     if (!target) return null;
 
-    // 1. Exact normalized match on "name section" or "name"
     const exact = classes.find((c) => {
       const full = normalizeClassToken(`${c.name} ${c.section || ""}`);
       const nameOnly = normalizeClassToken(c.name);
@@ -1091,7 +1162,6 @@ export default function StudentsManagementPage() {
     });
     if (exact) return exact;
 
-    // 2. Compact match ignoring spaces (e.g., "Class9A" vs "Class 9 - A")
     const compactTarget = target.replace(/\s+/g, "");
     const compactClassOnly = classOnlyTarget.replace(/\s+/g, "");
     const compact = classes.find((c) => {
@@ -1101,7 +1171,6 @@ export default function StudentsManagementPage() {
     });
     if (compact) return compact;
 
-    // 3. Fallback: match by class name alone if no section was specified in the file
     if (!rawSection) {
       const byName = classes.find(
         (c) => normalizeClassToken(c.name) === classOnlyTarget
@@ -1239,7 +1308,7 @@ export default function StudentsManagementPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `ZAMORA_${clsName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_Student_Directory.csv`;
+    link.download = `${activeInstitutionName().replace(/[^a-zA-Z0-9_-]+/g, "_")}_${clsName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_Student_Directory.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1407,7 +1476,6 @@ export default function StudentsManagementPage() {
           (rowStudentId ? existingById.get(rowStudentId) : undefined) ||
           existingByAdm.get(adm.toLowerCase());
 
-        // Match ONLY against the class written in the Excel row (no silent fallback to classes[0])
         let matchedClass: SchoolClass | null = null;
         if (clsText) {
           matchedClass = resolveClassFromExcel(clsText, secText);
@@ -1496,7 +1564,6 @@ export default function StudentsManagementPage() {
         password: string;
       }> = [];
 
-      // 1) BULK INSERT ALL NEW STUDENTS IN FAST CHUNKS OF 100
       const CHUNK_SIZE = 100;
       const insertedFeeBills: Array<Record<string, unknown>> = [];
       const todayIso = new Date().toISOString().slice(0, 10);
@@ -1548,7 +1615,6 @@ export default function StudentsManagementPage() {
         }
       }
 
-      // 2) BULK INSERT ALL INITIAL FEE BILLS IN ONE REQUEST
       if (insertedFeeBills.length > 0) {
         const { error: feeErr } = await sb
           .from("fee_records")
@@ -1559,7 +1625,6 @@ export default function StudentsManagementPage() {
         }
       }
 
-      // 3) UPDATE EXISTING STUDENTS IN PARALLEL BATCHES OF 20
       const UPDATE_BATCH = 20;
       for (let i = 0; i < toUpdate.length; i += UPDATE_BATCH) {
         const batch = toUpdate.slice(i, i + UPDATE_BATCH);
@@ -1587,7 +1652,6 @@ export default function StudentsManagementPage() {
         );
       }
 
-      // 4) CREATE PORTAL LOGIN ACCOUNTS IN PARALLEL (batches of 10)
       const LOGIN_BATCH = 10;
       for (let i = 0; i < loginQueue.length; i += LOGIN_BATCH) {
         const batch = loginQueue.slice(i, i + LOGIN_BATCH);
@@ -1673,17 +1737,14 @@ export default function StudentsManagementPage() {
       kidsRefs.push(`${3 + i * 3} 0 R`);
     }
 
-    // 1: Catalog
     startObj(1);
     pushText(`<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
 
-    // 2: Pages
     startObj(2);
     pushText(
       `<< /Type /Pages /Kids [${kidsRefs.join(" ")}] /Count ${pageCount} >>\nendobj\n`
     );
 
-    // 3..N: Page, Image XObject, and Content Stream per canvas
     for (let i = 0; i < pageCount; i++) {
       const canvas = canvases[i];
       const pageObjNum = 3 + i * 3;
@@ -1699,13 +1760,11 @@ export default function StudentsManagementPage() {
         imgBytes[j] = binaryStr.charCodeAt(j);
       }
 
-      // Page object
       startObj(pageObjNum);
       pushText(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im${i} ${imgObjNum} 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`
       );
 
-      // Image XObject
       startObj(imgObjNum);
       pushText(
         `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
@@ -1713,7 +1772,6 @@ export default function StudentsManagementPage() {
       pushBytes(imgBytes);
       pushText("\nendstream\nendobj\n");
 
-      // Content stream
       const stream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im${i} Do\nQ\n`;
       startObj(contentObjNum);
       pushText(
@@ -1753,11 +1811,13 @@ export default function StudentsManagementPage() {
     URL.revokeObjectURL(url);
   }
 
-  function handleDownloadClassLoginPdf() {
+  async function handleDownloadClassLoginPdf() {
+    const instName = activeInstitutionName();
+    const logoImg = await loadImageForCanvas(activeInstitutionLogoUrl());
     const clsName = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
       : "All Enrolled Classes";
-    const cleanFilename = `ZAMORA_${clsName}_Student_Usernames_Passwords`
+    const cleanFilename = `${instName}_${clsName}_Student_Usernames_Passwords`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -1765,7 +1825,6 @@ export default function StudentsManagementPage() {
     const ROWS_PER_PAGE = 22;
     const totalPages = Math.max(1, Math.ceil(rowsToRender.length / ROWS_PER_PAGE));
 
-    // Safe fixed A4 Landscape canvas dimensions
     const width = 1684;
     const height = 1190;
     const rowHeight = 40;
@@ -1788,16 +1847,22 @@ export default function StudentsManagementPage() {
 
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, width, height);
+
+      // Subtle centered logo watermark
+      drawWatermarkLogo(ctx, logoImg, width, height, 460, 0.08);
+
       ctx.strokeStyle = "#b68d40";
       ctx.lineWidth = 4;
       ctx.strokeRect(10, 10, width - 20, height - 20);
 
-      // Header
+      // Header logo
+      drawHeaderLogo(ctx, logoImg, 54, 34, 86);
+
       ctx.textAlign = "center";
       ctx.fillStyle = "#9c752b";
       ctx.font = "700 15px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        `${activeInstitutionName()}  •  STUDENT PORTAL ACCESS & LOGIN CREDENTIALS`,
+        `${instName}  •  STUDENT PORTAL ACCESS & LOGIN CREDENTIALS`,
         width / 2,
         52
       );
@@ -1825,8 +1890,7 @@ export default function StudentsManagementPage() {
       ctx.lineTo(width - 44, 144);
       ctx.stroke();
 
-      // Table Header
-      ctx.fillStyle = "#f7f2e7";
+      ctx.fillStyle = "rgba(247, 242, 231, 0.92)";
       ctx.fillRect(44, tableTop, innerWidth, tableHeaderHeight);
       ctx.strokeStyle = "#e4d7be";
       ctx.lineWidth = 1.5;
@@ -1846,7 +1910,6 @@ export default function StudentsManagementPage() {
       ctx.font = "700 16px system-ui, -apple-system, sans-serif";
       cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 27));
 
-      // Table Rows
       let y = tableTop + tableHeaderHeight;
       if (slice.length === 0) {
         ctx.fillStyle = "#7c6b56";
@@ -1896,7 +1959,6 @@ export default function StudentsManagementPage() {
         });
       }
 
-      // Footer
       const footerY = height - 88;
       ctx.strokeStyle = "#ede2cc";
       ctx.lineWidth = 1.5;
@@ -1909,7 +1971,7 @@ export default function StudentsManagementPage() {
       ctx.fillStyle = "#5c4d3c";
       ctx.font = "600 14.5px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        "ZAMORA Student Portal Credentials • Please advise students to change their password after first login.",
+        `${instName} • Please advise students to change their password after first login.`,
         44,
         footerY + 34
       );
@@ -1934,11 +1996,13 @@ export default function StudentsManagementPage() {
     });
   }
 
-  function handleDownloadClassLandscapePdf() {
+  async function handleDownloadClassLandscapePdf() {
+    const instName = activeInstitutionName();
+    const logoImg = await loadImageForCanvas(activeInstitutionLogoUrl());
     const clsName = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
       : "All Enrolled Classes";
-    const cleanFilename = `ZAMORA_${clsName}_Nominal_Roll_Landscape`
+    const cleanFilename = `${instName}_${clsName}_Nominal_Roll_Landscape`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -1946,7 +2010,6 @@ export default function StudentsManagementPage() {
     const ROWS_PER_PAGE = 22;
     const totalPages = Math.max(1, Math.ceil(rowsToRender.length / ROWS_PER_PAGE));
 
-    // Safe fixed A4 Landscape canvas dimensions
     const width = 1684;
     const height = 1190;
     const rowHeight = 40;
@@ -1969,16 +2032,22 @@ export default function StudentsManagementPage() {
 
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, width, height);
+
+      // Subtle centered logo watermark
+      drawWatermarkLogo(ctx, logoImg, width, height, 460, 0.08);
+
       ctx.strokeStyle = "#b68d40";
       ctx.lineWidth = 4;
       ctx.strokeRect(10, 10, width - 20, height - 20);
 
-      // Header
+      // Header logo
+      drawHeaderLogo(ctx, logoImg, 54, 34, 86);
+
       ctx.textAlign = "center";
       ctx.fillStyle = "#9c752b";
       ctx.font = "700 15px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        `${activeInstitutionName()}  •  REGISTRAR & ADMISSIONS OFFICE`,
+        `${instName}  •  REGISTRAR & ADMISSIONS OFFICE`,
         width / 2,
         52
       );
@@ -2008,8 +2077,7 @@ export default function StudentsManagementPage() {
       ctx.lineTo(width - 44, 144);
       ctx.stroke();
 
-      // Table Header
-      ctx.fillStyle = "#f7f2e7";
+      ctx.fillStyle = "rgba(247, 242, 231, 0.92)";
       ctx.fillRect(44, tableTop, innerWidth, tableHeaderHeight);
       ctx.strokeStyle = "#e4d7be";
       ctx.lineWidth = 1.5;
@@ -2031,7 +2099,6 @@ export default function StudentsManagementPage() {
       ctx.font = "700 15.5px system-ui, -apple-system, sans-serif";
       cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 27));
 
-      // Table Rows
       let y = tableTop + tableHeaderHeight;
       if (slice.length === 0) {
         ctx.fillStyle = "#7c6b56";
@@ -2089,7 +2156,6 @@ export default function StudentsManagementPage() {
         });
       }
 
-      // Footer
       const footerY = height - 88;
       ctx.strokeStyle = "#ede2cc";
       ctx.lineWidth = 1.5;
@@ -2102,7 +2168,7 @@ export default function StudentsManagementPage() {
       ctx.fillStyle = "#5c4d3c";
       ctx.font = "600 14.5px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        "Official ZAMORA Student Nominal Roll • Verified by Admissions & Registrar Office",
+        `Official ${instName} Student Nominal Roll • Verified by Admissions & Registrar Office`,
         44,
         footerY + 34
       );
@@ -2127,9 +2193,453 @@ export default function StudentsManagementPage() {
     });
   }
 
+  async function handleDownloadClassWiseFullDetailsPdf() {
+    const instName = activeInstitutionName();
+    const logoImg = await loadImageForCanvas(activeInstitutionLogoUrl());
+    const clsNameForFile = selectedClassObj
+      ? `${selectedClassObj.name}${selectedClassObj.section ? `_${selectedClassObj.section}` : ""}`
+      : "All_Classes_Separate";
+    const cleanFilename = `${instName}_${clsNameForFile}_Complete_Admission_Details`
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+
+    const rowsToRender = filteredStudents;
+    if (rowsToRender.length === 0) {
+      setNotice({
+        type: "err",
+        text: "No students match the current filter to export.",
+      });
+      return;
+    }
+
+    const groupedMap = new Map<string, { label: string; students: Student[] }>();
+    for (const cls of classes) {
+      const label = `${cls.name}${cls.section ? ` - ${cls.section}` : ""}`;
+      const list = rowsToRender.filter((s) => s.class_id === cls.id);
+      if (list.length > 0) {
+        groupedMap.set(cls.id, { label, students: list });
+      }
+    }
+    const unassigned = rowsToRender.filter(
+      (s) => !s.class_id || !classes.some((c) => c.id === s.class_id)
+    );
+    if (unassigned.length > 0) {
+      groupedMap.set("unassigned", { label: "Unassigned Class", students: unassigned });
+    }
+
+    const groups = Array.from(groupedMap.values());
+    const CARDS_PER_PAGE = 5;
+    const width = 1684;
+    const height = 1190;
+    const canvases: HTMLCanvasElement[] = [];
+
+    const totalPdfPages = groups.reduce(
+      (sum, g) => sum + Math.max(1, Math.ceil(g.students.length / CARDS_PER_PAGE)),
+      0
+    );
+    let currentPdfPage = 0;
+
+    for (const group of groups) {
+      const classPageCount = Math.max(1, Math.ceil(group.students.length / CARDS_PER_PAGE));
+
+      for (let cpIdx = 0; cpIdx < classPageCount; cpIdx++) {
+        currentPdfPage++;
+        const slice = group.students.slice(
+          cpIdx * CARDS_PER_PAGE,
+          (cpIdx + 1) * CARDS_PER_PAGE
+        );
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) continue;
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, width, height);
+
+        // Subtle centered logo watermark
+        drawWatermarkLogo(ctx, logoImg, width, height, 460, 0.08);
+
+        ctx.strokeStyle = "#b68d40";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(10, 10, width - 20, height - 20);
+
+        // Header logo
+        drawHeaderLogo(ctx, logoImg, 54, 30, 84);
+
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#9c752b";
+        ctx.font = "700 15px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          `${instName}  •  COMPLETE STUDENT ADMISSION RECORDS (CLASS-WISE)`,
+          width / 2,
+          50
+        );
+
+        ctx.fillStyle = "#2b2115";
+        ctx.font = "800 28px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          `CLASS: ${group.label.toUpperCase()} — FULL ADMISSION DETAILS`,
+          width / 2,
+          88
+        );
+
+        ctx.fillStyle = "#5c4d3c";
+        ctx.font = "600 16px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          `Students in Class: ${group.students.length}   |   Class Page ${cpIdx + 1} of ${classPageCount}   |   Session: 2026-2027   |   PDF Page ${currentPdfPage} of ${totalPdfPages}`,
+          width / 2,
+          120
+        );
+
+        ctx.strokeStyle = "#e6d7b8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(44, 138);
+        ctx.lineTo(width - 44, 138);
+        ctx.stroke();
+
+        const cardX = 44;
+        const cardW = width - 88;
+        const cardH = 176;
+        const cardGap = 14;
+        let cardY = 154;
+
+        slice.forEach((st, idxOnPage) => {
+          const serial = cpIdx * CARDS_PER_PAGE + idxOnPage + 1;
+
+          ctx.fillStyle = "rgba(255, 253, 249, 0.88)";
+          ctx.fillRect(cardX, cardY, cardW, cardH);
+          ctx.strokeStyle = "#dccfb8";
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(cardX, cardY, cardW, cardH);
+
+          ctx.fillStyle = "rgba(247, 242, 231, 0.92)";
+          ctx.fillRect(cardX, cardY, cardW, 34);
+          ctx.strokeStyle = "#e4d7be";
+          ctx.beginPath();
+          ctx.moveTo(cardX, cardY + 34);
+          ctx.lineTo(cardX + cardW, cardY + 34);
+          ctx.stroke();
+
+          ctx.textAlign = "left";
+          ctx.fillStyle = "#2b2115";
+          ctx.font = "800 16px system-ui, -apple-system, sans-serif";
+          ctx.fillText(
+            `#${serial}  ${st.full_name || "Unnamed Student"}`,
+            cardX + 16,
+            cardY + 23
+          );
+
+          ctx.textAlign = "right";
+          ctx.fillStyle = "#735318";
+          ctx.font = "700 14px system-ui, -apple-system, sans-serif";
+          ctx.fillText(
+            `Adm No: ${st.admission_no || "—"}   |   Roll No: ${st.roll_no || "—"}   |   Status: ${(st.status || "active").toUpperCase()}`,
+            cardX + cardW - 16,
+            cardY + 22
+          );
+
+          const colX = [
+            cardX + 16,
+            cardX + 16 + Math.round((cardW - 32) * 0.25),
+            cardX + 16 + Math.round((cardW - 32) * 0.50),
+            cardX + 16 + Math.round((cardW - 32) * 0.75),
+          ];
+
+          const drawField = (
+            colIdx: number,
+            rowOffsetY: number,
+            label: string,
+            value: string,
+            color = "#2b2115"
+          ) => {
+            const x = colX[colIdx];
+            ctx.textAlign = "left";
+            ctx.fillStyle = "#7a6850";
+            ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
+            ctx.fillText(label, x, cardY + rowOffsetY);
+            ctx.fillStyle = color;
+            ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
+            ctx.fillText((value || "—").slice(0, 34), x, cardY + rowOffsetY + 17);
+          };
+
+          drawField(0, 56, "FATHER / GUARDIAN NAME", st.father_name || st.guardian_name || "—");
+          drawField(1, 56, "CLASS & SECTION", classLabel(st.class_id));
+          drawField(2, 56, "DEPARTMENT", st.department || "—", "#1e3a63");
+          drawField(
+            3,
+            56,
+            "MONTHLY / ANNUAL FEE",
+            st.monthly_fee > 0
+              ? `Rs. ${st.monthly_fee.toLocaleString("en-PK")}/mo (Rs. ${(st.monthly_fee * 12).toLocaleString("en-PK")}/yr)`
+              : "Not set",
+            "#1e5b3f"
+          );
+
+          drawField(
+            0,
+            100,
+            "DATE OF BIRTH (AGE)",
+            st.date_of_birth
+              ? `${formatDateDisplay(st.date_of_birth)} (${calculateAge(st.date_of_birth)})`
+              : "—"
+          );
+          drawField(1, 100, "ADMISSION DATE", formatDateDisplay(st.admission_date));
+          drawField(2, 100, "GENDER  /  BLOOD GROUP", `${st.gender || "—"}  /  ${st.blood_group || "—"}`);
+          drawField(3, 100, "B-FORM / CNIC NUMBER", st.cnic_bform || "—");
+
+          drawField(0, 144, "GUARDIAN PHONE / WHATSAPP", st.guardian_phone || st.phone || "—");
+          drawField(1, 144, "STUDENT / PARENT EMAIL", st.email || "—");
+          drawField(
+            2,
+            144,
+            "PORTAL USERNAME  /  PASSWORD",
+            `${resolveStudentLoginUsername(st)}  /  ${st.portal_password || "Not set"}`,
+            "#1e5b3f"
+          );
+          drawField(3, 144, "RESIDENTIAL ADDRESS", st.address || "—");
+
+          cardY += cardH + cardGap;
+        });
+
+        const footerY = height - 68;
+        ctx.strokeStyle = "#ede2cc";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(44, footerY);
+        ctx.lineTo(width - 44, footerY);
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#5c4d3c";
+        ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          `${instName} • Complete Admission Details (Class-Wise) • Generated: ${new Date().toLocaleDateString("en-GB")}`,
+          44,
+          footerY + 28
+        );
+
+        ctx.textAlign = "right";
+        ctx.fillText(
+          `PDF Page ${currentPdfPage} of ${totalPdfPages}  •  Principal / Registrar Signature`,
+          width - 44,
+          footerY + 28
+        );
+
+        canvases.push(canvas);
+      }
+    }
+
+    exportCanvasesAsMultiPagePdf(canvases, cleanFilename);
+
+    setNotice({
+      type: "ok",
+      text: `Downloaded "${cleanFilename}.pdf" with complete admission details for ${groups.length} class(es) (${rowsToRender.length} students across ${totalPdfPages} A4 Landscape pages)!`,
+    });
+  }
+
+  async function handleDownloadStudentFeeSlipPdf(st: Student) {
+    const instName = activeInstitutionName();
+    const logoImg = await loadImageForCanvas(activeInstitutionLogoUrl());
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const billMonth = getBillingMonthLabel(todayIso);
+    const dueDate = getDefaultDueDateForMonth(todayIso);
+    const receiptNo = `FEE-${new Date().getFullYear()}-${(st.admission_no || "000").replace(/[^a-zA-Z0-9]/g, "")}`;
+    const cleanFilename = `${instName}_${st.full_name || st.admission_no}_Fee_Slip_${billMonth}`
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+
+    const width = 1684;
+    const height = 1190;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle centered logo watermark
+    drawWatermarkLogo(ctx, logoImg, width, height, 480, 0.08);
+
+    // Outer gold border
+    ctx.strokeStyle = "#b68d40";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(20, 20, width - 40, height - 40);
+    ctx.strokeStyle = "#e6d7b8";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(32, 32, width - 64, height - 64);
+
+    // Header Logo
+    drawHeaderLogo(ctx, logoImg, 74, 62, 128);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#9c752b";
+    ctx.font = "700 20px system-ui, -apple-system, sans-serif";
+    ctx.fillText("OFFICIAL STUDENT FEE SLIP / PAYMENT CHALLAN", width / 2, 100);
+
+    ctx.fillStyle = "#2b2115";
+    ctx.font = "800 40px system-ui, -apple-system, sans-serif";
+    ctx.fillText(instName, width / 2, 150);
+
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 19px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      `Billing Month: ${billMonth}   |   Slip No: ${receiptNo}   |   Issue Date: ${new Date().toLocaleDateString("en-GB")}`,
+      width / 2,
+      190
+    );
+
+    ctx.strokeStyle = "#b68d40";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(64, 218);
+    ctx.lineTo(width - 64, 218);
+    ctx.stroke();
+
+    // Student info box
+    const infoX = 64;
+    const infoY = 250;
+    const infoW = width - 128;
+    const infoH = 260;
+
+    ctx.fillStyle = "rgba(250, 246, 237, 0.88)";
+    ctx.fillRect(infoX, infoY, infoW, infoH);
+    ctx.strokeStyle = "#dccfb8";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(infoX, infoY, infoW, infoH);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#735318";
+    ctx.font = "800 20px system-ui, -apple-system, sans-serif";
+    ctx.fillText("STUDENT & ENROLLMENT DETAILS", infoX + 28, infoY + 42);
+
+    const drawDetail = (x: number, y: number, label: string, value: string) => {
+      ctx.fillStyle = "#7a6850";
+      ctx.font = "700 15px system-ui, -apple-system, sans-serif";
+      ctx.fillText(label, x, y);
+      ctx.fillStyle = "#2b2115";
+      ctx.font = "700 20px system-ui, -apple-system, sans-serif";
+      ctx.fillText((value || "—").slice(0, 32), x, y + 28);
+    };
+
+    const col1 = infoX + 28;
+    const col2 = infoX + Math.round(infoW * 0.34);
+    const col3 = infoX + Math.round(infoW * 0.67);
+
+    drawDetail(col1, infoY + 86, "STUDENT FULL NAME", st.full_name || "Unnamed Student");
+    drawDetail(col2, infoY + 86, "FATHER / GUARDIAN NAME", st.father_name || st.guardian_name || "—");
+    drawDetail(col3, infoY + 86, "ADMISSION / ROLL NO", `${st.admission_no || "—"} ${st.roll_no ? `(#${st.roll_no})` : ""}`);
+
+    drawDetail(col1, infoY + 170, "CLASS & SECTION", classLabel(st.class_id));
+    drawDetail(col2, infoY + 170, "DEPARTMENT", st.department || "—");
+    drawDetail(col3, infoY + 170, "GUARDIAN CONTACT", st.guardian_phone || st.phone || "—");
+
+    // Fee Breakdown Table
+    const tableY = 550;
+    const tableW = width - 128;
+
+    ctx.fillStyle = "rgba(43, 33, 21, 0.94)";
+    ctx.fillRect(infoX, tableY, tableW, 56);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 20px system-ui, -apple-system, sans-serif";
+    ctx.fillText("FEE DESCRIPTION", infoX + 28, tableY + 36);
+    ctx.textAlign = "right";
+    ctx.fillText("AMOUNT (PKR)", infoX + tableW - 28, tableY + 36);
+
+    const drawFeeRow = (rowY: number, desc: string, amountText: string, isBold = false) => {
+      ctx.fillStyle = isBold ? "rgba(231, 246, 238, 0.92)" : "rgba(255, 255, 255, 0.85)";
+      ctx.fillRect(infoX, rowY, tableW, 66);
+      ctx.strokeStyle = "#e4d7be";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(infoX, rowY, tableW, 66);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = isBold ? "#1e5b3f" : "#2b2115";
+      ctx.font = isBold
+        ? "800 22px system-ui, -apple-system, sans-serif"
+        : "600 20px system-ui, -apple-system, sans-serif";
+      ctx.fillText(desc, infoX + 28, rowY + 41);
+
+      ctx.textAlign = "right";
+      ctx.fillText(amountText, infoX + tableW - 28, rowY + 41);
+    };
+
+    const feeAmt = Math.max(0, Number(st.monthly_fee) || 0);
+    drawFeeRow(
+      tableY + 56,
+      `Monthly Tuition Fee — ${billMonth}`,
+      `Rs. ${feeAmt.toLocaleString("en-PK")}`
+    );
+    drawFeeRow(
+      tableY + 122,
+      "Annual Fee Reference (12 Months)",
+      `Rs. ${(feeAmt * 12).toLocaleString("en-PK")}`
+    );
+    drawFeeRow(
+      tableY + 188,
+      `Due Date: ${formatDateDisplay(dueDate)}   |   Payment Status: UNPAID / PAYABLE`,
+      `TOTAL: Rs. ${feeAmt.toLocaleString("en-PK")}`,
+      true
+    );
+
+    // Note box
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#5c4d3c";
+    ctx.font = "600 17px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      "Note: Please submit this fee slip at the Accounts Office or designated bank counter before the due date.",
+      infoX,
+      860
+    );
+    ctx.fillText(
+      `Portal Login Username: ${resolveStudentLoginUsername(st)}   •   Keep this receipt safe for your records.`,
+      infoX,
+      892
+    );
+
+    // Signature lines
+    const sigY = 1040;
+    ctx.strokeStyle = "#8a7356";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(infoX + 20, sigY);
+    ctx.lineTo(infoX + 340, sigY);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(width - infoX - 340, sigY);
+    ctx.lineTo(width - infoX - 20, sigY);
+    ctx.stroke();
+
+    ctx.fillStyle = "#4a3b28";
+    ctx.font = "700 18px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Parent / Guardian Signature", infoX + 180, sigY + 32);
+    ctx.fillText("Accountant / Principal Signature", width - infoX - 180, sigY + 32);
+
+    ctx.fillStyle = "#7a6850";
+    ctx.font = "600 15px system-ui, -apple-system, sans-serif";
+    ctx.fillText(
+      `${instName} • Official Computer-Generated Fee Slip`,
+      width / 2,
+      height - 46
+    );
+
+    exportCanvasesAsMultiPagePdf([canvas], cleanFilename);
+
+    setNotice({
+      type: "ok",
+      text: `Downloaded Fee Slip PDF for ${st.full_name || st.admission_no} (${receiptNo})!`,
+    });
+  }
+
   function handlePrintNominalRoll() {
     const originalTitle = document.title;
-    document.title = "ZAMORA_Class_Student_Directory";
+    document.title = `${activeInstitutionName().replace(/[^a-zA-Z0-9_-]+/g, "_")}_Class_Student_Directory`;
     setTimeout(() => {
       window.print();
       setTimeout(() => {
@@ -2158,6 +2668,7 @@ export default function StudentsManagementPage() {
 
   const parsedFormMonthlyFee = Math.max(0, Number(monthlyFee) || 0);
   const annualFeePreview = parsedFormMonthlyFee * 12;
+  const currentLogoUrl = activeInstitutionLogoUrl();
 
   if (!authorized) {
     return (
@@ -2300,14 +2811,32 @@ export default function StudentsManagementPage() {
         {/* LUXURY HERO HEADER WITH 4 CLEAR DEDICATED ACTION BUTTONS */}
         <header style={headerCard} className="no-print">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
-            <div style={{ minWidth: 0, flex: "1 1 260px" }}>
-              <div style={eyebrowBadge}>
-                <Sparkles size={13} /> ZAMORA STUDENT REGISTRY & ADMISSIONS
+            <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: "1 1 260px" }}>
+              {currentLogoUrl && (
+                <img
+                  src={currentLogoUrl}
+                  alt={activeInstitutionName()}
+                  style={{
+                    width: 60,
+                    height: 60,
+                    objectFit: "contain",
+                    borderRadius: 12,
+                    border: "1px solid #e6dcc8",
+                    background: "#ffffff",
+                    padding: 4,
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              <div style={{ minWidth: 0 }}>
+                <div style={eyebrowBadge}>
+                  <Sparkles size={13} /> {activeInstitutionName()} • STUDENT REGISTRY & ADMISSIONS
+                </div>
+                <h1 style={titleStyle}>Student Directory & Class Rosters</h1>
+                <p style={subtitleStyle}>
+                  Admit students with their class, department, and fixed monthly fee, import an entire class from Excel, or export class rosters, fee slips &amp; credentials.
+                </p>
               </div>
-              <h1 style={titleStyle}>Student Directory & Class Rosters</h1>
-              <p style={subtitleStyle}>
-                Admit students with their class, department, and fixed monthly fee, import an entire class from Excel, or export class rosters &amp; credentials.
-              </p>
             </div>
             <Link href="/" style={backBtn}>
               <ArrowLeft size={16} /> Admin Overview
@@ -2352,7 +2881,7 @@ export default function StudentsManagementPage() {
 
             <button
               type="button"
-              onClick={handleDownloadClassLoginPdf}
+              onClick={() => void handleDownloadClassLoginPdf()}
               disabled={!selectedInstitutionId}
               style={actionCardCredential}
             >
@@ -2576,7 +3105,6 @@ export default function StudentsManagementPage() {
                   </select>
                 </label>
 
-                {/* MONTHLY FEE FOR THIS CLASS + AUTOMATIC ANNUAL CALCULATION */}
                 <label style={labelStyle}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#1e5b3f", fontWeight: 800 }}>
                     <Wallet size={13} /> Monthly Tuition Fee (Rs.) *
@@ -2745,7 +3273,6 @@ export default function StudentsManagementPage() {
                 </label>
               </div>
 
-              {/* AUTO-POST FIRST MONTHLY FEE BILL TOGGLE FOR NEW ADMISSIONS */}
               {!editingStudentId && parsedFormMonthlyFee > 0 && (
                 <div
                   style={{
@@ -2809,7 +3336,7 @@ export default function StudentsManagementPage() {
               <span>Filter Class Roster & Search Students</span>
             </h2>
             <p style={mutedText}>
-              Choose a class and/or department below before downloading the <strong>Student Award List</strong>, <strong>Username & Password PDF</strong>, or <strong>Class Excel Sheet</strong>.
+              Choose a class and/or department below before downloading the <strong>Student Award List</strong>, <strong>Username & Password PDF</strong>, <strong>Complete Admission Details PDF</strong>, or <strong>Class Excel Sheet</strong>.
             </p>
           </div>
 
@@ -2896,21 +3423,39 @@ export default function StudentsManagementPage() {
         {/* STUDENT DIRECTORY TABLE & PRINTABLE NOMINAL ROLL */}
         <section style={cardStyle} id="printable-students-card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
-            <div>
-              <h2 style={{ ...sectionHeading, margin: 0 }}>
-                {selectedClassObj
-                  ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}${selectedDepartment ? ` — ${selectedDepartment}` : ""} — Student Directory (${filteredStudents.length})`
-                  : `${selectedDepartment ? `${selectedDepartment} — ` : ""}All Enrolled Students (${filteredStudents.length})`}
-              </h2>
-              <p style={{ ...mutedText, marginTop: 4 }}>
-                Official ZAMORA Student Nominal Roll, Department, Monthly Fee &amp; Portal Access • Session 2026-2027
-              </p>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              {currentLogoUrl && (
+                <img
+                  src={currentLogoUrl}
+                  alt={activeInstitutionName()}
+                  style={{
+                    width: 48,
+                    height: 48,
+                    objectFit: "contain",
+                    borderRadius: 10,
+                    border: "1px solid #e6dcc8",
+                    background: "#ffffff",
+                    padding: 3,
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+              <div>
+                <h2 style={{ ...sectionHeading, margin: 0 }}>
+                  {selectedClassObj
+                    ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}${selectedDepartment ? ` — ${selectedDepartment}` : ""} — Student Directory (${filteredStudents.length})`
+                    : `${selectedDepartment ? `${selectedDepartment} — ` : ""}All Enrolled Students (${filteredStudents.length})`}
+                </h2>
+                <p style={{ ...mutedText, marginTop: 4 }}>
+                  Official {activeInstitutionName()} Student Nominal Roll, Department, Monthly Fee &amp; Portal Access • Session 2026-2027
+                </p>
+              </div>
             </div>
 
             <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               <button
                 type="button"
-                onClick={handleDownloadClassLoginPdf}
+                onClick={() => void handleDownloadClassLoginPdf()}
                 style={loginPdfBtn}
               >
                 <KeyRound size={16} /> Download Username & Password
@@ -2918,10 +3463,18 @@ export default function StudentsManagementPage() {
 
               <button
                 type="button"
-                onClick={handleDownloadClassLandscapePdf}
+                onClick={() => void handleDownloadClassLandscapePdf()}
                 style={pdfBtn}
               >
                 <FileDown size={16} /> Download Class Roster PDF
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleDownloadClassWiseFullDetailsPdf()}
+                style={fullDetailsPdfBtn}
+              >
+                <FileText size={16} /> Class-Wise Full Details PDF
               </button>
 
               <button
@@ -3097,6 +3650,14 @@ export default function StudentsManagementPage() {
                             <div style={{ display: "flex", gap: 6 }}>
                               <button
                                 type="button"
+                                onClick={() => void handleDownloadStudentFeeSlipPdf(st)}
+                                style={iconFeeSlipBtn}
+                                title="Download Student Fee Slip PDF"
+                              >
+                                <Receipt size={14} />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => setViewingStudent(st)}
                                 style={iconActionBtn}
                                 title="View Complete Student Card"
@@ -3202,6 +3763,14 @@ export default function StudentsManagementPage() {
                       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 10, paddingTop: 8, borderTop: "1px solid #efe7d8" }}>
                         <button
                           type="button"
+                          onClick={() => void handleDownloadStudentFeeSlipPdf(st)}
+                          style={iconFeeSlipBtn}
+                          title="Download Fee Slip PDF"
+                        >
+                          <Receipt size={14} />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setViewingStudent(st)}
                           style={iconActionBtn}
                           title="View Details"
@@ -3245,7 +3814,7 @@ export default function StudentsManagementPage() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, borderBottom: "1px solid #eadec6", paddingBottom: 12, marginBottom: 14 }}>
                 <div>
                   <div style={{ fontSize: 11, fontWeight: 800, color: "#8f6922", letterSpacing: 0.8 }}>
-                    ZAMORA STUDENT IDENTITY & PORTAL CARD
+                    {activeInstitutionName()} • STUDENT IDENTITY & PORTAL CARD
                   </div>
                   <h3 style={{ margin: "4px 0 2px", fontSize: 20, fontWeight: 800, color: "#2b2115" }}>
                     {viewingStudent.full_name || "Unnamed Student"}
@@ -3316,6 +3885,13 @@ export default function StudentsManagementPage() {
               </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 18, paddingTop: 14, borderTop: "1px solid #eadec6" }}>
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadStudentFeeSlipPdf(viewingStudent)}
+                  style={loginPdfBtn}
+                >
+                  <Receipt size={15} /> Download Fee Slip PDF
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -3614,6 +4190,22 @@ const pdfBtn: React.CSSProperties = {
   minHeight: 42,
 };
 
+const fullDetailsPdfBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 13px",
+  borderRadius: 10,
+  border: "1px solid #2c4c7c",
+  background: "#eef3fa",
+  color: "#1e3a63",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+  minHeight: 42,
+};
+
 const goldOutlineBtn: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
@@ -3646,6 +4238,17 @@ const backBtn: React.CSSProperties = {
   cursor: "pointer",
   textDecoration: "none",
   minHeight: 42,
+};
+
+const iconFeeSlipBtn: React.CSSProperties = {
+  padding: "7px 9px",
+  borderRadius: 8,
+  border: "1px solid #b7dec8",
+  background: "#eaf7f0",
+  color: "#174b33",
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
 };
 
 const iconActionBtn: React.CSSProperties = {
