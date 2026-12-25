@@ -35,6 +35,12 @@ type Institution = {
   created_at?: string | null;
 };
 
+type StudentStats = {
+  active_students: number;
+  inactive_students: number;
+  total_students: number;
+};
+
 export default function PlatformOwnerInstitutionsPage() {
   const router = useRouter();
 
@@ -43,6 +49,7 @@ export default function PlatformOwnerInstitutionsPage() {
   const [saving, setSaving] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
+  const [studentStats, setStudentStats] = useState<Record<string, StudentStats>>({});
 
   // New Institution + Admin Form
   const [instName, setInstName] = useState("");
@@ -115,6 +122,23 @@ export default function PlatformOwnerInstitutionsPage() {
         created_at: row.created_at != null ? String(row.created_at) : null,
       }));
       setInstitutions(normalized);
+    }
+
+    // Load Active / Inactive student counts securely via RPC (counts only, no private student data)
+    const statsRes = await supabase.rpc("get_institution_student_counts");
+    if (!statsRes.error && statsRes.data) {
+      const map: Record<string, StudentStats> = {};
+      for (const row of statsRes.data as Record<string, unknown>[]) {
+        const instId = String(row.institution_id ?? "");
+        if (instId) {
+          map[instId] = {
+            active_students: Number(row.active_students ?? 0),
+            inactive_students: Number(row.inactive_students ?? 0),
+            total_students: Number(row.total_students ?? 0),
+          };
+        }
+      }
+      setStudentStats(map);
     }
 
     setLoading(false);
@@ -602,6 +626,7 @@ export default function PlatformOwnerInstitutionsPage() {
                     <th style={thStyle}>Code</th>
                     <th style={thStyle}>Institution Name</th>
                     <th style={thStyle}>City / Contact</th>
+                    <th style={thStyle}>Students</th>
                     <th style={thStyle}>Admin Username &amp; Code</th>
                     <th style={thStyle}>Registered</th>
                     <th style={thStyle}>Status</th>
@@ -609,72 +634,85 @@ export default function PlatformOwnerInstitutionsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {institutions.map((inst) => (
-                    <tr key={inst.id}>
-                      <td style={tdStyle}>
-                        <span style={codePill}>{inst.code || "—"}</span>
-                      </td>
-                      <td style={tdStyle}>
-                        <strong>{inst.name}</strong>
-                      </td>
-                      <td style={tdStyle}>
-                        <div>{inst.city || "—"}</div>
-                        {inst.phone && (
-                          <div style={{ fontSize: 12, color: "#7a6850" }}>{inst.phone}</div>
-                        )}
-                      </td>
-                      <td style={tdStyle}>
-                        <div style={{ fontWeight: 700, color: "#1e5b3f" }}>
-                          <KeyRound size={12} style={{ marginRight: 4, verticalAlign: "middle" }} />
-                          {inst.admin_username || "—"}
-                        </div>
-                        <div style={{ fontSize: 12, fontFamily: "monospace", color: "#735318" }}>
-                          Code: {inst.admin_code || "—"}
-                        </div>
-                      </td>
-                      <td style={tdStyle}>
-                        <span style={{ fontSize: 12.5, color: "#6d5c46" }}>
-                          {inst.created_at
-                            ? new Date(inst.created_at).toLocaleDateString("en-PK", {
-                                dateStyle: "medium",
-                              })
-                            : "—"}
-                        </span>
-                      </td>
-                      <td style={tdStyle}>
-                        <span style={inst.status === "active" ? statusActive : statusSuspended}>
-                          {inst.status.toUpperCase()}
-                        </span>
-                      </td>
-                      <td style={tdStyle}>
-                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                          <button
-                            type="button"
-                            onClick={() => copyCredentials(inst)}
-                            style={iconActionBtn}
-                            title="Copy Admin Credentials"
-                          >
-                            <Copy size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleInstitutionStatus(inst)}
-                            style={goldOutlineBtnSmall}
-                          >
-                            {inst.status === "active" ? "Suspend" : "Activate"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteInstitution(inst)}
-                            style={iconDeleteBtn}
-                            title="Delete Suspended Institution"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                  {institutions.map((inst) => {
+                    const st = studentStats[inst.id] || {
+                      active_students: 0,
+                      inactive_students: 0,
+                      total_students: 0,
+                    };
+                    return (
+                      <tr key={inst.id}>
+                        <td style={tdStyle}>
+                          <span style={codePill}>{inst.code || "—"}</span>
+                        </td>
+                        <td style={tdStyle}>
+                          <strong>{inst.name}</strong>
+                        </td>
+                        <td style={tdStyle}>
+                          <div>{inst.city || "—"}</div>
+                          {inst.phone && (
+                            <div style={{ fontSize: 12, color: "#7a6850" }}>{inst.phone}</div>
+                          )}
+                        </td>
+                        <td style={tdStyle}>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                            <span style={statusActive}>Active: {st.active_students}</span>
+                            <span style={statusSuspended}>Inactive: {st.inactive_students}</span>
+                          </div>
+                        </td>
+                        <td style={tdStyle}>
+                          <div style={{ fontWeight: 700, color: "#1e5b3f" }}>
+                            <KeyRound size={12} style={{ marginRight: 4, verticalAlign: "middle" }} />
+                            {inst.admin_username || "—"}
+                          </div>
+                          <div style={{ fontSize: 12, fontFamily: "monospace", color: "#735318" }}>
+                            Code: {inst.admin_code || "—"}
+                          </div>
+                        </td>
+                        <td style={tdStyle}>
+                          <span style={{ fontSize: 12.5, color: "#6d5c46" }}>
+                            {inst.created_at
+                              ? new Date(inst.created_at).toLocaleDateString("en-PK", {
+                                  dateStyle: "medium",
+                                })
+                              : "—"}
+                          </span>
+                        </td>
+                        <td style={tdStyle}>
+                          <span style={inst.status === "active" ? statusActive : statusSuspended}>
+                            {inst.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td style={tdStyle}>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              onClick={() => copyCredentials(inst)}
+                              style={iconActionBtn}
+                              title="Copy Admin Credentials"
+                            >
+                              <Copy size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleInstitutionStatus(inst)}
+                              style={goldOutlineBtnSmall}
+                            >
+                              {inst.status === "active" ? "Suspend" : "Activate"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteInstitution(inst)}
+                              style={iconDeleteBtn}
+                              title="Delete Suspended Institution"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -905,7 +943,7 @@ const noticeBanner: React.CSSProperties = {
 const tableStyle: React.CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
-  minWidth: 780,
+  minWidth: 880,
 };
 
 const thStyle: React.CSSProperties = {
