@@ -1154,6 +1154,7 @@ export default function StudentsManagementPage() {
   async function handleDirectExcelUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !supabase) return;
+    const sb = supabase;
 
     const auth = await verifyAdmin();
     if (!auth) {
@@ -1349,7 +1350,7 @@ export default function StudentsManagementPage() {
 
       for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
         const chunk = toInsert.slice(i, i + CHUNK_SIZE);
-        const { data: insRows, error: insError } = await supabase
+        const { data: insRows, error: insError } = await sb
           .from("students")
           .insert(chunk.map((item) => item.payload))
           .select("id, admission_no");
@@ -1394,12 +1395,12 @@ export default function StudentsManagementPage() {
 
       // 2) BULK INSERT ALL INITIAL FEE BILLS IN ONE REQUEST
       if (insertedFeeBills.length > 0) {
-        const { error: feeErr } = await supabase
+        const { error: feeErr } = await sb
           .from("fee_records")
           .insert(insertedFeeBills);
         if (feeErr && feeErr.message.includes("billing_month")) {
           const fallbackBills = insertedFeeBills.map(({ billing_month: _, ...rest }) => rest);
-          await supabase.from("fee_records").insert(fallbackBills);
+          await sb.from("fee_records").insert(fallbackBills);
         }
       }
 
@@ -1409,7 +1410,7 @@ export default function StudentsManagementPage() {
         const batch = toUpdate.slice(i, i + UPDATE_BATCH);
         await Promise.all(
           batch.map(async (item) => {
-            const { error } = await supabase
+            const { error } = await sb
               .from("students")
               .update(item.payload)
               .eq("id", item.id)
