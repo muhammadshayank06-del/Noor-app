@@ -92,6 +92,17 @@ const GLOBAL_BACK_CSS = `
     border: 1px solid #dfc99f;
     background: #fffdf7;
   }
+
+  @media print {
+    .zamora-global-back-bar {
+      display: none !important;
+    }
+
+    html, body {
+      max-width: none !important;
+      overflow: visible !important;
+    }
+  }
 `;
 
 export default function ClientShell({
