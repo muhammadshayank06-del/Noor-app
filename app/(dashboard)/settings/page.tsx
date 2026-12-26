@@ -1207,15 +1207,16 @@ export default function SettingsPage() {
 
       if (updateError) throw updateError;
 
-      // Sync the new password to the institutions table so the Owner Dashboard stays up to date
+      // Sync the new password to the institutions table via SECURITY DEFINER RPC
       if (profile?.role === "admin" && profile?.institution_id) {
-        const { error: syncError } = await supabase
-          .from("institutions")
-          .update({ admin_code: newPassword })
-          .eq("id", profile.institution_id);
+        const { error: syncError } = await supabase.rpc("sync_my_admin_code", {
+          p_new_code: newPassword,
+        });
 
         if (syncError) {
-          console.error("Failed to sync admin_code:", syncError.message);
+          throw new Error(
+            `Password updated, but failed to sync to Owner Dashboard: ${syncError.message}`
+          );
         }
       }
 
