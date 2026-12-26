@@ -233,13 +233,13 @@ const EXPENSES_CSS = `
   .ze-input:focus, .ze-select:focus { border-color: #c5a05d; box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16); }
 
   .ze-toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-  .ze-table-wrap { overflow-x: auto; border: 1px solid #e8dfd0; border-radius: 12px; }
-  .ze-table { width: 100%; border-collapse: collapse; min-width: 680px; font-size: 13px; text-align: left; }
+  .ze-table-wrap { width: 100%; overflow-x: auto; border: 1px solid #e8dfd0; border-radius: 12px; }
+  .ze-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
   .ze-table th {
     padding: 12px 14px; border-bottom: 1px solid #e8dfd0; background: #f8f3e8;
     color: #7c6d53; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px;
   }
-  .ze-table td { padding: 12px 14px; border-bottom: 1px solid #f2ece0; color: #454258; vertical-align: middle; }
+  .ze-table td { padding: 12px 14px; border-bottom: 1px solid #f2ece0; color: #454258; vertical-align: middle; word-break: break-word; }
   .ze-table tbody tr:last-child td { border-bottom: 0; }
   .ze-pill {
     display: inline-block; padding: 3px 9px; border-radius: 999px;
@@ -251,20 +251,104 @@ const EXPENSES_CSS = `
   .ze-signatures { display: none; }
 
   @media print {
-    .ze-no-print { display: none !important; }
-    .ze-page { max-width: 100%; padding: 0; color: #111; }
-    .ze-card, .ze-stat-card { box-shadow: none !important; border: 1px solid #ccc !important; break-inside: avoid; }
-    .ze-print-header {
-      display: block; text-align: center; margin-bottom: 18px;
-      padding-bottom: 12px; border-bottom: 2px solid #333;
+    /* Hide global layout header (Back to Sidebar + ZAMORA) & sidebar */
+    header,
+    nav,
+    aside,
+    .zamora-global-sidebar,
+    .zamora-global-scrim,
+    .zamora-mobile-fab,
+    .ze-no-print {
+      display: none !important;
     }
-    .ze-print-header h1 { margin: 0; font-size: 22px; }
-    .ze-print-header p { margin: 4px 0 0; font-size: 13px; color: #444; }
-    .ze-signatures {
-      display: flex; justify-content: space-between; margin-top: 48px; padding-top: 12px;
+
+    html,
+    body {
+      background: #ffffff !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
+
+    .ze-page {
+      max-width: 100% !important;
+      width: 100% !important;
+      margin: 0 !important;
+      padding: 12px 16px !important;
+      color: #111111 !important;
+    }
+
+    .ze-print-header {
+      display: block !important;
+      text-align: center;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 2px solid #222222;
+    }
+    .ze-print-header h1 {
+      margin: 0;
+      font-size: 20px;
+      color: #111111;
+    }
+    .ze-print-header p {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: #444444;
+    }
+
+    .ze-stats-grid {
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+      gap: 10px !important;
+      margin-bottom: 14px !important;
+    }
+
+    .ze-stat-card,
+    .ze-card {
+      box-shadow: none !important;
+      background: #ffffff !important;
+      border: 1px solid #d4d4d4 !important;
+      padding: 12px 14px !important;
+      margin-bottom: 14px !important;
       break-inside: avoid;
     }
-    .ze-sig-box { width: 220px; text-align: center; border-top: 1px solid #333; padding-top: 6px; font-size: 12px; font-weight: 700; }
+    .ze-stat-card::before {
+      display: none !important;
+    }
+
+    .ze-table-wrap {
+      overflow: visible !important;
+      border: 1px solid #d4d4d4 !important;
+      border-radius: 6px !important;
+    }
+    .ze-table {
+      min-width: 0 !important;
+      width: 100% !important;
+      font-size: 11px !important;
+      border-collapse: collapse !important;
+    }
+    .ze-table th,
+    .ze-table td {
+      padding: 7px 9px !important;
+      border-bottom: 1px solid #e5e5e5 !important;
+      word-break: break-word;
+    }
+
+    .ze-signatures {
+      display: flex !important;
+      justify-content: space-between;
+      margin-top: 40px;
+      padding-top: 10px;
+      break-inside: avoid;
+    }
+    .ze-sig-box {
+      width: 210px;
+      text-align: center;
+      border-top: 1px solid #222222;
+      padding-top: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #111111;
+    }
   }
 `;
 
@@ -290,7 +374,6 @@ export default function ExpensesPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Add Expense form state
   const [title, setTitle] = useState("");
   const [categoryChoice, setCategoryChoice] = useState<string>(PRESET_CATEGORIES[0]);
   const [customCategory, setCustomCategory] = useState("");
@@ -299,7 +382,6 @@ export default function ExpensesPage() {
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState("");
 
-  // Filter state
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
 
@@ -317,7 +399,6 @@ export default function ExpensesPage() {
       const targetMonthLabel = monthKeyToLabel(targetMonthKey);
 
       try {
-        // 1. Fetch manual expenses for this month
         const expRes = await client
           .from("expenses")
           .select("*")
@@ -330,7 +411,6 @@ export default function ExpensesPage() {
         }
         setExpenses((expRes.data as Expense[]) ?? []);
 
-        // 2. Fetch teachers map for names/emp no
         const teachersRes = await client
           .from("teachers")
           .select("id, full_name, employee_no, designation, salary, status")
@@ -341,7 +421,6 @@ export default function ExpensesPage() {
         const teacherMap = new Map<string, FallbackTeacher>();
         for (const t of teacherList) teacherMap.set(t.id, t);
 
-        // 3. Try salary ledger first (teacher_salaries, fallback staff_salaries)
         let ledgerRes = await client
           .from("teacher_salaries")
           .select("id, teacher_id, title, month, amount, bonus, deduction, paid_amount, status")
@@ -379,7 +458,6 @@ export default function ExpensesPage() {
           setSalaryRows(mapped);
           setFallbackTeachers([]);
         } else {
-          // Fallback: auto-collect from active teachers' fixed monthly salary
           setSalarySource("profile");
           setSalaryRows([]);
           setFallbackTeachers(
