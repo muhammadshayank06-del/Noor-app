@@ -400,6 +400,14 @@ const SIDEBAR_CSS = `
     color: #85899b;
     font-size: 11px;
   }
+
+  @media print {
+    .zamora-global-sidebar,
+    .zamora-global-scrim,
+    .zamora-mobile-fab {
+      display: none !important;
+    }
+  }
 `;
 
 export default function Sidebar() {
