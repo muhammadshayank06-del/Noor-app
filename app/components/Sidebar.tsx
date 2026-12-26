@@ -22,6 +22,7 @@ import {
   MessageSquare,
   UserCog,
   FileCheck2,
+  Receipt,
 } from "lucide-react";
 
 type NavItem = {
@@ -44,6 +45,7 @@ const nav: NavItem[] = [
   { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
   { label: "Fees", icon: Wallet, href: "/fees" },
   { label: "Fee Reports", icon: FileText, href: "/fees/reports" },
+  { label: "Expenses", icon: Receipt, href: "/expenses" },
   { label: "Examinations", icon: ClipboardList, href: "/examinations" },
   { label: "Exam Results", icon: ClipboardList, href: "/results" },
   { label: "Announcements", icon: Bell, href: "/announcements" },
