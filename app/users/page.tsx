@@ -19,6 +19,7 @@ type UserProfile = {
   role: string | null;
   institution_id: string | null;
   username?: string | null;
+  login_password?: string | null;
 };
 
 const ALL_ROLES = ["admin", "teacher", "student", "parent"] as const;
@@ -74,6 +75,7 @@ export default function UsersPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [resetSaving, setResetSaving] = useState(false);
   const [copied, setCopied] = useState(false);
   const [callerRole, setCallerRole] = useState<string>("");
   const [callerInstitutionId, setCallerInstitutionId] = useState<string>("");
@@ -100,6 +102,10 @@ export default function UsersPage() {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<string>("teacher");
   const [institutionId, setInstitutionId] = useState("");
+
+  // Reset Password Modal state
+  const [resetTarget, setResetTarget] = useState<UserProfile | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState("");
 
   const loadData = useCallback(async () => {
     const client = supabase;
@@ -137,7 +143,6 @@ export default function UsersPage() {
       setCallerRole(currentRole);
       setCallerInstitutionId(currentInstId);
 
-      // Default role selection based on caller role
       if (currentRole === "platform_owner") {
         setRole("admin");
       }
@@ -151,8 +156,6 @@ export default function UsersPage() {
         instQuery.eq("id", currentInstId);
       }
 
-      // Platform Owner ONLY sees Institution Admin accounts (zero access to student/teacher/parent accounts)
-      // Institution Admin ONLY sees accounts inside their own institution_id
       const usersQuery = client
         .from("profiles")
         .select("id, full_name, email, role, institution_id")
@@ -167,7 +170,7 @@ export default function UsersPage() {
 
       const loginQuery = client
         .from("user_login_accounts")
-        .select("user_id, username, role");
+        .select("user_id, username, role, login_password");
 
       if (currentRole === "platform_owner") {
         loginQuery.eq("role", "admin");
@@ -184,21 +187,29 @@ export default function UsersPage() {
       if (institutionResult.error) throw new Error(institutionResult.error.message);
       if (userResult.error) throw new Error(userResult.error.message);
 
-      const usernameMap = new Map<string, string>();
+      const loginMap = new Map<string, { username: string; login_password: string | null }>();
       for (const row of loginResult.data || []) {
         if (row.user_id && row.username) {
-          usernameMap.set(String(row.user_id), String(row.username));
+          loginMap.set(String(row.user_id), {
+            username: String(row.username),
+            login_password: row.login_password ? String(row.login_password) : null,
+          });
         }
       }
 
       const institutionData = (institutionResult.data || []) as Institution[];
       const mergedUsers = ((userResult.data || []) as UserProfile[]).map((u) => {
+        const mapped = loginMap.get(u.id);
         const mappedUsername =
-          usernameMap.get(u.id) ||
+          mapped?.username ||
           (u.email?.endsWith("@zamora-login.example.com")
             ? u.email.replace("@zamora-login.example.com", "")
             : null);
-        return { ...u, username: mappedUsername };
+        return {
+          ...u,
+          username: mappedUsername,
+          login_password: mapped?.login_password || null,
+        };
       });
 
       setInstitutions(institutionData);
@@ -282,19 +293,28 @@ export default function UsersPage() {
     setCopied(false);
 
     try {
-      const response = await fetch("/api/users", {
+      const response = await fetch("/api/login-accounts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           full_name: fullName.trim(),
           username: username.trim().toLowerCase(),
           password,
-          role: effectiveRole,
+          account_type: effectiveRole,
           institution_id: targetInstId,
         }),
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: { success?: boolean; error?: string; message?: string } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(
+          `Server returned an unexpected response (${response.status}). Please try again.`
+        );
+      }
+
       if (!response.ok || !data?.success) {
         throw new Error(data?.error || "User creation failed.");
       }
@@ -321,6 +341,69 @@ export default function UsersPage() {
       setError(err instanceof Error ? err.message : "Unable to create this user.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleResetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetTarget) return;
+
+    if (resetPasswordValue.length < 6) {
+      setError("New password must be at least 6 characters.");
+      return;
+    }
+
+    setResetSaving(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch("/api/login-accounts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: resetTarget.id,
+          password: resetPasswordValue,
+        }),
+      });
+
+      const rawText = await response.text();
+      let data: { success?: boolean; error?: string; message?: string } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(
+          `Server returned an unexpected response (${response.status}). Please try again.`
+        );
+      }
+
+      if (!response.ok || !data?.success) {
+        throw new Error(data?.error || "Unable to update password.");
+      }
+
+      const instName =
+        institutions.find((i) => i.id === resetTarget.institution_id)?.name ||
+        "Assigned Campus";
+
+      setIssuedCredentials({
+        fullName: resetTarget.full_name || "User",
+        username: resetTarget.username || resetTarget.email || "",
+        password: resetPasswordValue,
+        role: resetTarget.role || "user",
+        institutionName: instName,
+      });
+
+      setMessage(
+        data.message || "Password updated and synced successfully."
+      );
+      setResetTarget(null);
+      setResetPasswordValue("");
+
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to update password.");
+    } finally {
+      setResetSaving(false);
     }
   }
 
@@ -762,6 +845,106 @@ export default function UsersPage() {
               </div>
             )}
 
+            {/* Reset Password Modal Card */}
+            {resetTarget && (
+              <section
+                style={{
+                  ...surfaceCardStyle,
+                  background: "#FFFDF7",
+                  borderColor: "#D9BC82",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "12px",
+                    marginBottom: "14px",
+                  }}
+                >
+                  <div>
+                    <h2
+                      style={{
+                        margin: 0,
+                        fontSize: "18px",
+                        color: "#18332B",
+                        fontWeight: 800,
+                      }}
+                    >
+                      Reset Password for {resetTarget.full_name || resetTarget.username}
+                    </h2>
+                    <p
+                      style={{
+                        margin: "4px 0 0",
+                        color: "#6B665B",
+                        fontSize: "13px",
+                      }}
+                    >
+                      Username:{" "}
+                      <strong>{resetTarget.username || resetTarget.email}</strong>{" "}
+                      · This will update Auth and sync immediately.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setResetPasswordValue(generatePassword())}
+                    style={secondaryButtonStyle}
+                  >
+                    Auto-Generate
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={handleResetPassword}
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "12px",
+                    alignItems: "flex-end",
+                  }}
+                >
+                  <div style={{ flex: "1 1 240px" }}>
+                    <label style={labelStyle}>New Password *</label>
+                    <input
+                      style={fieldStyle}
+                      type="text"
+                      value={resetPasswordValue}
+                      onChange={(e) => setResetPasswordValue(e.target.value)}
+                      placeholder="Minimum 6 characters"
+                      minLength={6}
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={resetSaving}
+                    style={{
+                      ...goldButtonStyle,
+                      marginTop: 0,
+                      padding: "12px 20px",
+                    }}
+                  >
+                    {resetSaving ? "Updating..." : "Save New Password"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetTarget(null);
+                      setResetPasswordValue("");
+                    }}
+                    style={{
+                      ...secondaryButtonStyle,
+                      padding: "12px 16px",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </form>
+              </section>
+            )}
+
             {/* Create User Card */}
             <section style={surfaceCardStyle}>
               <div
@@ -1017,30 +1200,35 @@ export default function UsersPage() {
                     style={{
                       width: "100%",
                       borderCollapse: "collapse",
-                      minWidth: "600px",
+                      minWidth: "680px",
                       fontSize: "13px",
                       background: "#FFFFFF",
                     }}
                   >
                     <thead>
                       <tr style={{ background: "#F5F1E6", textAlign: "left" }}>
-                        {["Full Name", "Login Username", "Role", "Institution"].map(
-                          (heading) => (
-                            <th
-                              key={heading}
-                              style={{
-                                padding: "13px 12px",
-                                borderBottom: "1px solid #E6DEC8",
-                                color: "#4A4438",
-                                fontSize: "12px",
-                                fontWeight: 700,
-                                letterSpacing: "0.03em",
-                              }}
-                            >
-                              {heading}
-                            </th>
-                          )
-                        )}
+                        {[
+                          "Full Name",
+                          "Login Username",
+                          "Current Password",
+                          "Role",
+                          "Institution",
+                          "Actions",
+                        ].map((heading) => (
+                          <th
+                            key={heading}
+                            style={{
+                              padding: "13px 12px",
+                              borderBottom: "1px solid #E6DEC8",
+                              color: "#4A4438",
+                              fontSize: "12px",
+                              fontWeight: 700,
+                              letterSpacing: "0.03em",
+                            }}
+                          >
+                            {heading}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
 
@@ -1089,6 +1277,17 @@ export default function UsersPage() {
                               style={{
                                 padding: "13px 12px",
                                 borderBottom: "1px solid #F1ECE0",
+                                fontFamily: "monospace",
+                                fontSize: "12px",
+                                color: "#18332B",
+                              }}
+                            >
+                              {user.login_password || "—"}
+                            </td>
+                            <td
+                              style={{
+                                padding: "13px 12px",
+                                borderBottom: "1px solid #F1ECE0",
                               }}
                             >
                               <span
@@ -1114,6 +1313,25 @@ export default function UsersPage() {
                               }}
                             >
                               {institution?.name || "Not assigned"}
+                            </td>
+                            <td
+                              style={{
+                                padding: "13px 12px",
+                                borderBottom: "1px solid #F1ECE0",
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetTarget(user);
+                                  setResetPasswordValue("");
+                                  setError("");
+                                  setMessage("");
+                                }}
+                                style={secondaryButtonStyle}
+                              >
+                                Reset Password
+                              </button>
                             </td>
                           </tr>
                         );
