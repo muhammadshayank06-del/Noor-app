@@ -1207,6 +1207,18 @@ export default function SettingsPage() {
 
       if (updateError) throw updateError;
 
+      // Sync the new password to the institutions table so the Owner Dashboard stays up to date
+      if (profile?.role === "admin" && profile?.institution_id) {
+        const { error: syncError } = await supabase
+          .from("institutions")
+          .update({ admin_code: newPassword })
+          .eq("id", profile.institution_id);
+
+        if (syncError) {
+          console.error("Failed to sync admin_code:", syncError.message);
+        }
+      }
+
       setMessage("Password updated successfully.");
       setCurrentPassword("");
       setNewPassword("");
