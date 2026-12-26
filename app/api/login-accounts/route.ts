@@ -131,12 +131,13 @@ export async function GET(request: NextRequest) {
       user_id: string;
       username: string;
       role: string;
+      login_password: string | null;
     }[] = [];
 
     if (profileIds.length > 0) {
       const { data, error } = await adminClient
         .from("user_login_accounts")
-        .select("user_id, username, role")
+        .select("user_id, username, role, login_password")
         .in("user_id", profileIds)
         .eq("role", type);
 
@@ -159,6 +160,7 @@ export async function GET(request: NextRequest) {
         ...record,
         has_login: Boolean(account),
         username: account?.username || null,
+        login_password: account?.login_password || null,
       };
     });
 
@@ -195,15 +197,15 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
 
-    recordId =
-      typeof body.record_id === "string" ? body.record_id : "";
+    recordId = typeof body.record_id === "string" ? body.record_id : "";
 
     const rawInstitutionRef =
       typeof body.institution_id === "string" && body.institution_id.trim()
         ? body.institution_id.trim()
         : typeof body.institutionId === "string" && body.institutionId.trim()
         ? body.institutionId.trim()
-        : typeof body.institution_code === "string" && body.institution_code.trim()
+        : typeof body.institution_code === "string" &&
+          body.institution_code.trim()
         ? body.institution_code.trim()
         : typeof body.code === "string" && body.code.trim()
         ? body.code.trim()
@@ -217,8 +219,7 @@ export async function POST(request: NextRequest) {
         ? body.username.trim().toLowerCase()
         : "";
 
-    const password =
-      typeof body.password === "string" ? body.password : "";
+    const password = typeof body.password === "string" ? body.password : "";
 
     const accountType = body.account_type;
 
@@ -257,14 +258,20 @@ export async function POST(request: NextRequest) {
     if (accountType === "admin") {
       if (auth.profile.role !== "platform_owner") {
         return NextResponse.json(
-          { error: "Only the Platform Owner can create Institution Admin accounts." },
+          {
+            error:
+              "Only the Platform Owner can create Institution Admin accounts.",
+          },
           { status: 403 }
         );
       }
 
       if (!rawInstitutionRef) {
         return NextResponse.json(
-          { error: "Institution ID or code is required to create an Institution Admin." },
+          {
+            error:
+              "Institution ID or code is required to create an Institution Admin.",
+          },
           { status: 400 }
         );
       }
@@ -350,7 +357,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             error:
-              userError?.message || "Unable to create Institution Admin account.",
+              userError?.message ||
+              "Unable to create Institution Admin account.",
           },
           { status: 400 }
         );
@@ -384,6 +392,7 @@ export async function POST(request: NextRequest) {
           username,
           role: "admin",
           institution_id: inst.id,
+          login_password: password,
         });
 
       if (accountError) {
@@ -391,6 +400,22 @@ export async function POST(request: NextRequest) {
       }
 
       createdAccount = true;
+
+      // Sync admin username & password to institutions table for Owner Dashboard
+      const { error: instSyncError } = await adminClient
+        .from("institutions")
+        .update({
+          admin_username: username,
+          admin_code: password,
+        })
+        .eq("id", inst.id);
+
+      if (instSyncError) {
+        console.error(
+          "Failed to sync admin credentials to institutions:",
+          instSyncError.message
+        );
+      }
 
       return NextResponse.json({
         success: true,
@@ -463,18 +488,13 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const { data: studentClass, error: classError } =
-        await adminClient
-          .from("classes")
-          .select("id, institution_id")
-          .eq("id", person.class_id)
-          .maybeSingle();
+      const { data: studentClass, error: classError } = await adminClient
+        .from("classes")
+        .select("id, institution_id")
+        .eq("id", person.class_id)
+        .maybeSingle();
 
-      if (
-        classError ||
-        !studentClass ||
-        !studentClass.institution_id
-      ) {
+      if (classError || !studentClass || !studentClass.institution_id) {
         return NextResponse.json(
           {
             error: "The selected class has no valid institution.",
@@ -486,8 +506,7 @@ export async function POST(request: NextRequest) {
       if (person.institution_id !== studentClass.institution_id) {
         return NextResponse.json(
           {
-            error:
-              "Student and class must belong to the same institution.",
+            error: "Student and class must belong to the same institution.",
           },
           { status: 409 }
         );
@@ -500,8 +519,7 @@ export async function POST(request: NextRequest) {
       ) {
         return NextResponse.json(
           {
-            error:
-              "You cannot create accounts for another institution.",
+            error: "You cannot create accounts for another institution.",
           },
           { status: 403 }
         );
@@ -572,8 +590,7 @@ export async function POST(request: NextRequest) {
     if (userError || !userData.user) {
       return NextResponse.json(
         {
-          error:
-            userError?.message || "Unable to create login account.",
+          error: userError?.message || "Unable to create login account.",
         },
         { status: 400 }
       );
@@ -615,6 +632,7 @@ export async function POST(request: NextRequest) {
         username,
         role: accountType,
         institution_id: person.institution_id || null,
+        login_password: password,
       });
 
     if (accountError) {
@@ -673,6 +691,187 @@ export async function POST(request: NextRequest) {
           error instanceof Error
             ? error.message
             : "Unable to create login account.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    if (!supabaseUrl || !serviceRoleKey) {
+      return NextResponse.json(
+        { error: "Login Accounts service is not configured." },
+        { status: 500 }
+      );
+    }
+
+    const auth = await authorize();
+
+    if ("error" in auth) return auth.error;
+
+    const body = await request.json();
+
+    const targetUserId =
+      typeof body.user_id === "string" ? body.user_id.trim() : "";
+
+    const newPassword =
+      typeof body.password === "string" ? body.password : "";
+
+    const newUsername =
+      typeof body.username === "string" && body.username.trim()
+        ? body.username.trim().toLowerCase()
+        : null;
+
+    if (!targetUserId || !UUID_REGEX.test(targetUserId)) {
+      return NextResponse.json(
+        { error: "Valid user_id is required." },
+        { status: 400 }
+      );
+    }
+
+    if (!newPassword && !newUsername) {
+      return NextResponse.json(
+        { error: "Provide a new password or username to update." },
+        { status: 400 }
+      );
+    }
+
+    if (newPassword && newPassword.length < 6) {
+      return NextResponse.json(
+        { error: "Password must be at least 6 characters." },
+        { status: 400 }
+      );
+    }
+
+    if (newUsername && !/^[a-z0-9._-]{3,30}$/.test(newUsername)) {
+      return NextResponse.json(
+        {
+          error:
+            "Username must be 3–30 characters and use only letters, numbers, dots, underscores or hyphens.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { data: targetProfile, error: targetProfileErr } = await adminClient
+      .from("profiles")
+      .select("id, role, institution_id, email")
+      .eq("id", targetUserId)
+      .maybeSingle();
+
+    if (targetProfileErr || !targetProfile) {
+      return NextResponse.json(
+        { error: "Target user profile was not found." },
+        { status: 404 }
+      );
+    }
+
+    // Security check: Institution Admin can only manage teachers/students in their own institution
+    if (auth.profile.role === "admin") {
+      if (
+        !["teacher", "student"].includes(targetProfile.role) ||
+        targetProfile.institution_id !== auth.profile.institution_id
+      ) {
+        return NextResponse.json(
+          { error: "You are not authorized to update this account." },
+          { status: 403 }
+        );
+      }
+    }
+
+    // 1. Update Supabase Auth credentials
+    const authUpdates: {
+      password?: string;
+      email?: string;
+      user_metadata?: Record<string, unknown>;
+    } = {};
+
+    if (newPassword) {
+      authUpdates.password = newPassword;
+    }
+
+    if (newUsername) {
+      const nextEmail = `${newUsername}@zamora-login.example.com`;
+      authUpdates.email = nextEmail;
+      authUpdates.user_metadata = { username: newUsername };
+    }
+
+    const { error: authUpdateErr } =
+      await adminClient.auth.admin.updateUserById(targetUserId, authUpdates);
+
+    if (authUpdateErr) {
+      return NextResponse.json(
+        { error: authUpdateErr.message },
+        { status: 400 }
+      );
+    }
+
+    // 2. Sync to user_login_accounts so Admin always sees the updated password/username
+    const accountUpdates: {
+      login_password?: string;
+      username?: string;
+    } = {};
+
+    if (newPassword) accountUpdates.login_password = newPassword;
+    if (newUsername) accountUpdates.username = newUsername;
+
+    const { error: accountUpdateErr } = await adminClient
+      .from("user_login_accounts")
+      .update(accountUpdates)
+      .eq("user_id", targetUserId);
+
+    if (accountUpdateErr) {
+      return NextResponse.json(
+        { error: accountUpdateErr.message },
+        { status: 500 }
+      );
+    }
+
+    // 3. If username changed, keep profiles.email in sync
+    if (newUsername) {
+      await adminClient
+        .from("profiles")
+        .update({ email: `${newUsername}@zamora-login.example.com` })
+        .eq("id", targetUserId);
+    }
+
+    // 4. If target user is an Institution Admin, sync to institutions table for Owner Dashboard
+    if (targetProfile.role === "admin" && targetProfile.institution_id) {
+      const instUpdates: {
+        admin_code?: string;
+        admin_username?: string;
+      } = {};
+
+      if (newPassword) instUpdates.admin_code = newPassword;
+      if (newUsername) instUpdates.admin_username = newUsername;
+
+      const { error: instUpdateErr } = await adminClient
+        .from("institutions")
+        .update(instUpdates)
+        .eq("id", targetProfile.institution_id);
+
+      if (instUpdateErr) {
+        return NextResponse.json(
+          {
+            error: `Updated Auth, but failed to sync to Owner Dashboard: ${instUpdateErr.message}`,
+          },
+          { status: 500 }
+        );
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: "Account credentials updated and synced successfully.",
+    });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Unable to update login account.",
       },
       { status: 500 }
     );
