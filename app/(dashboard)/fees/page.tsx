@@ -108,6 +108,25 @@ const CLASS_ORDER = [
   "Class 12",
 ];
 
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const YEARS = Array.from({ length: 7 }, (_, i) =>
+  String(new Date().getFullYear() - 1 + i)
+);
+
 const emptyBalance: Balance = {
   original_fee: 0,
   total_fines: 0,
@@ -646,7 +665,7 @@ const ZAMORA_FEES_CSS = `
 
   @media (min-width: 960px) {
     .zf-bulk-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: 1.35fr 1fr 1fr 0.9fr;
     }
   }
 
@@ -1139,8 +1158,11 @@ export default function FeesPage() {
   const [balances, setBalances] = useState<Record<string, Balance>>({});
   const [payments, setPayments] = useState<Payment[]>([]);
 
-  // Bulk Monthly Fee & Class-Wise Slip Generator States
-  const [bulkMonthName, setBulkMonthName] = useState(currentMonthYearLabel());
+  // Bulk Monthly Fee & Class-Wise Slip Generator States (Month + Year Dropdowns)
+  const [bulkMonth, setBulkMonth] = useState(MONTHS[new Date().getMonth()]);
+  const [bulkYear, setBulkYear] = useState(String(new Date().getFullYear()));
+  const bulkMonthName = `${bulkMonth} ${bulkYear}`;
+
   const [bulkDueDate, setBulkDueDate] = useState(defaultTenthOfCurrentMonth());
   const [bulkClassId, setBulkClassId] = useState("");
   const [bulkDepartment, setBulkDepartment] = useState("");
@@ -1332,7 +1354,6 @@ export default function FeesPage() {
     let balanceError = "";
     const balanceMap: Record<string, Balance> = {};
 
-    // Fetch balances in safe chunks to avoid overwhelming browser/network
     const chunkSize = 40;
     for (let i = 0; i < loadedRecords.length; i += chunkSize) {
       const chunk = loadedRecords.slice(i, i + chunkSize);
@@ -1517,10 +1538,6 @@ export default function FeesPage() {
     }
 
     const cleanMonth = bulkMonthName.trim();
-    if (!cleanMonth) {
-      setNotice("Please enter the Month Name (e.g., January 2027).");
-      return;
-    }
 
     const eligibleStudents = students.filter((st) => {
       if ((st.status || "active") !== "active") return false;
@@ -1647,12 +1664,6 @@ export default function FeesPage() {
     }
 
     const cleanMonth = bulkMonthName.trim();
-    if (!cleanMonth) {
-      setNotice(
-        'Please enter the exact Billing Month Name you want to undo/delete (e.g., "March 2027").'
-      );
-      return;
-    }
 
     const matchingMonthRecords = records.filter((r) => {
       if (deriveRecordMonthLabel(r).toLowerCase() !== cleanMonth.toLowerCase())
@@ -1972,7 +1983,9 @@ export default function FeesPage() {
   function handlePrintClassFeeSlips() {
     const slips = buildClassFeeSlips();
     if (slips.length === 0) {
-      setNotice("No active students found in the selected filter to print slips.");
+      setNotice(
+        "No active students found in the selected filter to print slips."
+      );
       return;
     }
 
@@ -2704,9 +2717,8 @@ export default function FeesPage() {
               One-Click Monthly Fee &amp; Class-Wise Slip Generator
             </h2>
             <p className="zf-panel-subtitle">
-              Set the billing month below to generate fees, download slips in 1
-              file, print directly, or safely undo unpaid bills for a mistakenly
-              generated month.
+              Select the billing month and year below to generate fees, download
+              slips in 1 file, print directly, or safely undo unpaid bills.
             </p>
           </div>
           <span
@@ -2727,14 +2739,53 @@ export default function FeesPage() {
 
         <div className="zf-bulk-grid">
           <div>
-            <label className="zf-label">Billing Month Name *</label>
-            <input
-              type="text"
-              value={bulkMonthName}
-              onChange={(e) => setBulkMonthName(e.target.value)}
-              placeholder="e.g., January 2027"
-              className="zf-input"
-            />
+            <label className="zf-label">Billing Month &amp; Year *</label>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1.2fr 0.9fr",
+                gap: 8,
+              }}
+            >
+              <select
+                value={bulkMonth}
+                onChange={(e) => {
+                  const m = e.target.value;
+                  setBulkMonth(m);
+                  const mm = String(MONTHS.indexOf(m) + 1).padStart(2, "0");
+                  setBulkDueDate(`${bulkYear}-${mm}-10`);
+                }}
+                className="zf-select"
+                aria-label="Select billing month"
+              >
+                {MONTHS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={bulkYear}
+                onChange={(e) => {
+                  const y = e.target.value;
+                  setBulkYear(y);
+                  const mm = String(MONTHS.indexOf(bulkMonth) + 1).padStart(
+                    2,
+                    "0"
+                  );
+                  setBulkDueDate(`${y}-${mm}-10`);
+                }}
+                className="zf-select"
+                aria-label="Select billing year"
+              >
+                {YEARS.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div>
@@ -2813,7 +2864,7 @@ export default function FeesPage() {
           >
             {bulkGenerating
               ? "Generating Monthly Bills..."
-              : `1. Generate (${bulkMonthName.trim() || "Month"})`}
+              : `1. Generate (${bulkMonthName})`}
           </button>
 
           <button
@@ -2845,9 +2896,7 @@ export default function FeesPage() {
             disabled={deletingBatch || !selectedInstitutionId}
             onClick={() => void handleDeleteWrongMonthBatch()}
           >
-            {deletingBatch
-              ? "Deleting..."
-              : `Undo Unpaid (${bulkMonthName.trim() || "Month"})`}
+            {deletingBatch ? "Deleting..." : `Undo Unpaid (${bulkMonthName})`}
           </button>
         </div>
       </section>
@@ -2908,9 +2957,7 @@ export default function FeesPage() {
 
         <div className="zf-stat-card green">
           <div>
-            <p className="zf-stat-label">
-              Received ({bulkMonthName.trim() || currentMonthYearLabel()})
-            </p>
+            <p className="zf-stat-label">Received ({bulkMonthName})</p>
             <p className="zf-stat-value">
               {loading ? "-" : money(receivedForMonth)}
             </p>
