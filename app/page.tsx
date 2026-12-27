@@ -1738,11 +1738,18 @@ export default function Home() {
         return;
       }
 
-      // 1. Instant local session check (background verification, no blocking splash screen)
-      const {
+      // 1. Instant local session check (with one brief retry while login syncs)
+      let {
         data: { session },
         error: authError,
       } = await supabase.auth.getSession();
+
+      if (!session?.user) {
+        await new Promise((r) => setTimeout(r, 250));
+        const retry = await supabase.auth.getSession();
+        session = retry.data.session;
+        authError = retry.error;
+      }
 
       const user = session?.user;
       if (authError || !user) {
@@ -2054,9 +2061,7 @@ export default function Home() {
                 id: String(row.id ?? ""),
                 profile_id: profId,
                 full_name: String(
-                  row.full_name ||
-                    linkedProf?.full_name ||
-                    "Teacher"
+                  row.full_name || linkedProf?.full_name || "Teacher"
                 ),
                 father_name: null,
                 employee_id: empNo,
@@ -2164,7 +2169,6 @@ export default function Home() {
 
       const combinedActivities: RecentActivity[] = [];
 
-      // Reuse already-loaded student directory for recent admissions
       if (!studentsDirectoryResult.error && studentsDirectoryResult.data) {
         [...studentsDirectoryResult.data]
           .filter((r) => Boolean(r.created_at))
@@ -2203,7 +2207,6 @@ export default function Home() {
         });
       }
 
-      // Reuse already-loaded teacher directory for recent teachers
       if (!teachersDirectoryResult.error && teachersDirectoryResult.data) {
         [...teachersDirectoryResult.data]
           .filter((r) => Boolean(r.created_at))
@@ -2597,7 +2600,6 @@ export default function Home() {
         <div className="content">
           {active === "Overview" ? (
             <>
-              {/* UNIVERSAL STUDENT & TEACHER LOOKUP & FEE / SALARY SLIP SEARCH BAR */}
               <section className="zamora-universal-search-card">
                 <div
                   style={{
@@ -2894,7 +2896,6 @@ export default function Home() {
                 </div>
               </section>
 
-              {/* ADMIN-ONLY INSTITUTION LOGO & UNIFORM SAMPLE MANAGER */}
               {institutionId && (
                 <InstitutionBrandingCard
                   institutionId={institutionId}
@@ -3226,7 +3227,6 @@ export default function Home() {
         </nav>
       </section>
 
-      {/* MASTER STUDENT RECORD & FEE STATEMENT MODAL */}
       {selectedMasterStudent && institutionId && (
         <StudentMasterRecordModal
           student={selectedMasterStudent}
@@ -3236,7 +3236,6 @@ export default function Home() {
         />
       )}
 
-      {/* MASTER TEACHER SALARY & ADVANCE MODAL */}
       {selectedMasterTeacher && institutionId && (
         <TeacherMasterSalaryModal
           teacher={selectedMasterTeacher}
@@ -3246,7 +3245,6 @@ export default function Home() {
         />
       )}
 
-      {/* CLASS-WISE STUDENT PROMOTION MODAL */}
       {showPromoteModal && institutionId && (
         <PromoteStudentsModal
           institutionId={institutionId}
