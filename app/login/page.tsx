@@ -380,7 +380,6 @@ export default function ZamoraLoginPage() {
   }, []);
 
   useEffect(() => {
-    // Prefetch all portal routes so redirect after login is instant
     router.prefetch("/");
     router.prefetch("/owner");
     router.prefetch("/teacher-dashboard");
@@ -443,7 +442,6 @@ export default function ZamoraLoginPage() {
       }
     }
 
-    // Only query profiles if institution_id is still missing or owner email login needs DB role confirmation
     if (authUserId && supabase && (!resolvedInstId || targetRole === "owner")) {
       const { data: prof } = await supabase
         .from("profiles")
@@ -464,8 +462,9 @@ export default function ZamoraLoginPage() {
     localStorage.setItem("zamora_role", resolvedRole);
     localStorage.setItem("role", resolvedRole);
 
-    // Redirect directly to the exact portal (no double hop through "/")
-    router.replace(getDashboardRoute(resolvedRole));
+    const targetRoute = getDashboardRoute(resolvedRole);
+    router.replace(targetRoute);
+    router.refresh();
   }
 
   async function handleSignIn(e: React.FormEvent) {
@@ -698,7 +697,6 @@ export default function ZamoraLoginPage() {
           )}
 
           {!selectedPortal ? (
-            /* LANDING HEADER: LIVE LOGO + ZAMORA ERP */
             <div
               style={{
                 position: "relative",
@@ -775,7 +773,6 @@ export default function ZamoraLoginPage() {
               </div>
             </div>
           ) : (
-            /* COMPACT HEADER WHEN LOGIN FORM IS OPEN */
             <div
               style={{
                 position: "relative",
@@ -856,7 +853,6 @@ export default function ZamoraLoginPage() {
         {/* CARD BODY */}
         <div style={{ padding: "24px 22px 24px" }}>
           {!selectedPortal ? (
-            /* VIEW 1: 3-PORTAL SELECTION SCREEN (EXACT SAME SEQUENCE) */
             <>
               <div style={{ textAlign: "center", marginBottom: 20 }}>
                 <div
@@ -902,7 +898,6 @@ export default function ZamoraLoginPage() {
                 </p>
               </div>
 
-              {/* SEQUENCE: 1. ADMIN -> 2. TEACHER -> 3. STUDENT */}
               <div
                 style={{
                   display: "flex",
@@ -998,7 +993,6 @@ export default function ZamoraLoginPage() {
               </div>
             </>
           ) : (
-            /* VIEW 2: LOGIN FORM FOR SELECTED PORTAL */
             <div className="zamora-form-stage">
               <div style={{ textAlign: "center", marginBottom: 18 }}>
                 <div
@@ -1246,7 +1240,7 @@ export default function ZamoraLoginPage() {
             </div>
           )}
 
-          {/* 4. DEVELOPER / SPONSORS & ADVERTISEMENT CONTACT BUTTON */}
+          {/* DEVELOPER / SPONSORS & ADVERTISEMENT CONTACT BUTTON */}
           <div
             style={{
               marginTop: 18,
@@ -1342,7 +1336,6 @@ export default function ZamoraLoginPage() {
               position: "relative",
             }}
           >
-            {/* MODAL HEADER */}
             <div
               style={{
                 background:
@@ -1436,7 +1429,6 @@ export default function ZamoraLoginPage() {
               </div>
             </div>
 
-            {/* MODAL BODY */}
             <div style={{ padding: "20px" }}>
               <p
                 style={{
@@ -1451,7 +1443,6 @@ export default function ZamoraLoginPage() {
               </p>
 
               <div style={{ display: "grid", gap: 10 }}>
-                {/* DIRECT PHONE CALL */}
                 {devContact.phoneDisplay && (
                   <a
                     href={`tel:${devContact.phoneRaw}`}
@@ -1502,7 +1493,6 @@ export default function ZamoraLoginPage() {
                   </a>
                 )}
 
-                {/* WHATSAPP DIRECT */}
                 {devContact.whatsappNumber && (
                   <a
                     href={whatsappHref}
@@ -1555,7 +1545,6 @@ export default function ZamoraLoginPage() {
                   </a>
                 )}
 
-                {/* DIRECT EMAIL */}
                 {devContact.email && (
                   <a
                     href={`mailto:${devContact.email}?subject=${encodeURIComponent(
