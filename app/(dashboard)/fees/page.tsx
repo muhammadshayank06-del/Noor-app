@@ -26,6 +26,8 @@ type Student = {
   roll_no?: string | null;
   class_id: string | null;
   department?: string | null;
+  phone?: string | null;
+  guardian_phone?: string | null;
   monthly_fee: number;
   status: string;
 };
@@ -150,6 +152,17 @@ function deriveRecordMonthLabel(record: FeeRecord): string {
   return "";
 }
 
+function normalizeWhatsappPhone(raw?: string | null): string {
+  if (!raw) return "";
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("03") && digits.length === 11) {
+    digits = `92${digits.slice(1)}`;
+  } else if (digits.startsWith("3") && digits.length === 10) {
+    digits = `92${digits}`;
+  }
+  return digits;
+}
+
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (!err) return fallback;
   if (typeof err === "string") return err;
@@ -168,7 +181,7 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 const ZAMORA_FEES_CSS = `
   .zamora-fees-page {
     width: 100%;
-    max-width: 1140px;
+    max-width: 1180px;
     margin: 0 auto;
     padding: 24px 16px 60px;
     color: #30344b;
@@ -254,7 +267,7 @@ const ZAMORA_FEES_CSS = `
 
   .zf-subtitle {
     margin: 6px 0 0;
-    max-width: 640px;
+    max-width: 680px;
     color: #7d798a;
     font-size: 13px;
     line-height: 1.55;
@@ -302,29 +315,133 @@ const ZAMORA_FEES_CSS = `
     line-height: 1;
   }
 
-  /* WhatsApp Action Button */
-  .zf-btn-whatsapp {
+  /* Buttons */
+  .zf-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 46px;
+    padding: 0 20px;
+    border: 1px solid #b9985d;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #d9bd83, #b99250);
+    color: #fffdf7;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(167, 134, 75, 0.25);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .zf-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(167, 134, 75, 0.35);
+  }
+
+  .zf-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .zf-btn-outline {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 7px;
-    min-height: 38px;
-    padding: 7px 14px;
-    border: 1px solid #16803c;
+    min-height: 36px;
+    padding: 6px 12px;
+    border: 1px solid #dfc99f;
     border-radius: 10px;
+    background: #ffffff;
+    color: #7c5e2c;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .zf-btn-outline:hover:not(:disabled) {
+    border-color: #c5a05d;
+    background: #fff9ec;
+  }
+
+  .zf-btn-outline:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .zf-btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 46px;
+    padding: 0 18px;
+    border: 1px solid #fda4af;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #fff1f2, #ffe4e6);
+    color: #9f1239;
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .zf-btn-danger:hover:not(:disabled) {
+    background: #be123c;
+    border-color: #be123c;
+    color: #ffffff;
+  }
+
+  .zf-btn-danger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .zf-btn-danger-sm {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid #fecdd3;
+    border-radius: 8px;
+    background: #fff1f2;
+    color: #be123c;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zf-btn-danger-sm:hover:not(:disabled) {
+    background: #be123c;
+    color: #ffffff;
+  }
+
+  .zf-btn-whatsapp {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 5px 11px;
+    border: 1px solid #16803c;
+    border-radius: 9px;
     background: linear-gradient(135deg, #25d366, #128c7e);
     color: #ffffff;
-    font-size: 12.5px;
+    font-size: 11.5px;
     font-weight: 800;
     text-decoration: none;
     cursor: pointer;
-    box-shadow: 0 4px 12px rgba(18, 140, 126, 0.24);
+    box-shadow: 0 3px 10px rgba(18, 140, 126, 0.22);
     transition: transform 0.15s ease, box-shadow 0.15s ease;
   }
 
   .zf-btn-whatsapp:hover {
     transform: translateY(-1px);
-    box-shadow: 0 6px 16px rgba(18, 140, 126, 0.34);
+    box-shadow: 0 5px 14px rgba(18, 140, 126, 0.34);
   }
 
   .zf-btn-emerald {
@@ -366,14 +483,14 @@ const ZAMORA_FEES_CSS = `
   @media (min-width: 720px) {
     .zf-stats-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
+      gap: 14px;
     }
   }
 
   @media (min-width: 1024px) {
     .zf-stats-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 16px;
+      gap: 14px;
     }
   }
 
@@ -425,9 +542,16 @@ const ZAMORA_FEES_CSS = `
   .zf-stat-value {
     margin: 6px 0 0;
     color: #3d3a4f;
-    font-size: 22px;
+    font-size: 21px;
     font-weight: 800;
     line-height: 1.15;
+  }
+
+  .zf-stat-sub {
+    margin: 4px 0 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #7d798a;
   }
 
   .zf-stat-icon {
@@ -454,7 +578,7 @@ const ZAMORA_FEES_CSS = `
     color: #ba642d;
   }
 
-  /* Forms Grid (Side-by-side on large screens) */
+  /* Forms Grid */
   .zf-forms-layout {
     display: grid;
     grid-template-columns: 1fr;
@@ -487,6 +611,56 @@ const ZAMORA_FEES_CSS = `
     .zf-bulk-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
+  }
+
+  /* Filter Toolbar */
+  .zf-filter-bar {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 14px 20px;
+    border-bottom: 1px solid #ebe2d2;
+    background: #fcfaf4;
+  }
+
+  @media (min-width: 768px) {
+    .zf-filter-bar {
+      grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .zf-filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    border-bottom: 1px solid #ebe2d2;
+    background: #fffefa;
+  }
+
+  .zf-pill-btn {
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid #e3d8c5;
+    background: #ffffff;
+    color: #5c576b;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+
+  .zf-pill-btn.active {
+    background: #454258;
+    border-color: #454258;
+    color: #ffffff;
+  }
+
+  .zf-pill-btn.defaulter.active {
+    background: #be123c;
+    border-color: #be123c;
+    color: #ffffff;
   }
 
   /* Panels */
@@ -546,7 +720,7 @@ const ZAMORA_FEES_CSS = `
     display: block;
     margin-bottom: 7px;
     color: #5c576b;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 800;
     letter-spacing: 0.4px;
     text-transform: uppercase;
@@ -556,14 +730,14 @@ const ZAMORA_FEES_CSS = `
   .zf-select {
     width: 100%;
     min-width: 0;
-    min-height: 44px;
-    padding: 10px 14px;
+    min-height: 42px;
+    padding: 9px 13px;
     border: 1px solid #e3d8c5;
-    border-radius: 12px;
+    border-radius: 11px;
     background: #ffffff;
     color: #30344b;
     font-family: inherit;
-    font-size: 14px;
+    font-size: 13.5px;
     outline: none;
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
   }
@@ -588,63 +762,6 @@ const ZAMORA_FEES_CSS = `
     color: #8c682b;
   }
 
-  /* Buttons */
-  .zf-btn-primary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    min-height: 46px;
-    padding: 0 20px;
-    border: 1px solid #b9985d;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #d9bd83, #b99250);
-    color: #fffdf7;
-    font-size: 14px;
-    font-weight: 700;
-    cursor: pointer;
-    box-shadow: 0 6px 16px rgba(167, 134, 75, 0.25);
-    transition: transform 0.18s ease, box-shadow 0.18s ease;
-  }
-
-  .zf-btn-primary:hover:not(:disabled) {
-    transform: translateY(-1px);
-    box-shadow: 0 8px 20px rgba(167, 134, 75, 0.35);
-  }
-
-  .zf-btn-primary:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-
-  .zf-btn-outline {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    min-height: 38px;
-    padding: 7px 14px;
-    border: 1px solid #dfc99f;
-    border-radius: 10px;
-    background: #ffffff;
-    color: #7c5e2c;
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: background 0.15s ease, border-color 0.15s ease;
-  }
-
-  .zf-btn-outline:hover:not(:disabled) {
-    border-color: #c5a05d;
-    background: #fff9ec;
-  }
-
-  .zf-btn-outline:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-
   /* Data Cards & Responsive Tables */
   .zf-list-card {
     overflow: hidden;
@@ -661,7 +778,7 @@ const ZAMORA_FEES_CSS = `
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 20px;
+    padding: 18px 20px;
     border-bottom: 1px solid #ebe2d2;
     background: linear-gradient(120deg, #fffdf8, #f8f2e6);
   }
@@ -675,7 +792,7 @@ const ZAMORA_FEES_CSS = `
     flex-direction: column;
   }
 
-  @media (min-width: 768px) {
+  @media (min-width: 820px) {
     .zf-desktop-table-wrap {
       display: block;
       overflow-x: auto;
@@ -693,22 +810,22 @@ const ZAMORA_FEES_CSS = `
   }
 
   .zf-table th {
-    padding: 13px 18px;
+    padding: 12px 15px;
     border-bottom: 1px solid #ebe2d2;
     background: #faf5eb;
     color: #8b734b;
     font-size: 11px;
     font-weight: 800;
-    letter-spacing: 0.7px;
+    letter-spacing: 0.6px;
     text-transform: uppercase;
     white-space: nowrap;
   }
 
   .zf-table td {
-    padding: 14px 18px;
+    padding: 13px 15px;
     border-bottom: 1px solid #f2ece0;
     color: #3d3a4f;
-    font-size: 13.5px;
+    font-size: 13px;
     vertical-align: middle;
   }
 
@@ -783,7 +900,7 @@ const ZAMORA_FEES_CSS = `
     align-items: center;
     padding: 4px 10px;
     border-radius: 999px;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 800;
     letter-spacing: 0.4px;
     text-transform: uppercase;
@@ -959,6 +1076,7 @@ export default function FeesPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [bulkGenerating, setBulkGenerating] = useState(false);
+  const [deletingBatch, setDeletingBatch] = useState(false);
   const [notice, setNotice] = useState("");
   const [lastWhatsappUrl, setLastWhatsappUrl] = useState<string | null>(null);
 
@@ -983,8 +1101,15 @@ export default function FeesPage() {
   const [slipPackItems, setSlipPackItems] = useState<SlipItem[]>([]);
   const [slipPackTitle, setSlipPackTitle] = useState("");
 
-  // Fee Records Table Filter
+  // Fee Records Advanced Filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterMonth, setFilterMonth] = useState("");
+  const [filterClassId, setFilterClassId] = useState("");
   const [filterDepartment, setFilterDepartment] = useState("");
+  const [filterStatus, setFilterStatus] = useState<
+    "all" | "unpaid" | "partial" | "paid"
+  >("all");
+  const [defaultersOnly, setDefaultersOnly] = useState(false);
 
   // Single Fee Record States
   const [studentId, setStudentId] = useState("");
@@ -1025,7 +1150,6 @@ export default function FeesPage() {
 
   const getBalance = (id: string) => balances[id] || emptyBalance;
 
-  // Unique list of departments across loaded students
   const departmentOptions = Array.from(
     new Set(
       students
@@ -1033,6 +1157,10 @@ export default function FeesPage() {
         .filter((d) => d.length > 0)
     )
   ).sort((a, b) => a.localeCompare(b));
+
+  const monthOptions = Array.from(
+    new Set(records.map((r) => deriveRecordMonthLabel(r)).filter(Boolean))
+  );
 
   async function loadData(
     institutionId: string,
@@ -1127,6 +1255,9 @@ export default function FeesPage() {
         row.department != null && String(row.department).trim()
           ? String(row.department).trim()
           : null,
+      phone: row.phone != null ? String(row.phone) : null,
+      guardian_phone:
+        row.guardian_phone != null ? String(row.guardian_phone) : null,
       monthly_fee: Number(row.monthly_fee || 0),
       status: row.status != null ? String(row.status).toLowerCase() : "active",
     }));
@@ -1304,6 +1435,11 @@ export default function FeesPage() {
     setBulkClassId("");
     setBulkDepartment("");
     setFilterDepartment("");
+    setFilterClassId("");
+    setFilterMonth("");
+    setFilterStatus("all");
+    setSearchQuery("");
+    setDefaultersOnly(false);
     setStudentId("");
     setSelectedFeeId("");
     setReceiptPayment(null);
@@ -1358,7 +1494,6 @@ export default function FeesPage() {
       return;
     }
 
-    // Prevent duplicate billing for the exact same month
     const alreadyBilledStudentIds = new Set(
       records
         .filter(
@@ -1402,7 +1537,6 @@ export default function FeesPage() {
 
       let { error } = await client.from("fee_records").insert(fullRows);
 
-      // Fallback 1: if billing_month column is not yet added in Supabase
       if (error && error.message?.includes("billing_month")) {
         const rowsWithoutMonth = fullRows.map(
           ({ billing_month: _bm, ...rest }) => rest
@@ -1413,7 +1547,6 @@ export default function FeesPage() {
         error = retry1.error;
       }
 
-      // Fallback 2: if receipt_no is managed exclusively by a DB trigger
       if (error && error.message?.includes("receipt_no")) {
         const rowsWithoutReceipt = fullRows.map(
           ({ receipt_no: _rn, billing_month: _bm, ...rest }) => rest
@@ -1455,7 +1588,262 @@ export default function FeesPage() {
     }
   }
 
-  // --- BUILD CLASS-WISE FEE SLIPS (INCLUDING PREVIOUS REMAINING ARREARS) ---
+  // --- SAFE UNDO / DELETE UNPAID MONTHLY FEE BATCH ---
+  async function handleDeleteWrongMonthBatch() {
+    const client = supabase;
+    if (!client || !selectedInstitutionId) {
+      setNotice("Please select an institution first.");
+      return;
+    }
+
+    const cleanMonth = bulkMonthName.trim();
+    if (!cleanMonth) {
+      setNotice(
+        'Please enter the exact Billing Month Name you want to undo/delete (e.g., "March 2027").'
+      );
+      return;
+    }
+
+    const matchingMonthRecords = records.filter((r) => {
+      if (deriveRecordMonthLabel(r).toLowerCase() !== cleanMonth.toLowerCase())
+        return false;
+      const st = getStudent(r.student_id);
+      if (bulkClassId && st?.class_id !== bulkClassId) return false;
+      if (
+        bulkDepartment &&
+        (st?.department || "").trim().toLowerCase() !==
+          bulkDepartment.trim().toLowerCase()
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const unpaidToDelete = matchingMonthRecords.filter((r) => {
+      const bal = getBalance(r.id);
+      const hasPayments =
+        r.status === "paid" ||
+        r.status === "partial" ||
+        bal.total_payments > 0;
+      return !hasPayments;
+    });
+
+    const protectedCount = matchingMonthRecords.length - unpaidToDelete.length;
+
+    if (unpaidToDelete.length === 0) {
+      setNotice(
+        protectedCount > 0
+          ? `Found ${protectedCount} record(s) for "${cleanMonth}", but all already have payments and are protected from deletion.`
+          : `No unpaid fee bills found for "${cleanMonth}"${
+              bulkClassId ? ` in ${classLabel(bulkClassId)}` : ""
+            }.`
+      );
+      return;
+    }
+
+    const scopeText = bulkClassId
+      ? classLabel(bulkClassId)
+      : bulkDepartment
+      ? `Department: ${bulkDepartment}`
+      : "ALL classes";
+
+    const confirmed = window.confirm(
+      `UNDO / DELETE WRONG MONTH:\n\nYou are about to delete ${unpaidToDelete.length} UNPAID fee bill(s) for "${cleanMonth}" (${scopeText}).\n\n` +
+        (protectedCount > 0
+          ? `${protectedCount} paid/partial receipt(s) will NOT be deleted and are completely safe.`
+          : `No paid receipts exist for this selection.`) +
+        `\n\nAre you sure you want to continue?`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingBatch(true);
+    setNotice("");
+
+    try {
+      const idsToDelete = unpaidToDelete.map((r) => r.id);
+      // Chunk deletes in batches of 150 to keep URL lengths safe
+      for (let i = 0; i < idsToDelete.length; i += 150) {
+        const chunk = idsToDelete.slice(i, i + 150);
+        const { error } = await client
+          .from("fee_records")
+          .delete()
+          .eq("institution_id", selectedInstitutionId)
+          .eq("status", "unpaid")
+          .in("id", chunk);
+
+        if (error) {
+          throw error;
+        }
+      }
+
+      setNotice(
+        `Deleted ${unpaidToDelete.length} unpaid fee bill(s) for "${cleanMonth}".${
+          protectedCount > 0
+            ? ` (${protectedCount} paid/partial receipt(s) were safely kept.)`
+            : ""
+        }`
+      );
+      await loadData(selectedInstitutionId, client);
+    } catch (err: unknown) {
+      setNotice(
+        `Could not delete month batch: ${extractErrorMessage(
+          err,
+          "Database error while deleting unpaid bills."
+        )}`
+      );
+    } finally {
+      setDeletingBatch(false);
+    }
+  }
+
+  // --- DELETE SINGLE UNPAID FEE RECORD ---
+  async function handleDeleteSingleRecord(record: FeeRecord) {
+    const client = supabase;
+    if (!client || !selectedInstitutionId) return;
+
+    const bal = getBalance(record.id);
+    if (
+      record.status === "paid" ||
+      record.status === "partial" ||
+      bal.total_payments > 0
+    ) {
+      setNotice(
+        "Paid or partially paid fee records cannot be deleted for accounting safety."
+      );
+      return;
+    }
+
+    const mLabel = deriveRecordMonthLabel(record) || "this month";
+    const confirmed = window.confirm(
+      `Delete unpaid fee bill (${money(record.amount)}) for ${studentName(
+        record.student_id
+      )} — ${mLabel}?`
+    );
+    if (!confirmed) return;
+
+    const { error } = await client
+      .from("fee_records")
+      .delete()
+      .eq("id", record.id)
+      .eq("institution_id", selectedInstitutionId)
+      .eq("status", "unpaid");
+
+    if (error) {
+      setNotice(`Could not delete bill: ${error.message}`);
+      return;
+    }
+
+    setNotice(`Deleted unpaid fee bill for ${studentName(record.student_id)}.`);
+    if (selectedFeeId === record.id) setSelectedFeeId("");
+    await loadData(selectedInstitutionId, client);
+  }
+
+  // --- QUICK COLLECT ACTION FROM TABLE ---
+  function handleQuickCollect(record: FeeRecord) {
+    const due = getBalance(record.id).balance;
+    setSelectedFeeId(record.id);
+    setPaymentAmount(due > 0 ? String(due) : "");
+    const el = document.getElementById("zf-receive-payment-panel");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  // --- WHATSAPP PENDING FEE REMINDER ---
+  function handleSendReminderWhatsApp(record: FeeRecord) {
+    const st = getStudent(record.student_id);
+    const phone = normalizeWhatsappPhone(st?.guardian_phone || st?.phone);
+    const mLabel = deriveRecordMonthLabel(record) || currentMonthYearLabel();
+    const dueAmount = getBalance(record.id).balance;
+    const prevBal = getPreviousBalance(record);
+    const totalPending = dueAmount + prevBal;
+
+    const text =
+      `*FEE REMINDER — ${institutionName || "ZAMORA"}*\n\n` +
+      `Assalam-o-Alaikum,\n` +
+      `This is a gentle reminder regarding the pending school fee for:\n\n` +
+      `• *Student:* ${st?.full_name || "Student"}\n` +
+      `• *Class:* ${classLabel(st?.class_id || null)}\n` +
+      `• *Month:* ${mLabel}\n` +
+      `• *Current Due:* ${money(dueAmount)}\n` +
+      (prevBal > 0 ? `• *Previous Arrears:* ${money(prevBal)}\n` : "") +
+      `• *Total Payable:* ${money(totalPending)}\n\n` +
+      `Please submit the fee at the school office at your earliest convenience. Thank you!`;
+
+    const waUrl = phone
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+    window.open(waUrl, "_blank", "noopener,noreferrer");
+  }
+
+  // --- EXPORT FILTERED LEDGER TO CSV / EXCEL ---
+  function handleExportCsv() {
+    if (filteredRecords.length === 0) {
+      setNotice("No fee records to export.");
+      return;
+    }
+
+    const headers = [
+      "Student Name",
+      "Father Name",
+      "Admission No",
+      "Class",
+      "Department",
+      "Billing Month",
+      "Bill / Receipt No",
+      "Due Date",
+      "Fee Amount (Rs)",
+      "Paid (Rs)",
+      "Previous Balance (Rs)",
+      "Current Due (Rs)",
+      "Status",
+    ];
+
+    const rows = filteredRecords.map((record) => {
+      const st = getStudent(record.student_id);
+      const bal = getBalance(record.id);
+      return [
+        st?.full_name || "Unknown",
+        st?.father_name || st?.guardian_name || "",
+        st?.admission_no || "",
+        classLabel(st?.class_id || null),
+        st?.department || "",
+        deriveRecordMonthLabel(record),
+        record.receipt_no || "",
+        record.due_date || "",
+        record.amount,
+        bal.total_payments,
+        getPreviousBalance(record),
+        bal.balance,
+        record.status.toUpperCase(),
+      ];
+    });
+
+    const csvContent = [headers, ...rows]
+      .map((row) =>
+        row
+          .map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`)
+          .join(",")
+      )
+      .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ZAMORA_Fee_Ledger_${new Date()
+      .toISOString()
+      .slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setNotice(
+      `Exported ${filteredRecords.length} fee record(s) to CSV / Excel.`
+    );
+  }
+
+  // --- BUILD CLASS-WISE FEE SLIPS ---
   function buildClassFeeSlips(): SlipItem[] {
     const cleanMonth = bulkMonthName.trim() || currentMonthYearLabel();
     const targetStudents = students
@@ -1545,7 +1933,9 @@ export default function FeesPage() {
     ].filter(Boolean);
     setSlipPackItems(slips);
     setSlipPackTitle(
-      `${scopeParts.join(" • ")} — ${bulkMonthName.trim() || currentMonthYearLabel()}`
+      `${scopeParts.join(" • ")} — ${
+        bulkMonthName.trim() || currentMonthYearLabel()
+      }`
     );
 
     document.body.classList.remove("print-mode-receipt");
@@ -1569,9 +1959,10 @@ export default function FeesPage() {
     const cleanMonth = bulkMonthName.trim() || currentMonthYearLabel();
     const scopeName = bulkClassId ? classLabel(bulkClassId) : "All_Classes";
     const deptSuffix = bulkDepartment ? `_${bulkDepartment}` : "";
-    const safeFileName = `ZAMORA_Fee_Slips_${scopeName}${deptSuffix}_${cleanMonth}`
-      .replace(/[^a-zA-Z0-9_-]+/g, "_")
-      .replace(/^_+|_+$/g, "");
+    const safeFileName =
+      `ZAMORA_Fee_Slips_${scopeName}${deptSuffix}_${cleanMonth}`
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "");
 
     const slipCardsHtml = slips
       .map(
@@ -1579,7 +1970,9 @@ export default function FeesPage() {
       <div class="slip-card">
         <div class="slip-header">
           <div>
-            <div class="school-name">${institutionName || "ZAMORA INSTITUTE OF EXCELLENCE"}</div>
+            <div class="school-name">${
+              institutionName || "ZAMORA INSTITUTE OF EXCELLENCE"
+            }</div>
             <div class="slip-tag">OFFICIAL MONTHLY FEE VOUCHER • ${slip.billingMonth.toUpperCase()}</div>
           </div>
           <div class="slip-meta-right">
@@ -1618,13 +2011,17 @@ export default function FeesPage() {
               slip.paidAlready > 0
                 ? `<tr>
               <td>Less: Paid Already</td>
-              <td style="text-align:right;color:#1e5b3f;">- ${money(slip.paidAlready)}</td>
+              <td style="text-align:right;color:#1e5b3f;">- ${money(
+                slip.paidAlready
+              )}</td>
             </tr>`
                 : ""
             }
             <tr class="total-row">
               <td><strong>TOTAL PAYABLE</strong></td>
-              <td style="text-align:right;"><strong>${money(slip.totalPayable)}</strong></td>
+              <td style="text-align:right;"><strong>${money(
+                slip.totalPayable
+              )}</strong></td>
             </tr>
           </tbody>
         </table>
@@ -1727,7 +2124,12 @@ export default function FeesPage() {
 <body>
   <div class="toolbar">
     <div>
-      <strong>${institutionName || "ZAMORA"}</strong> — ${scopeName.replace(/_/g, " ")}${bulkDepartment ? ` (${bulkDepartment})` : ""} Fee Slips (${cleanMonth}) • Total Slips: ${slips.length}
+      <strong>${institutionName || "ZAMORA"}</strong> — ${scopeName.replace(
+      /_/g,
+      " "
+    )}${
+      bulkDepartment ? ` (${bulkDepartment})` : ""
+    } Fee Slips (${cleanMonth}) • Total Slips: ${slips.length}
     </div>
     <button class="print-btn" onclick="window.print()">Print / Save All as PDF</button>
   </div>
@@ -1746,7 +2148,7 @@ export default function FeesPage() {
     URL.revokeObjectURL(url);
 
     setNotice(
-      `Downloaded 1-file Class Fee Slip Pack "${safeFileName}.html" with ${slips.length} student slip(s) (includes previous remaining arrears + current month fee)! Open it and click Print / Save as PDF.`
+      `Downloaded 1-file Class Fee Slip Pack "${safeFileName}.html" with ${slips.length} student slip(s)! Open it and click Print / Save as PDF.`
     );
   }
 
@@ -1981,7 +2383,10 @@ export default function FeesPage() {
     0
   );
 
-  // Total payments received for the selected billing month (defaults to current month)
+  const totalBilled = totalCollected + totalOutstanding;
+  const collectionRate =
+    totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 100) : 0;
+
   const reportMonthLabel = (
     bulkMonthName.trim() || currentMonthYearLabel()
   ).toLowerCase();
@@ -1998,7 +2403,6 @@ export default function FeesPage() {
       : sum;
   }, 0);
 
-  // Previous unpaid balance (arrears) for a student excluding the current fee record
   const getPreviousBalance = (currentRecord: FeeRecord): number => {
     return records
       .filter(
@@ -2035,18 +2439,60 @@ export default function FeesPage() {
     (st) => Number(st.monthly_fee || 0) > 0
   ).length;
 
-  const filteredRecords = filterDepartment
-    ? records.filter((record) => {
-        const st = getStudent(record.student_id);
-        return (
-          (st?.department || "").trim().toLowerCase() ===
+  const filteredRecords = records
+    .filter((record) => {
+      const st = getStudent(record.student_id);
+      const bal = getBalance(record.id);
+
+      if (filterMonth) {
+        if (
+          deriveRecordMonthLabel(record).toLowerCase() !==
+          filterMonth.toLowerCase()
+        ) {
+          return false;
+        }
+      }
+
+      if (filterClassId && st?.class_id !== filterClassId) return false;
+
+      if (
+        filterDepartment &&
+        (st?.department || "").trim().toLowerCase() !==
           filterDepartment.trim().toLowerCase()
-        );
-      })
-    : records;
+      ) {
+        return false;
+      }
+
+      if (defaultersOnly && bal.balance <= 0) return false;
+      if (filterStatus !== "all" && record.status !== filterStatus) return false;
+
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const hay = [
+          st?.full_name,
+          st?.father_name,
+          st?.guardian_name,
+          st?.admission_no,
+          st?.roll_no,
+          record.receipt_no,
+          deriveRecordMonthLabel(record),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      if (defaultersOnly) {
+        return getBalance(b.id).balance - getBalance(a.id).balance;
+      }
+      return 0;
+    });
 
   const selectedFee = records.find((record) => record.id === selectedFeeId);
-
   const selectedBalance = selectedFee ? getBalance(selectedFee.id).balance : 0;
 
   const receiptFee = receiptPayment
@@ -2057,9 +2503,7 @@ export default function FeesPage() {
     ? students.find((student) => student.id === receiptPayment.student_id)
     : undefined;
 
-  const receiptBalance = receiptFee
-    ? getBalance(receiptFee.id)
-    : emptyBalance;
+  const receiptBalance = receiptFee ? getBalance(receiptFee.id) : emptyBalance;
 
   if (!authorized) {
     return (
@@ -2096,14 +2540,14 @@ export default function FeesPage() {
             Fee Management &amp; Monthly Slip Generator
           </h1>
           <p className="zf-subtitle">
-            Generate monthly fee bills for all active students in one click,
-            download class-wise printable fee slips (with previous arrears), and
-            sync receipts directly with the Student Portal.
+            Generate monthly fees in one click, safely undo mistakenly generated
+            months, download class-wise printable slips, send WhatsApp fee
+            reminders, and export Excel/CSV reports.
           </p>
         </div>
       </section>
 
-      {/* NOTICE BANNER WITH DIRECT WHATSAPP RESEND BUTTON */}
+      {/* NOTICE BANNER */}
       {notice && (
         <div role="status" className="zf-notice no-print">
           <span style={{ flex: 1 }}>{notice}</span>
@@ -2157,7 +2601,7 @@ export default function FeesPage() {
         </section>
       )}
 
-      {/* ONE-CLICK BULK MONTHLY FEE & CLASS-WISE FEE SLIP GENERATOR */}
+      {/* ONE-CLICK BULK MONTHLY FEE GENERATOR & UNDO WRONG MONTH */}
       <section
         className="zf-panel no-print"
         style={{
@@ -2179,9 +2623,9 @@ export default function FeesPage() {
               One-Click Monthly Fee &amp; Class-Wise Slip Generator
             </h2>
             <p className="zf-panel-subtitle">
-              Write the billing month below, post monthly fees to all active
-              students&apos; portals in one click, and download or print all
-              fee slips per class/department in 1 file.
+              Set the billing month below to generate fees, download slips in 1
+              file, print directly, or safely undo unpaid bills for a mistakenly
+              generated month.
             </p>
           </div>
           <span
@@ -2214,7 +2658,7 @@ export default function FeesPage() {
 
           <div>
             <label className="zf-label">
-              Target Class (For Bills &amp; Slips)
+              Target Class (For Bills, Slips &amp; Undo)
             </label>
             <select
               value={bulkClassId}
@@ -2275,7 +2719,7 @@ export default function FeesPage() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(215px, 1fr))",
             gap: 12,
             marginTop: 16,
           }}
@@ -2288,7 +2732,7 @@ export default function FeesPage() {
           >
             {bulkGenerating
               ? "Generating Monthly Bills..."
-              : `1. Generate Monthly Fees (${bulkMonthName.trim() || "Month"})`}
+              : `1. Generate (${bulkMonthName.trim() || "Month"})`}
           </button>
 
           <button
@@ -2299,8 +2743,7 @@ export default function FeesPage() {
             }
             onClick={handleDownloadClassFeeSlipsOneFile}
           >
-            2. Download Class Fee Slips (1 File • {activeStudentsInScope.length}
-            )
+            2. Download Slips (1 File • {activeStudentsInScope.length})
           </button>
 
           <button
@@ -2312,7 +2755,18 @@ export default function FeesPage() {
             }
             onClick={handlePrintClassFeeSlips}
           >
-            Print Class Slips Directly ({activeStudentsInScope.length})
+            Print Slips Directly ({activeStudentsInScope.length})
+          </button>
+
+          <button
+            type="button"
+            className="zf-btn-danger"
+            disabled={deletingBatch || !selectedInstitutionId}
+            onClick={() => void handleDeleteWrongMonthBatch()}
+          >
+            {deletingBatch
+              ? "Deleting..."
+              : `Undo Unpaid (${bulkMonthName.trim() || "Month"})`}
           </button>
         </div>
       </section>
@@ -2323,6 +2777,9 @@ export default function FeesPage() {
           <div>
             <p className="zf-stat-label">Total Fee Records</p>
             <p className="zf-stat-value">{loading ? "-" : records.length}</p>
+            <p className="zf-stat-sub">
+              Collection Rate: <strong>{collectionRate}%</strong>
+            </p>
           </div>
           <div className="zf-stat-icon gold">
             <svg
@@ -2348,6 +2805,7 @@ export default function FeesPage() {
             <p className="zf-stat-value">
               {loading ? "-" : money(totalCollected)}
             </p>
+            <p className="zf-stat-sub">All recorded payments</p>
           </div>
           <div className="zf-stat-icon green">
             <svg
@@ -2372,6 +2830,7 @@ export default function FeesPage() {
             <p className="zf-stat-value">
               {loading ? "-" : money(receivedForMonth)}
             </p>
+            <p className="zf-stat-sub">Current selected month</p>
           </div>
           <div className="zf-stat-icon green">
             <svg
@@ -2395,6 +2854,7 @@ export default function FeesPage() {
             <p className="zf-stat-value">
               {loading ? "-" : money(totalOutstanding)}
             </p>
+            <p className="zf-stat-sub">Pending recovery</p>
           </div>
           <div className="zf-stat-icon amber">
             <svg
@@ -2501,7 +2961,7 @@ export default function FeesPage() {
         </section>
 
         {/* RECEIVE PAYMENT */}
-        <section className="zf-panel">
+        <section className="zf-panel" id="zf-receive-payment-panel">
           <h2 className="zf-panel-title">Receive Payment</h2>
           <p className="zf-panel-subtitle">
             Accept full or partial payments. Automatically syncs with Student
@@ -2515,8 +2975,12 @@ export default function FeesPage() {
                 required
                 value={selectedFeeId}
                 onChange={(event) => {
-                  setSelectedFeeId(event.target.value);
-                  setPaymentAmount("");
+                  const id = event.target.value;
+                  setSelectedFeeId(id);
+                  const found = records.find((r) => r.id === id);
+                  setPaymentAmount(
+                    found ? String(getBalance(found.id).balance) : ""
+                  );
                 }}
                 className="zf-select"
               >
@@ -2615,7 +3079,7 @@ export default function FeesPage() {
         </section>
       </div>
 
-      {/* PRINT & WHATSAPP RECEIPT PANEL (WHEN SELECTED) */}
+      {/* PRINT & WHATSAPP RECEIPT PANEL */}
       {receiptPayment && (
         <section className="zf-panel no-print" style={{ borderColor: "#c5a05d" }}>
           <div
@@ -2684,28 +3148,24 @@ export default function FeesPage() {
       <section className="zf-list-card no-print">
         <div className="zf-list-head">
           <div>
-            <h2 className="zf-panel-title">Fee Records</h2>
+            <h2 className="zf-panel-title">
+              Fee Records ({filteredRecords.length})
+            </h2>
             <p className="zf-panel-subtitle">
-              Current student fee bills and outstanding balances (synced with
-              Student Portal).
+              Current student fee bills, balances, WhatsApp reminders &amp;
+              quick actions.
             </p>
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-            <select
-              value={filterDepartment}
-              onChange={(e) => setFilterDepartment(e.target.value)}
-              className="zf-select"
-              style={{ minHeight: 38, width: "auto", minWidth: 165 }}
-              aria-label="Filter fee records by department"
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="button"
+              className="zf-btn-outline"
+              onClick={handleExportCsv}
+              disabled={filteredRecords.length === 0}
             >
-              <option value="">All Departments</option>
-              {departmentOptions.map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </select>
+              Export CSV / Excel
+            </button>
 
             <button
               type="button"
@@ -2721,13 +3181,114 @@ export default function FeesPage() {
           </div>
         </div>
 
+        {/* SEARCH & DROPDOWN FILTERS */}
+        <div className="zf-filter-bar">
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search name, father, adm no, roll, bill no..."
+            className="zf-input"
+          />
+
+          <select
+            value={filterMonth}
+            onChange={(e) => setFilterMonth(e.target.value)}
+            className="zf-select"
+            aria-label="Filter by month"
+          >
+            <option value="">All Months</option>
+            {monthOptions.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filterClassId}
+            onChange={(e) => setFilterClassId(e.target.value)}
+            className="zf-select"
+            aria-label="Filter by class"
+          >
+            <option value="">All Classes</option>
+            {classes.map((cls) => (
+              <option key={cls.id} value={cls.id}>
+                {cls.name} {cls.section ? `- ${cls.section}` : ""}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filterDepartment}
+            onChange={(e) => setFilterDepartment(e.target.value)}
+            className="zf-select"
+            aria-label="Filter by department"
+          >
+            <option value="">All Departments</option>
+            {departmentOptions.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="zf-btn-outline"
+            style={{ minHeight: 42 }}
+            onClick={() => {
+              setSearchQuery("");
+              setFilterMonth("");
+              setFilterClassId("");
+              setFilterDepartment("");
+              setFilterStatus("all");
+              setDefaultersOnly(false);
+            }}
+          >
+            Clear Filters
+          </button>
+        </div>
+
+        {/* STATUS & DEFAULTERS PILLS */}
+        <div className="zf-filter-pills">
+          {(["all", "unpaid", "partial", "paid"] as const).map((status) => (
+            <button
+              key={status}
+              type="button"
+              className={`zf-pill-btn ${
+                filterStatus === status && !defaultersOnly ? "active" : ""
+              }`}
+              onClick={() => {
+                setFilterStatus(status);
+                setDefaultersOnly(false);
+              }}
+            >
+              {status === "all"
+                ? "All"
+                : status.charAt(0).toUpperCase() + status.slice(1)}
+            </button>
+          ))}
+
+          <button
+            type="button"
+            className={`zf-pill-btn defaulter ${
+              defaultersOnly ? "active" : ""
+            }`}
+            onClick={() => {
+              setDefaultersOnly((prev) => !prev);
+              setFilterStatus("all");
+            }}
+          >
+            Defaulters Only (Highest Due First)
+          </button>
+        </div>
+
         {loading ? (
           <p className="zf-empty-msg">Loading fee records...</p>
         ) : filteredRecords.length === 0 ? (
           <p className="zf-empty-msg">
-            {filterDepartment
-              ? `No fee records found for department "${filterDepartment}".`
-              : "No fee records found for this institution."}
+            No fee records match your current search or filters.
           </p>
         ) : (
           <>
@@ -2740,11 +3301,10 @@ export default function FeesPage() {
                     <th>Month</th>
                     <th>Fee</th>
                     <th>Paid</th>
-                    <th>Prev. Balance</th>
-                    <th>Balance</th>
-                    <th>Due Date</th>
-                    <th>Receipt</th>
+                    <th>Prev. Bal</th>
+                    <th>Due</th>
                     <th>Status</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
 
@@ -2754,6 +3314,8 @@ export default function FeesPage() {
                     const prevBalance = getPreviousBalance(record);
                     const mLabel = deriveRecordMonthLabel(record);
                     const st = getStudent(record.student_id);
+                    const isUnpaidOnly =
+                      record.status === "unpaid" && balance.total_payments <= 0;
 
                     return (
                       <tr key={record.id}>
@@ -2761,13 +3323,22 @@ export default function FeesPage() {
                           <div style={{ fontWeight: 700 }}>
                             {studentName(record.student_id)}
                           </div>
+                          <div style={{ fontSize: 11.5, color: "#7d798a" }}>
+                            {classLabel(st?.class_id || null)}
+                            {record.receipt_no ? ` • ${record.receipt_no}` : ""}
+                          </div>
                           {st?.department && (
                             <span className="zf-dept-badge">
                               {st.department}
                             </span>
                           )}
                         </td>
-                        <td>{mLabel || "—"}</td>
+                        <td>
+                          <div>{mLabel || "—"}</div>
+                          <div style={{ fontSize: 11, color: "#85899b" }}>
+                            Due: {record.due_date || "—"}
+                          </div>
+                        </td>
                         <td>{money(record.amount)}</td>
                         <td style={{ color: "#2b7556", fontWeight: 700 }}>
                           {money(balance.total_payments)}
@@ -2780,15 +3351,57 @@ export default function FeesPage() {
                         >
                           {prevBalance > 0 ? money(prevBalance) : "—"}
                         </td>
-                        <td style={{ fontWeight: 700 }}>
+                        <td style={{ fontWeight: 800 }}>
                           {money(balance.balance)}
                         </td>
-                        <td>{record.due_date || "—"}</td>
-                        <td>{record.receipt_no || "—"}</td>
                         <td>
                           <span className={`zf-status-pill ${record.status}`}>
                             {record.status}
                           </span>
+                        </td>
+                        <td>
+                          <div
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              gap: 6,
+                              alignItems: "center",
+                            }}
+                          >
+                            {balance.balance > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="zf-btn-outline"
+                                  style={{ minHeight: 32, padding: "4px 10px" }}
+                                  onClick={() => handleQuickCollect(record)}
+                                >
+                                  Collect
+                                </button>
+                                <button
+                                  type="button"
+                                  className="zf-btn-whatsapp"
+                                  style={{ minHeight: 32, padding: "4px 9px" }}
+                                  onClick={() =>
+                                    handleSendReminderWhatsApp(record)
+                                  }
+                                >
+                                  Remind
+                                </button>
+                              </>
+                            )}
+                            {isUnpaidOnly && (
+                              <button
+                                type="button"
+                                className="zf-btn-danger-sm"
+                                onClick={() =>
+                                  void handleDeleteSingleRecord(record)
+                                }
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -2804,6 +3417,8 @@ export default function FeesPage() {
                 const prevBalance = getPreviousBalance(record);
                 const mLabel = deriveRecordMonthLabel(record);
                 const st = getStudent(record.student_id);
+                const isUnpaidOnly =
+                  record.status === "unpaid" && balance.total_payments <= 0;
 
                 return (
                   <div key={record.id} className="zf-mobile-item">
@@ -2818,9 +3433,9 @@ export default function FeesPage() {
                           </span>
                         )}
                         <p className="zf-mobile-meta">
+                          {classLabel(st?.class_id || null)} •{" "}
                           {mLabel ? `${mLabel} • ` : ""}Due:{" "}
-                          {record.due_date || "—"} • Bill:{" "}
-                          {record.receipt_no || "—"}
+                          {record.due_date || "—"}
                         </p>
                       </div>
                       <span className={`zf-status-pill ${record.status}`}>
@@ -2861,6 +3476,43 @@ export default function FeesPage() {
                           {money(balance.balance)}
                         </span>
                       </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 8,
+                        marginTop: 10,
+                      }}
+                    >
+                      {balance.balance > 0 && (
+                        <>
+                          <button
+                            type="button"
+                            className="zf-btn-outline"
+                            onClick={() => handleQuickCollect(record)}
+                          >
+                            Collect Fee
+                          </button>
+                          <button
+                            type="button"
+                            className="zf-btn-whatsapp"
+                            onClick={() => handleSendReminderWhatsApp(record)}
+                          >
+                            WhatsApp Reminder
+                          </button>
+                        </>
+                      )}
+                      {isUnpaidOnly && (
+                        <button
+                          type="button"
+                          className="zf-btn-danger-sm"
+                          onClick={() => void handleDeleteSingleRecord(record)}
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -3023,7 +3675,7 @@ export default function FeesPage() {
         )}
       </section>
 
-      {/* PRINTABLE BULK CLASS FEE SLIPS ROOT (HIDDEN ON SCREEN, VISIBLE ON PRINT) */}
+      {/* PRINTABLE BULK CLASS FEE SLIPS ROOT */}
       {slipPackItems.length > 0 && (
         <div className="bulk-slips-print-root">
           <div
@@ -3181,7 +3833,7 @@ export default function FeesPage() {
         </div>
       )}
 
-      {/* PRINTABLE RECEIPT ROOT (HIDDEN ON SCREEN, VISIBLE ON PRINT) */}
+      {/* PRINTABLE RECEIPT ROOT */}
       {receiptPayment && receiptFee && (
         <div
           className={`receipt-print-root receipt-${receiptFormat}`}
