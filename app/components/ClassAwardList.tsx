@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Award, Download, FileDown, Printer, Trophy, X } from "lucide-react";
+import {
+  Award,
+  Download,
+  FileDown,
+  FileText,
+  Printer,
+  Trophy,
+  X,
+} from "lucide-react";
 import { supabase } from "../../lib/supabase";
 
 type SchoolClass = {
@@ -82,6 +90,7 @@ export default function ClassAwardList({
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [results, setResults] = useState<ExamResultRow[]>([]);
 
+  const [awardMode, setAwardMode] = useState<"exam" | "general">("exam");
   const [selectedClassId, setSelectedClassId] = useState<string>(initialClassId);
   const [selectedExamId, setSelectedExamId] = useState<string>(initialExamId);
   const [selectedDepartment, setSelectedDepartment] = useState<string>("");
@@ -275,78 +284,365 @@ export default function ClassAwardList({
       };
     });
 
-    computed.sort((a, b) => {
-      if (a.hasMarks !== b.hasMarks) return a.hasMarks ? -1 : 1;
-      if (b.totalObtained !== a.totalObtained) return b.totalObtained - a.totalObtained;
-      if (b.percentage !== a.percentage) return b.percentage - a.percentage;
-      return (a.student.full_name || "").localeCompare(b.student.full_name || "");
-    });
+    if (awardMode === "general") {
+      // General use: sort cleanly by Roll No
+      computed.sort((a, b) =>
+        (a.student.roll_no || "").localeCompare(b.student.roll_no || "", undefined, {
+          numeric: true,
+          sensitivity: "base",
+        })
+      );
+    } else {
+      // Exam-based: rank by total obtained marks, then percentage, then name
+      computed.sort((a, b) => {
+        if (a.hasMarks !== b.hasMarks) return a.hasMarks ? -1 : 1;
+        if (b.totalObtained !== a.totalObtained) return b.totalObtained - a.totalObtained;
+        if (b.percentage !== a.percentage) return b.percentage - a.percentage;
+        return (a.student.full_name || "").localeCompare(b.student.full_name || "");
+      });
 
-    let currentRank = 1;
-    for (let i = 0; i < computed.length; i++) {
-      if (!computed[i].hasMarks) {
-        computed[i].rank = null;
-        continue;
+      let currentRank = 1;
+      for (let i = 0; i < computed.length; i++) {
+        if (!computed[i].hasMarks) {
+          computed[i].rank = null;
+          continue;
+        }
+        if (
+          i > 0 &&
+          computed[i - 1].hasMarks &&
+          computed[i].totalObtained === computed[i - 1].totalObtained
+        ) {
+          computed[i].rank = computed[i - 1].rank;
+        } else {
+          computed[i].rank = currentRank;
+        }
+        currentRank++;
       }
-      if (
-        i > 0 &&
-        computed[i - 1].hasMarks &&
-        computed[i].totalObtained === computed[i - 1].totalObtained
-      ) {
-        computed[i].rank = computed[i - 1].rank;
-      } else {
-        computed[i].rank = currentRank;
-      }
-      currentRank++;
     }
 
     return { subjects: subjectList, rankedRows: computed };
-  }, [students, results, selectedClassId, selectedExamId, selectedDepartment]);
+  }, [students, results, selectedClassId, selectedExamId, selectedDepartment, awardMode]);
 
   function handleDownloadCsv() {
     const classTitle = activeClass
       ? `${activeClass.name}${activeClass.section ? `-${activeClass.section}` : ""}`
       : "Class";
     const deptSuffix = selectedDepartment ? `_${selectedDepartment}` : "";
-    const examTitle = activeExam ? activeExam.name : "All_Exams";
 
-    const headers = [
-      "Position",
-      "Adm_No",
-      "Roll_No",
-      "Student_Name",
-      "Father_Name",
-      "Department",
-      ...subjects,
-      "Obtained_Marks",
-      "Total_Marks",
-      "Percentage",
-      "Grade",
-    ];
+    let csvContent = "";
+    let filename = "";
 
-    const csvRows = rankedRows.map((row) => [
-      `"${row.rank ? formatOrdinal(row.rank) : "—"}"`,
-      `"${(row.student.admission_no || "").replace(/"/g, '""')}"`,
-      `"${(row.student.roll_no || "").replace(/"/g, '""')}"`,
-      `"${(row.student.full_name || "Unnamed").replace(/"/g, '""')}"`,
-      `"${(row.student.father_name || row.student.guardian_name || "—").replace(/"/g, '""')}"`,
-      `"${(row.student.department || "—").replace(/"/g, '""')}"`,
-      ...subjects.map((subj) =>
-        row.subjectScores[subj] ? String(row.subjectScores[subj].obtained) : "—"
-      ),
-      String(row.totalObtained),
-      String(row.totalMax),
-      row.hasMarks ? `${row.percentage.toFixed(1)}%` : "—",
-      `"${row.grade}"`,
-    ]);
+    if (awardMode === "general") {
+      const lines: string[] = [
+        `"${institutionName.replace(/"/g, '""')}"`,
+        `"AWARD LIST"`,
+        `"CLASS: ${classTitle.replace(/"/g, '""')}${selectedDepartment ? ` (${selectedDepartment})` : ""}","Total Students: ${rankedRows.length}"`,
+        `"Roll No","Student Name","Father Name","","","",""`,
+        ...rankedRows.map((row) =>
+          [
+            `"${(row.student.roll_no || "").replace(/"/g, '""')}"`,
+            `"${(row.student.full_name || "").replace(/"/g, '""')}"`,
+            `"${(row.student.father_name || row.student.guardian_name || "").replace(/"/g, '""')}"`,
+            '""',
+            '""',
+            '""',
+            '""',
+          ].join(",")
+        ),
+      ];
+      csvContent = "\uFEFF" + lines.join("\n");
+      filename = `${institutionName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_${classTitle}${deptSuffix}_General_Award_List.csv`;
+    } else {
+      const examTitle = activeExam ? activeExam.name : "All_Exams";
+      const headers = [
+        "Position",
+        "Adm_No",
+        "Roll_No",
+        "Student_Name",
+        "Father_Name",
+        "Department",
+        ...subjects,
+        "Obtained_Marks",
+        "Total_Marks",
+        "Percentage",
+        "Grade",
+      ];
 
-    const csvContent =
-      "\uFEFF" + [headers.join(","), ...csvRows.map((r) => r.join(","))].join("\n");
+      const csvRows = rankedRows.map((row) => [
+        `"${row.rank ? formatOrdinal(row.rank) : "—"}"`,
+        `"${(row.student.admission_no || "").replace(/"/g, '""')}"`,
+        `"${(row.student.roll_no || "").replace(/"/g, '""')}"`,
+        `"${(row.student.full_name || "Unnamed").replace(/"/g, '""')}"`,
+        `"${(row.student.father_name || row.student.guardian_name || "—").replace(/"/g, '""')}"`,
+        `"${(row.student.department || "—").replace(/"/g, '""')}"`,
+        ...subjects.map((subj) =>
+          row.subjectScores[subj] ? String(row.subjectScores[subj].obtained) : "—"
+        ),
+        String(row.totalObtained),
+        String(row.totalMax),
+        row.hasMarks ? `${row.percentage.toFixed(1)}%` : "—",
+        `"${row.grade}"`,
+      ]);
+
+      csvContent =
+        "\uFEFF" + [headers.join(","), ...csvRows.map((r) => r.join(","))].join("\n");
+      filename = `${institutionName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_${classTitle}${deptSuffix}_${examTitle}_Exam_Award_List.csv`;
+    }
+
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${institutionName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_${classTitle}${deptSuffix}_${examTitle}_Award_List.csv`;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  function handleDownloadGeneralPortraitPdf() {
+    const classTitle = activeClass
+      ? `${activeClass.name}${activeClass.section ? ` (${activeClass.section})` : ""}`
+      : "Selected Class";
+    const deptLabel = selectedDepartment ? `   |   Department: ${selectedDepartment}` : "";
+    const cleanFilename = `${institutionName}_${classTitle}${selectedDepartment ? `_${selectedDepartment}` : ""}_General_Award_List`
+      .replace(/[^a-zA-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+
+    const ROWS_PER_PAGE = 29;
+    const width = 1190; // A4 Portrait 2x resolution
+    const height = 1684;
+    const marginX = 48;
+    const tableW = width - marginX * 2;
+    const rowHeight = 43;
+    const tableTop = 232;
+    const tableHeaderHeight = 52;
+    const totalPages = Math.max(1, Math.ceil(rankedRows.length / ROWS_PER_PAGE));
+
+    const colWidths = [
+      Math.round(tableW * 0.11), // Roll No
+      Math.round(tableW * 0.27), // Student Name
+      Math.round(tableW * 0.24), // Father Name
+      Math.round(tableW * 0.095), // Blank 1
+      Math.round(tableW * 0.095), // Blank 2
+      Math.round(tableW * 0.095), // Blank 3
+      tableW -
+        (Math.round(tableW * 0.11) +
+          Math.round(tableW * 0.27) +
+          Math.round(tableW * 0.24) +
+          Math.round(tableW * 0.095) * 3), // Blank 4
+    ];
+    const colXs: number[] = [];
+    let rx = marginX;
+    for (const cw of colWidths) {
+      colXs.push(rx);
+      rx += cw;
+    }
+
+    const canvases: HTMLCanvasElement[] = [];
+
+    for (let pageIdx = 0; pageIdx < totalPages; pageIdx++) {
+      const slice = rankedRows.slice(
+        pageIdx * ROWS_PER_PAGE,
+        (pageIdx + 1) * ROWS_PER_PAGE
+      );
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = "#b68d40";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(14, 14, width - 28, height - 28);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#2b2115";
+      ctx.font = "900 38px Georgia, 'Times New Roman', serif";
+      ctx.fillText(institutionName.toUpperCase(), width / 2, 82);
+
+      const badgeW = 240;
+      const badgeH = 38;
+      ctx.fillStyle = "#2b2115";
+      ctx.fillRect(width / 2 - badgeW / 2, 102, badgeW, badgeH);
+      ctx.strokeStyle = "#b68d40";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(width / 2 - badgeW / 2, 102, badgeW, badgeH);
+      ctx.fillStyle = "#f4dfad";
+      ctx.font = "800 19px system-ui, -apple-system, sans-serif";
+      ctx.fillText("AWARD LIST", width / 2, 128);
+
+      ctx.fillStyle = "#7d5b1b";
+      ctx.font = "800 22px system-ui, -apple-system, sans-serif";
+      ctx.fillText(`CLASS: ${classTitle.toUpperCase()}${deptLabel}`, width / 2, 172);
+
+      ctx.fillStyle = "#5c4d3c";
+      ctx.font = "600 15px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `Total Students: ${rankedRows.length}   |   Date: _________________`,
+        width / 2,
+        202
+      );
+
+      // Table Header
+      ctx.fillStyle = "#f7f2e7";
+      ctx.fillRect(marginX, tableTop, tableW, tableHeaderHeight);
+      ctx.strokeStyle = "#b68d40";
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(marginX, tableTop, tableW, tableHeaderHeight);
+
+      const headers = ["Roll No", "Student Name", "Father Name", "", "", "", ""];
+      ctx.fillStyle = "#2b2115";
+      ctx.font = "800 15px system-ui, -apple-system, sans-serif";
+      for (let c = 0; c < headers.length; c++) {
+        if (c > 0) {
+          ctx.beginPath();
+          ctx.moveTo(colXs[c], tableTop);
+          ctx.lineTo(colXs[c], tableTop + tableHeaderHeight);
+          ctx.stroke();
+        }
+        if (headers[c]) {
+          ctx.textAlign = c === 0 ? "center" : "left";
+          ctx.fillText(
+            headers[c],
+            c === 0 ? colXs[c] + colWidths[c] / 2 : colXs[c] + 10,
+            tableTop + 32
+          );
+        }
+      }
+
+      // Rows
+      let y = tableTop + tableHeaderHeight;
+      slice.forEach((row, rIdx) => {
+        if (rIdx % 2 === 1) {
+          ctx.fillStyle = "#fcfaf5";
+          ctx.fillRect(marginX, y, tableW, rowHeight);
+        }
+        ctx.strokeStyle = "#d9ccb4";
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(marginX, y, tableW, rowHeight);
+        for (let c = 1; c < colXs.length; c++) {
+          ctx.beginPath();
+          ctx.moveTo(colXs[c], y);
+          ctx.lineTo(colXs[c], y + rowHeight);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = "#7d5b1b";
+        ctx.textAlign = "center";
+        ctx.font = "800 15px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          (row.student.roll_no || "").slice(0, 12),
+          colXs[0] + colWidths[0] / 2,
+          y + 27
+        );
+
+        ctx.fillStyle = "#2b2115";
+        ctx.textAlign = "left";
+        ctx.font = "700 14.5px system-ui, -apple-system, sans-serif";
+        ctx.fillText((row.student.full_name || "Unnamed").slice(0, 26), colXs[1] + 10, y + 27);
+
+        ctx.fillStyle = "#4a3b28";
+        ctx.font = "500 14px system-ui, -apple-system, sans-serif";
+        ctx.fillText(
+          (row.student.father_name || row.student.guardian_name || "").slice(0, 23),
+          colXs[2] + 10,
+          y + 27
+        );
+        y += rowHeight;
+      });
+
+      const footerY = height - 86;
+      ctx.strokeStyle = "#e6d7b8";
+      ctx.beginPath();
+      ctx.moveTo(marginX, footerY);
+      ctx.lineTo(width - marginX, footerY);
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#5c4d3c";
+      ctx.font = "600 14px system-ui, -apple-system, sans-serif";
+      ctx.fillText("Class Teacher Signature: ______________________", marginX, footerY + 34);
+      ctx.textAlign = "right";
+      ctx.fillText(
+        `Page ${pageIdx + 1} of ${totalPages}  •  ${classTitle}`,
+        width - marginX,
+        footerY + 34
+      );
+
+      canvases.push(canvas);
+    }
+
+    // Export multi-page A4 Portrait PDF
+    const encoder = new TextEncoder();
+    const parts: Uint8Array[] = [];
+    const offsets: number[] = [];
+    let pos = 0;
+    const pushBytes = (b: Uint8Array) => {
+      parts.push(b);
+      pos += b.length;
+    };
+    const pushText = (s: string) => pushBytes(encoder.encode(s));
+    const startObj = (n: number) => {
+      offsets[n] = pos;
+      pushText(`${n} 0 obj\n`);
+    };
+
+    const pdfW = 595;
+    const pdfH = 842;
+    pushText("%PDF-1.4\n");
+    const kidsRefs = canvases.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
+    startObj(1);
+    pushText(`<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
+    startObj(2);
+    pushText(`<< /Type /Pages /Kids [${kidsRefs}] /Count ${canvases.length} >>\nendobj\n`);
+
+    canvases.forEach((canvas, i) => {
+      const pObj = 3 + i * 3;
+      const iObj = pObj + 1;
+      const cObj = pObj + 2;
+      const base64 = canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
+      const bin = atob(base64);
+      const imgBytes = new Uint8Array(bin.length);
+      for (let j = 0; j < bin.length; j++) imgBytes[j] = bin.charCodeAt(j);
+
+      startObj(pObj);
+      pushText(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im${i} ${iObj} 0 R >> >> /Contents ${cObj} 0 R >>\nendobj\n`
+      );
+      startObj(iObj);
+      pushText(
+        `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
+      );
+      pushBytes(imgBytes);
+      pushText("\nendstream\nendobj\n");
+      const stream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im${i} Do\nQ\n`;
+      startObj(cObj);
+      pushText(`<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`);
+    });
+
+    const totalObjs = 2 + canvases.length * 3 + 1;
+    const xrefStart = pos;
+    const pad = (n: number) => String(n).padStart(10, "0");
+    pushText(`xref\n0 ${totalObjs}\n0000000000 65535 f \n`);
+    for (let i = 1; i < totalObjs; i++) pushText(`${pad(offsets[i] || 0)} 00000 n \n`);
+    pushText(`trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`);
+
+    const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
+    const pdfBytes = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const p of parts) {
+      pdfBytes.set(p, offset);
+      offset += p.length;
+    }
+
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${cleanFilename}.pdf`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -354,6 +650,11 @@ export default function ClassAwardList({
   }
 
   function handleDownloadLandscapeAwardPdf() {
+    if (awardMode === "general") {
+      handleDownloadGeneralPortraitPdf();
+      return;
+    }
+
     const classTitle = activeClass
       ? `${activeClass.name}${activeClass.section ? ` (${activeClass.section})` : ""}`
       : "Selected Class";
@@ -361,7 +662,7 @@ export default function ClassAwardList({
     const examTitle = activeExam
       ? `${activeExam.name.toUpperCase()} — CLASS AWARD LIST`
       : "OFFICIAL CLASS AWARD LIST";
-    const cleanFilename = `${institutionName}_${classTitle}${selectedDepartment ? `_${selectedDepartment}` : ""}_Award_List`
+    const cleanFilename = `${institutionName}_${classTitle}${selectedDepartment ? `_${selectedDepartment}` : ""}_Exam_Award_List`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -491,11 +792,7 @@ export default function ClassAwardList({
 
         ctx.fillStyle = "#2c5282";
         ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
-        ctx.fillText(
-          (row.student.department || "—").slice(0, 14),
-          445,
-          y + 22
-        );
+        ctx.fillText((row.student.department || "—").slice(0, 14), 445, y + 22);
 
         subjects.forEach((subj, idx) => {
           const x = 32 + fixedLeftWidth + idx * subjStep;
@@ -628,15 +925,20 @@ export default function ClassAwardList({
       >
         <div>
           <div style={eyebrowStyle}>
-            <Trophy size={13} /> CLASS-WISE MERIT & AWARD LIST
+            <Trophy size={13} />{" "}
+            {awardMode === "exam"
+              ? "EXAM-BASED MERIT & AWARD LIST"
+              : "GENERAL USE AWARD LIST (BLANK COLUMNS)"}
           </div>
           <h2 style={headingStyle}>
             {activeClass
-              ? `${activeClass.name}${activeClass.section ? ` (${activeClass.section})` : ""}${selectedDepartment ? ` · ${selectedDepartment}` : ""} — Class Award List`
+              ? `${activeClass.name}${activeClass.section ? ` (${activeClass.section})` : ""}${selectedDepartment ? ` · ${selectedDepartment}` : ""} — ${awardMode === "exam" ? "Exam Award List" : "General Award List"}`
               : "Select a Class to View Award List"}
           </h2>
           <p style={subStyle}>
-            Automatically ranks students by total obtained marks, subject scores, percentage, and position.
+            {awardMode === "exam"
+              ? "Automatically ranks students by total obtained marks, subject scores, percentage, and position."
+              : "Clean printable Roll No, Student Name, Father Name + 4 empty columns (no headings or dots) for general use."}
           </p>
         </div>
 
@@ -655,7 +957,8 @@ export default function ClassAwardList({
             disabled={rankedRows.length === 0}
             style={pdfBtn}
           >
-            <FileDown size={15} /> Award List PDF
+            <FileDown size={15} />{" "}
+            {awardMode === "exam" ? "Exam Award PDF" : "General Award PDF"}
           </button>
           <button
             type="button"
@@ -671,6 +974,24 @@ export default function ClassAwardList({
             </button>
           )}
         </div>
+      </div>
+
+      {/* MODE SWITCHER: EXAM-BASED vs GENERAL USE */}
+      <div className="no-print" style={modeBarStyle}>
+        <button
+          type="button"
+          onClick={() => setAwardMode("exam")}
+          style={awardMode === "exam" ? modeBtnActiveExam : modeBtnInactive}
+        >
+          <Trophy size={15} /> Exam-Based Award List
+        </button>
+        <button
+          type="button"
+          onClick={() => setAwardMode("general")}
+          style={awardMode === "general" ? modeBtnActiveGeneral : modeBtnInactive}
+        >
+          <FileText size={15} /> General Use (4 Blank Columns)
+        </button>
       </div>
 
       {/* CLASS, DEPARTMENT & EXAMINATION SELECTORS */}
@@ -707,25 +1028,35 @@ export default function ClassAwardList({
           </select>
         </label>
 
-        <label style={labelStyle}>
-          Examination Term
-          <select
-            value={selectedExamId}
-            onChange={(e) => setSelectedExamId(e.target.value)}
-            style={inputStyle}
-          >
-            <option value="">All Examinations Combined</option>
-            {examinations.map((exam) => (
-              <option key={exam.id} value={exam.id}>
-                {exam.name} {exam.academic_year ? `(${exam.academic_year})` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+        {awardMode === "exam" && (
+          <label style={labelStyle}>
+            Examination Term
+            <select
+              value={selectedExamId}
+              onChange={(e) => setSelectedExamId(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">All Examinations Combined</option>
+              {examinations.map((exam) => (
+                <option key={exam.id} value={exam.id}>
+                  {exam.name} {exam.academic_year ? `(${exam.academic_year})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
       {errorMsg && (
-        <div style={{ padding: "12px", borderRadius: 10, background: "#fff4f4", color: "#9e2626", fontSize: 13 }}>
+        <div
+          style={{
+            padding: "12px",
+            borderRadius: 10,
+            background: "#fff4f4",
+            color: "#9e2626",
+            fontSize: 13,
+          }}
+        >
           {errorMsg}
         </div>
       )}
@@ -735,14 +1066,69 @@ export default function ClassAwardList({
       ) : !selectedClassId ? (
         <div style={{ padding: "24px", textAlign: "center", color: "#7a6850" }}>
           <Award size={28} color="#b68d40" style={{ marginBottom: 6 }} />
-          <p style={{ margin: 0, fontWeight: 600 }}>Please select a class above to display its award list.</p>
+          <p style={{ margin: 0, fontWeight: 600 }}>
+            Please select a class above to display its award list.
+          </p>
         </div>
       ) : rankedRows.length === 0 ? (
         <div style={{ padding: "24px", textAlign: "center", color: "#7a6850" }}>
-          <p style={{ margin: 0, fontWeight: 600 }}>No students found matching the selected filters.</p>
+          <p style={{ margin: 0, fontWeight: 600 }}>
+            No students found matching the selected filters.
+          </p>
+        </div>
+      ) : awardMode === "general" ? (
+        /* GENERAL USE TABLE: Roll No | Student Name | Father Name | 4 Empty Columns */
+        <div
+          style={{
+            width: "100%",
+            overflowX: "auto",
+            border: "1px solid #eadec6",
+            borderRadius: 12,
+          }}
+        >
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 680 }}>
+            <thead>
+              <tr style={{ background: "#f7f2e7" }}>
+                <th style={{ ...thStyle, width: "11%", textAlign: "center" }}>Roll No</th>
+                <th style={{ ...thStyle, width: "27%" }}>Student Name</th>
+                <th style={{ ...thStyle, width: "24%" }}>Father Name</th>
+                <th style={{ ...thStyle, width: "9.5%", borderLeft: "1px solid #e4d7be" }} />
+                <th style={{ ...thStyle, width: "9.5%", borderLeft: "1px solid #e4d7be" }} />
+                <th style={{ ...thStyle, width: "9.5%", borderLeft: "1px solid #e4d7be" }} />
+                <th style={{ ...thStyle, width: "9.5%", borderLeft: "1px solid #e4d7be" }} />
+              </tr>
+            </thead>
+            <tbody>
+              {rankedRows.map((row) => (
+                <tr key={row.student.id} style={{ background: "#ffffff" }}>
+                  <td style={{ ...tdStyle, textAlign: "center", fontWeight: 800, color: "#7d5b1b" }}>
+                    {row.student.roll_no || ""}
+                  </td>
+                  <td style={{ ...tdStyle, fontWeight: 700 }}>
+                    {row.student.full_name || "Unnamed Student"}
+                  </td>
+                  <td style={tdStyle}>
+                    {row.student.father_name || row.student.guardian_name || ""}
+                  </td>
+                  <td style={{ ...tdStyle, borderLeft: "1px solid #f0e8d8" }} />
+                  <td style={{ ...tdStyle, borderLeft: "1px solid #f0e8d8" }} />
+                  <td style={{ ...tdStyle, borderLeft: "1px solid #f0e8d8" }} />
+                  <td style={{ ...tdStyle, borderLeft: "1px solid #f0e8d8" }} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ) : (
-        <div style={{ width: "100%", overflowX: "auto", border: "1px solid #eadec6", borderRadius: 12 }}>
+        /* EXAM-BASED TABLE */
+        <div
+          style={{
+            width: "100%",
+            overflowX: "auto",
+            border: "1px solid #eadec6",
+            borderRadius: 12,
+          }}
+        >
           <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 780 }}>
             <thead>
               <tr style={{ background: "#f7f2e7" }}>
@@ -822,7 +1208,9 @@ export default function ClassAwardList({
                           {sc ? (
                             <span>
                               <strong>{sc.obtained}</strong>
-                              <span style={{ color: "#8c7a64", fontSize: 11.5 }}>/{sc.total}</span>
+                              <span style={{ color: "#8c7a64", fontSize: 11.5 }}>
+                                /{sc.total}
+                              </span>
                             </span>
                           ) : (
                             <span style={{ color: "#a0907a" }}>—</span>
@@ -841,7 +1229,11 @@ export default function ClassAwardList({
                     </td>
                     <td style={tdStyle}>
                       {row.hasMarks ? (
-                        <strong style={{ color: row.percentage >= 50 ? "#1e5b3f" : "#9e2626" }}>
+                        <strong
+                          style={{
+                            color: row.percentage >= 50 ? "#1e5b3f" : "#9e2626",
+                          }}
+                        >
                           {row.percentage.toFixed(1)}%
                         </strong>
                       ) : (
@@ -897,6 +1289,55 @@ const subStyle: React.CSSProperties = {
   margin: 0,
   fontSize: 13,
   color: "#6d5c46",
+};
+
+const modeBarStyle: React.CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: 8,
+  marginBottom: 12,
+};
+
+const modeBtnActiveExam: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 7,
+  padding: "9px 14px",
+  borderRadius: 10,
+  border: "1.5px solid #1e3a63",
+  background: "#1e3a63",
+  color: "#ffffff",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+};
+
+const modeBtnActiveGeneral: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 7,
+  padding: "9px 14px",
+  borderRadius: 10,
+  border: "1.5px solid #8f6922",
+  background: "#2b2115",
+  color: "#f4dfad",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+};
+
+const modeBtnInactive: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 7,
+  padding: "9px 14px",
+  borderRadius: 10,
+  border: "1px solid #dccfb8",
+  background: "#faf6ed",
+  color: "#5c4d3c",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
 };
 
 const selectorBarStyle: React.CSSProperties = {
