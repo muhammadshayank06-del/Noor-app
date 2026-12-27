@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
@@ -61,6 +61,16 @@ type Payment = {
   payment_method: string;
   receipt_no: string;
   payment_date: string;
+};
+
+type StudentFeeSummary = {
+  studentId: string;
+  student: Student | undefined;
+  records: FeeRecord[];
+  totalBilled: number;
+  totalPaid: number;
+  totalBalance: number;
+  overallStatus: "paid" | "partial" | "unpaid";
 };
 
 type SlipItem = {
@@ -176,6 +186,33 @@ function extractErrorMessage(err: unknown, fallback: string): string {
     if (msg) return `${msg}${details}`;
   }
   return fallback;
+}
+
+async function fetchAllFeeRecords(
+  institutionId: string,
+  client: NonNullable<typeof supabase>
+) {
+  const allRows: Array<Record<string, unknown>> = [];
+  const pageSize = 1000;
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await client
+      .from("fee_records")
+      .select("*")
+      .eq("institution_id", institutionId)
+      .order("created_at", { ascending: false })
+      .range(from, from + pageSize - 1);
+
+    if (error) return { data: null, error };
+    if (!data || data.length === 0) break;
+
+    allRows.push(...(data as Array<Record<string, unknown>>));
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return { data: allRows, error: null };
 }
 
 const ZAMORA_FEES_CSS = `
@@ -404,8 +441,8 @@ const ZAMORA_FEES_CSS = `
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 32px;
-    padding: 4px 10px;
+    min-height: 28px;
+    padding: 3px 9px;
     border: 1px solid #fecdd3;
     border-radius: 8px;
     background: #fff1f2;
@@ -425,8 +462,8 @@ const ZAMORA_FEES_CSS = `
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 34px;
-    padding: 5px 11px;
+    min-height: 32px;
+    padding: 4px 10px;
     border: 1px solid #16803c;
     border-radius: 9px;
     background: linear-gradient(135deg, #25d366, #128c7e);
@@ -894,6 +931,15 @@ const ZAMORA_FEES_CSS = `
     font-weight: 800;
   }
 
+  /* Expanded History Sub-card (Mobile) */
+  .zf-mobile-history-card {
+    padding: 10px 12px;
+    margin-top: 8px;
+    border: 1px solid #e5d8be;
+    border-radius: 10px;
+    background: #faf6ed;
+  }
+
   /* Status Pills */
   .zf-status-pill {
     display: inline-flex;
@@ -1110,6 +1156,9 @@ export default function FeesPage() {
     "all" | "unpaid" | "partial" | "paid"
   >("all");
   const [defaultersOnly, setDefaultersOnly] = useState(false);
+  const [expandedStudentId, setExpandedStudentId] = useState<string | null>(
+    null
+  );
 
   // Single Fee Record States
   const [studentId, setStudentId] = useState("");
@@ -1193,11 +1242,7 @@ export default function FeesPage() {
           .eq("institution_id", institutionId)
           .order("full_name"),
 
-        client
-          .from("fee_records")
-          .select("*")
-          .eq("institution_id", institutionId)
-          .order("created_at", { ascending: false }),
+        fetchAllFeeRecords(institutionId, client),
 
         client
           .from("fee_payments")
@@ -1285,47 +1330,51 @@ export default function FeesPage() {
     setPayments(loadedPayments);
 
     let balanceError = "";
-
-    const balanceEntries = await Promise.all(
-      loadedRecords.map(async (record) => {
-        const { data, error } = await client.rpc("get_fee_balance", {
-          p_fee_record_id: record.id,
-        });
-
-        if (error) {
-          balanceError = error.message;
-          return [record.id, null] as const;
-        }
-
-        const rawResult = Array.isArray(data) ? data[0] : data;
-        const result = rawResult as Balance | null;
-
-        if (!result) {
-          balanceError = "Balance function returned no data.";
-          return [record.id, null] as const;
-        }
-
-        return [
-          record.id,
-          {
-            original_fee: Number(result.original_fee),
-            total_fines: Number(result.total_fines),
-            total_discounts: Number(result.total_discounts),
-            total_payments: Number(result.total_payments),
-            total_due: Number(result.total_due),
-            balance: Number(result.balance),
-          },
-        ] as const;
-      })
-    );
-
     const balanceMap: Record<string, Balance> = {};
 
-    balanceEntries.forEach(([id, balance]) => {
-      if (balance) {
-        balanceMap[id] = balance;
-      }
-    });
+    // Fetch balances in safe chunks to avoid overwhelming browser/network
+    const chunkSize = 40;
+    for (let i = 0; i < loadedRecords.length; i += chunkSize) {
+      const chunk = loadedRecords.slice(i, i + chunkSize);
+      const entries = await Promise.all(
+        chunk.map(async (record) => {
+          const { data, error } = await client.rpc("get_fee_balance", {
+            p_fee_record_id: record.id,
+          });
+
+          if (error) {
+            balanceError = error.message;
+            return [record.id, null] as const;
+          }
+
+          const rawResult = Array.isArray(data) ? data[0] : data;
+          const result = rawResult as Balance | null;
+
+          if (!result) {
+            balanceError = "Balance function returned no data.";
+            return [record.id, null] as const;
+          }
+
+          return [
+            record.id,
+            {
+              original_fee: Number(result.original_fee),
+              total_fines: Number(result.total_fines),
+              total_discounts: Number(result.total_discounts),
+              total_payments: Number(result.total_payments),
+              total_due: Number(result.total_due),
+              balance: Number(result.balance),
+            },
+          ] as const;
+        })
+      );
+
+      entries.forEach(([id, balance]) => {
+        if (balance) {
+          balanceMap[id] = balance;
+        }
+      });
+    }
 
     setBalances(balanceMap);
 
@@ -1440,6 +1489,7 @@ export default function FeesPage() {
     setFilterStatus("all");
     setSearchQuery("");
     setDefaultersOnly(false);
+    setExpandedStudentId(null);
     setStudentId("");
     setSelectedFeeId("");
     setReceiptPayment(null);
@@ -1509,7 +1559,7 @@ export default function FeesPage() {
 
     if (studentsToBill.length === 0) {
       setNotice(
-        `All ${eligibleStudents.length} active student(s) with a Monthly Fee already have a bill generated for "${cleanMonth}"! Click "2. Download Class Fee Slips" to get their slips.`
+        `All ${eligibleStudents.length} active student(s) with a Monthly Fee already have a bill generated for "${cleanMonth}"! Click "2. Download Slips" to get their slips.`
       );
       return;
     }
@@ -1662,7 +1712,6 @@ export default function FeesPage() {
 
     try {
       const idsToDelete = unpaidToDelete.map((r) => r.id);
-      // Chunk deletes in batches of 150 to keep URL lengths safe
       for (let i = 0; i < idsToDelete.length; i += 150) {
         const chunk = idsToDelete.slice(i, i + 150);
         const { error } = await client
@@ -1739,7 +1788,7 @@ export default function FeesPage() {
     await loadData(selectedInstitutionId, client);
   }
 
-  // --- QUICK COLLECT ACTION FROM TABLE ---
+  // --- QUICK COLLECT ACTION ---
   function handleQuickCollect(record: FeeRecord) {
     const due = getBalance(record.id).balance;
     setSelectedFeeId(record.id);
@@ -2439,58 +2488,90 @@ export default function FeesPage() {
     (st) => Number(st.monthly_fee || 0) > 0
   ).length;
 
-  const filteredRecords = records
-    .filter((record) => {
-      const st = getStudent(record.student_id);
-      const bal = getBalance(record.id);
+  const filteredRecords = records.filter((record) => {
+    const st = getStudent(record.student_id);
+    const bal = getBalance(record.id);
 
-      if (filterMonth) {
-        if (
-          deriveRecordMonthLabel(record).toLowerCase() !==
-          filterMonth.toLowerCase()
-        ) {
-          return false;
-        }
-      }
-
-      if (filterClassId && st?.class_id !== filterClassId) return false;
-
+    if (filterMonth) {
       if (
-        filterDepartment &&
-        (st?.department || "").trim().toLowerCase() !==
-          filterDepartment.trim().toLowerCase()
+        deriveRecordMonthLabel(record).toLowerCase() !==
+        filterMonth.toLowerCase()
       ) {
         return false;
       }
+    }
 
-      if (defaultersOnly && bal.balance <= 0) return false;
-      if (filterStatus !== "all" && record.status !== filterStatus) return false;
+    if (filterClassId && st?.class_id !== filterClassId) return false;
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const hay = [
-          st?.full_name,
-          st?.father_name,
-          st?.guardian_name,
-          st?.admission_no,
-          st?.roll_no,
-          record.receipt_no,
-          deriveRecordMonthLabel(record),
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
+    if (
+      filterDepartment &&
+      (st?.department || "").trim().toLowerCase() !==
+        filterDepartment.trim().toLowerCase()
+    ) {
+      return false;
+    }
+
+    if (defaultersOnly && bal.balance <= 0) return false;
+    if (filterStatus !== "all" && record.status !== filterStatus) return false;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const hay = [
+        st?.full_name,
+        st?.father_name,
+        st?.guardian_name,
+        st?.admission_no,
+        st?.roll_no,
+        record.receipt_no,
+        deriveRecordMonthLabel(record),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+
+    return true;
+  });
+
+  // Group all filtered records into 1 clean, expandable row per student
+  const studentSummaries: StudentFeeSummary[] = Object.values(
+    filteredRecords.reduce<Record<string, StudentFeeSummary>>((acc, record) => {
+      const bal = getBalance(record.id);
+      if (!acc[record.student_id]) {
+        acc[record.student_id] = {
+          studentId: record.student_id,
+          student: getStudent(record.student_id),
+          records: [],
+          totalBilled: 0,
+          totalPaid: 0,
+          totalBalance: 0,
+          overallStatus: "unpaid",
+        };
       }
 
-      return true;
-    })
-    .sort((a, b) => {
-      if (defaultersOnly) {
-        return getBalance(b.id).balance - getBalance(a.id).balance;
-      }
-      return 0;
-    });
+      const group = acc[record.student_id];
+      group.records.push(record);
+      group.totalBilled += Number(record.amount || 0);
+      group.totalPaid += Number(bal.total_payments || 0);
+      group.totalBalance += Number(bal.balance || 0);
+      return acc;
+    }, {})
+  )
+    .map((group) => ({
+      ...group,
+      overallStatus:
+        group.totalBalance <= 0
+          ? ("paid" as const)
+          : group.totalPaid > 0
+          ? ("partial" as const)
+          : ("unpaid" as const),
+    }))
+    .sort((a, b) =>
+      defaultersOnly
+        ? b.totalBalance - a.totalBalance
+        : (a.student?.full_name || "").localeCompare(b.student?.full_name || "")
+    );
 
   const selectedFee = records.find((record) => record.id === selectedFeeId);
   const selectedBalance = selectedFee ? getBalance(selectedFee.id).balance : 0;
@@ -2540,9 +2621,9 @@ export default function FeesPage() {
             Fee Management &amp; Monthly Slip Generator
           </h1>
           <p className="zf-subtitle">
-            Generate monthly fees in one click, safely undo mistakenly generated
-            months, download class-wise printable slips, send WhatsApp fee
-            reminders, and export Excel/CSV reports.
+            One clean ledger row per student with expandable monthly history,
+            one-click fee generation, safe wrong-month undo, printable slips,
+            WhatsApp reminders, and Excel/CSV export.
           </p>
         </div>
       </section>
@@ -2775,10 +2856,13 @@ export default function FeesPage() {
       <section className="zf-stats-grid no-print">
         <div className="zf-stat-card gold">
           <div>
-            <p className="zf-stat-label">Total Fee Records</p>
-            <p className="zf-stat-value">{loading ? "-" : records.length}</p>
+            <p className="zf-stat-label">Total Students Billed</p>
+            <p className="zf-stat-value">
+              {loading ? "-" : studentSummaries.length}
+            </p>
             <p className="zf-stat-sub">
-              Collection Rate: <strong>{collectionRate}%</strong>
+              Collection Rate: <strong>{collectionRate}%</strong> •{" "}
+              {records.length} bills
             </p>
           </div>
           <div className="zf-stat-icon gold">
@@ -2791,10 +2875,10 @@ export default function FeesPage() {
               strokeWidth="1.9"
               aria-hidden="true"
             >
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="16" y1="13" x2="8" y2="13" />
-              <line x1="16" y1="17" x2="8" y2="17" />
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
             </svg>
           </div>
         </div>
@@ -3144,16 +3228,17 @@ export default function FeesPage() {
         </section>
       )}
 
-      {/* FEE RECORDS SECTION */}
+      {/* STUDENT FEE LEDGER (1 ROW PER STUDENT + EXPANDABLE HISTORY) */}
       <section className="zf-list-card no-print">
         <div className="zf-list-head">
           <div>
             <h2 className="zf-panel-title">
-              Fee Records ({filteredRecords.length})
+              Student Fee Ledger ({studentSummaries.length} students)
             </h2>
             <p className="zf-panel-subtitle">
-              Current student fee bills, balances, WhatsApp reminders &amp;
-              quick actions.
+              Showing one combined row per student. Click{" "}
+              <strong>View History ▼</strong> to see all monthly bills, collect
+              fees, send reminders, or delete unpaid bills.
             </p>
           </div>
 
@@ -3244,6 +3329,7 @@ export default function FeesPage() {
               setFilterDepartment("");
               setFilterStatus("all");
               setDefaultersOnly(false);
+              setExpandedStudentId(null);
             }}
           >
             Clear Filters
@@ -3286,146 +3372,273 @@ export default function FeesPage() {
 
         {loading ? (
           <p className="zf-empty-msg">Loading fee records...</p>
-        ) : filteredRecords.length === 0 ? (
+        ) : studentSummaries.length === 0 ? (
           <p className="zf-empty-msg">
-            No fee records match your current search or filters.
+            No students match your current search or filters.
           </p>
         ) : (
           <>
-            {/* DESKTOP TABLE */}
+            {/* DESKTOP TABLE (1 ROW PER STUDENT) */}
             <div className="zf-desktop-table-wrap">
               <table className="zf-table">
                 <thead>
                   <tr>
                     <th>Student</th>
-                    <th>Month</th>
-                    <th>Fee</th>
-                    <th>Paid</th>
-                    <th>Prev. Bal</th>
-                    <th>Due</th>
+                    <th>Bills</th>
+                    <th>Total Billed</th>
+                    <th>Total Paid</th>
+                    <th>Total Due</th>
                     <th>Status</th>
-                    <th>Actions</th>
+                    <th>History</th>
                   </tr>
                 </thead>
 
                 <tbody>
-                  {filteredRecords.map((record) => {
-                    const balance = getBalance(record.id);
-                    const prevBalance = getPreviousBalance(record);
-                    const mLabel = deriveRecordMonthLabel(record);
-                    const st = getStudent(record.student_id);
-                    const isUnpaidOnly =
-                      record.status === "unpaid" && balance.total_payments <= 0;
+                  {studentSummaries.map((group) => {
+                    const isOpen = expandedStudentId === group.studentId;
+                    const st = group.student;
 
                     return (
-                      <tr key={record.id}>
-                        <td>
-                          <div style={{ fontWeight: 700 }}>
-                            {studentName(record.student_id)}
-                          </div>
-                          <div style={{ fontSize: 11.5, color: "#7d798a" }}>
-                            {classLabel(st?.class_id || null)}
-                            {record.receipt_no ? ` • ${record.receipt_no}` : ""}
-                          </div>
-                          {st?.department && (
-                            <span className="zf-dept-badge">
-                              {st.department}
+                      <Fragment key={group.studentId}>
+                        <tr>
+                          <td>
+                            <div style={{ fontWeight: 800 }}>
+                              {studentName(group.studentId)}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: "#7d798a" }}>
+                              {classLabel(st?.class_id || null)}
+                              {st?.father_name
+                                ? ` • S/O ${st.father_name}`
+                                : ""}
+                            </div>
+                            {st?.department && (
+                              <span className="zf-dept-badge">
+                                {st.department}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <strong>{group.records.length}</strong>{" "}
+                            {group.records.length === 1 ? "month" : "months"}
+                          </td>
+                          <td>{money(group.totalBilled)}</td>
+                          <td style={{ color: "#2b7556", fontWeight: 700 }}>
+                            {money(group.totalPaid)}
+                          </td>
+                          <td style={{ fontWeight: 800 }}>
+                            {money(group.totalBalance)}
+                          </td>
+                          <td>
+                            <span
+                              className={`zf-status-pill ${group.overallStatus}`}
+                            >
+                              {group.overallStatus}
                             </span>
-                          )}
-                        </td>
-                        <td>
-                          <div>{mLabel || "—"}</div>
-                          <div style={{ fontSize: 11, color: "#85899b" }}>
-                            Due: {record.due_date || "—"}
-                          </div>
-                        </td>
-                        <td>{money(record.amount)}</td>
-                        <td style={{ color: "#2b7556", fontWeight: 700 }}>
-                          {money(balance.total_payments)}
-                        </td>
-                        <td
-                          style={{
-                            color: prevBalance > 0 ? "#ba642d" : "#85899b",
-                            fontWeight: prevBalance > 0 ? 700 : 400,
-                          }}
-                        >
-                          {prevBalance > 0 ? money(prevBalance) : "—"}
-                        </td>
-                        <td style={{ fontWeight: 800 }}>
-                          {money(balance.balance)}
-                        </td>
-                        <td>
-                          <span className={`zf-status-pill ${record.status}`}>
-                            {record.status}
-                          </span>
-                        </td>
-                        <td>
-                          <div
-                            style={{
-                              display: "flex",
-                              flexWrap: "wrap",
-                              gap: 6,
-                              alignItems: "center",
-                            }}
-                          >
-                            {balance.balance > 0 && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="zf-btn-outline"
-                                  style={{ minHeight: 32, padding: "4px 10px" }}
-                                  onClick={() => handleQuickCollect(record)}
-                                >
-                                  Collect
-                                </button>
-                                <button
-                                  type="button"
-                                  className="zf-btn-whatsapp"
-                                  style={{ minHeight: 32, padding: "4px 9px" }}
-                                  onClick={() =>
-                                    handleSendReminderWhatsApp(record)
-                                  }
-                                >
-                                  Remind
-                                </button>
-                              </>
-                            )}
-                            {isUnpaidOnly && (
-                              <button
-                                type="button"
-                                className="zf-btn-danger-sm"
-                                onClick={() =>
-                                  void handleDeleteSingleRecord(record)
-                                }
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="zf-btn-outline"
+                              style={{ minHeight: 32, padding: "4px 10px" }}
+                              onClick={() =>
+                                setExpandedStudentId(
+                                  isOpen ? null : group.studentId
+                                )
+                              }
+                            >
+                              {isOpen ? "Hide History ▲" : "View History ▼"}
+                            </button>
+                          </td>
+                        </tr>
+
+                        {isOpen && (
+                          <tr>
+                            <td
+                              colSpan={7}
+                              style={{
+                                background: "#faf6ed",
+                                padding: "14px 18px",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 800,
+                                  marginBottom: 8,
+                                  color: "#5c576b",
+                                }}
                               >
-                                Delete
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
+                                All Monthly Fee Records for{" "}
+                                {st?.full_name || "Student"}
+                              </div>
+                              <table
+                                style={{
+                                  width: "100%",
+                                  borderCollapse: "collapse",
+                                  fontSize: 12.5,
+                                }}
+                              >
+                                <thead>
+                                  <tr
+                                    style={{
+                                      borderBottom: "1px solid #dfd3bd",
+                                      color: "#8b734b",
+                                    }}
+                                  >
+                                    <th style={{ padding: "6px 8px" }}>
+                                      Month
+                                    </th>
+                                    <th style={{ padding: "6px 8px" }}>
+                                      Bill No
+                                    </th>
+                                    <th style={{ padding: "6px 8px" }}>
+                                      Due Date
+                                    </th>
+                                    <th style={{ padding: "6px 8px" }}>Fee</th>
+                                    <th style={{ padding: "6px 8px" }}>Paid</th>
+                                    <th style={{ padding: "6px 8px" }}>
+                                      Balance
+                                    </th>
+                                    <th style={{ padding: "6px 8px" }}>
+                                      Status
+                                    </th>
+                                    <th style={{ padding: "6px 8px" }}>
+                                      Actions
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {group.records.map((rec) => {
+                                    const recBal = getBalance(rec.id);
+                                    const isUnpaidOnly =
+                                      rec.status === "unpaid" &&
+                                      recBal.total_payments <= 0;
+
+                                    return (
+                                      <tr
+                                        key={rec.id}
+                                        style={{
+                                          borderBottom: "1px solid #efe7d8",
+                                        }}
+                                      >
+                                        <td style={{ padding: "7px 8px" }}>
+                                          {deriveRecordMonthLabel(rec) || "—"}
+                                        </td>
+                                        <td style={{ padding: "7px 8px" }}>
+                                          {rec.receipt_no || "—"}
+                                        </td>
+                                        <td style={{ padding: "7px 8px" }}>
+                                          {rec.due_date || "—"}
+                                        </td>
+                                        <td style={{ padding: "7px 8px" }}>
+                                          {money(rec.amount)}
+                                        </td>
+                                        <td
+                                          style={{
+                                            padding: "7px 8px",
+                                            color: "#2b7556",
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          {money(recBal.total_payments)}
+                                        </td>
+                                        <td
+                                          style={{
+                                            padding: "7px 8px",
+                                            fontWeight: 800,
+                                          }}
+                                        >
+                                          {money(recBal.balance)}
+                                        </td>
+                                        <td style={{ padding: "7px 8px" }}>
+                                          <span
+                                            className={`zf-status-pill ${rec.status}`}
+                                          >
+                                            {rec.status}
+                                          </span>
+                                        </td>
+                                        <td style={{ padding: "7px 8px" }}>
+                                          <div
+                                            style={{
+                                              display: "flex",
+                                              gap: 6,
+                                              flexWrap: "wrap",
+                                            }}
+                                          >
+                                            {recBal.balance > 0 && (
+                                              <>
+                                                <button
+                                                  type="button"
+                                                  className="zf-btn-outline"
+                                                  style={{
+                                                    minHeight: 28,
+                                                    padding: "2px 9px",
+                                                  }}
+                                                  onClick={() =>
+                                                    handleQuickCollect(rec)
+                                                  }
+                                                >
+                                                  Collect
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className="zf-btn-whatsapp"
+                                                  style={{
+                                                    minHeight: 28,
+                                                    padding: "2px 9px",
+                                                  }}
+                                                  onClick={() =>
+                                                    handleSendReminderWhatsApp(
+                                                      rec
+                                                    )
+                                                  }
+                                                >
+                                                  Remind
+                                                </button>
+                                              </>
+                                            )}
+                                            {isUnpaidOnly && (
+                                              <button
+                                                type="button"
+                                                className="zf-btn-danger-sm"
+                                                onClick={() =>
+                                                  void handleDeleteSingleRecord(
+                                                    rec
+                                                  )
+                                                }
+                                              >
+                                                Delete
+                                              </button>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                 </tbody>
               </table>
             </div>
 
-            {/* MOBILE CARDS */}
+            {/* MOBILE CARDS (1 CARD PER STUDENT) */}
             <div className="zf-mobile-list">
-              {filteredRecords.map((record) => {
-                const balance = getBalance(record.id);
-                const prevBalance = getPreviousBalance(record);
-                const mLabel = deriveRecordMonthLabel(record);
-                const st = getStudent(record.student_id);
-                const isUnpaidOnly =
-                  record.status === "unpaid" && balance.total_payments <= 0;
+              {studentSummaries.map((group) => {
+                const isOpen = expandedStudentId === group.studentId;
+                const st = group.student;
 
                 return (
-                  <div key={record.id} className="zf-mobile-item">
+                  <div key={group.studentId} className="zf-mobile-item">
                     <div className="zf-mobile-top">
                       <div>
                         <p className="zf-student-title">
-                          {studentName(record.student_id)}
+                          {studentName(group.studentId)}
                         </p>
                         {st?.department && (
                           <span className="zf-dept-badge">
@@ -3434,86 +3647,142 @@ export default function FeesPage() {
                         )}
                         <p className="zf-mobile-meta">
                           {classLabel(st?.class_id || null)} •{" "}
-                          {mLabel ? `${mLabel} • ` : ""}Due:{" "}
-                          {record.due_date || "—"}
+                          {group.records.length}{" "}
+                          {group.records.length === 1 ? "month" : "months"}
                         </p>
                       </div>
-                      <span className={`zf-status-pill ${record.status}`}>
-                        {record.status}
+                      <span
+                        className={`zf-status-pill ${group.overallStatus}`}
+                      >
+                        {group.overallStatus}
                       </span>
                     </div>
 
                     <div className="zf-mobile-metrics">
                       <div>
-                        <span className="zf-metric-label">Fee</span>
+                        <span className="zf-metric-label">Total Billed</span>
                         <span className="zf-metric-val">
-                          {money(record.amount)}
+                          {money(group.totalBilled)}
                         </span>
                       </div>
                       <div>
-                        <span className="zf-metric-label">Paid</span>
+                        <span className="zf-metric-label">Total Paid</span>
                         <span
                           className="zf-metric-val"
                           style={{ color: "#2b7556" }}
                         >
-                          {money(balance.total_payments)}
+                          {money(group.totalPaid)}
                         </span>
                       </div>
-                      <div>
-                        <span className="zf-metric-label">Prev. Balance</span>
-                        <span
-                          className="zf-metric-val"
-                          style={{
-                            color: prevBalance > 0 ? "#ba642d" : "#85899b",
-                          }}
-                        >
-                          {prevBalance > 0 ? money(prevBalance) : "Rs. 0"}
+                      <div style={{ gridColumn: "1 / -1" }}>
+                        <span className="zf-metric-label">
+                          Total Balance Due
                         </span>
-                      </div>
-                      <div>
-                        <span className="zf-metric-label">This Due</span>
                         <span className="zf-metric-val">
-                          {money(balance.balance)}
+                          {money(group.totalBalance)}
                         </span>
                       </div>
                     </div>
 
-                    <div
-                      style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        gap: 8,
-                        marginTop: 10,
-                      }}
-                    >
-                      {balance.balance > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            className="zf-btn-outline"
-                            onClick={() => handleQuickCollect(record)}
-                          >
-                            Collect Fee
-                          </button>
-                          <button
-                            type="button"
-                            className="zf-btn-whatsapp"
-                            onClick={() => handleSendReminderWhatsApp(record)}
-                          >
-                            WhatsApp Reminder
-                          </button>
-                        </>
-                      )}
-                      {isUnpaidOnly && (
-                        <button
-                          type="button"
-                          className="zf-btn-danger-sm"
-                          onClick={() => void handleDeleteSingleRecord(record)}
-                        >
-                          Delete
-                        </button>
-                      )}
+                    <div style={{ marginTop: 10 }}>
+                      <button
+                        type="button"
+                        className="zf-btn-outline"
+                        style={{ width: "100%" }}
+                        onClick={() =>
+                          setExpandedStudentId(isOpen ? null : group.studentId)
+                        }
+                      >
+                        {isOpen
+                          ? "Hide Monthly History ▲"
+                          : `View All ${group.records.length} Monthly Bill(s) ▼`}
+                      </button>
                     </div>
+
+                    {isOpen && (
+                      <div style={{ marginTop: 10 }}>
+                        {group.records.map((rec) => {
+                          const recBal = getBalance(rec.id);
+                          const isUnpaidOnly =
+                            rec.status === "unpaid" &&
+                            recBal.total_payments <= 0;
+
+                          return (
+                            <div
+                              key={rec.id}
+                              className="zf-mobile-history-card"
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  gap: 8,
+                                }}
+                              >
+                                <strong style={{ fontSize: 13 }}>
+                                  {deriveRecordMonthLabel(rec) || "Bill"}
+                                </strong>
+                                <span
+                                  className={`zf-status-pill ${rec.status}`}
+                                >
+                                  {rec.status}
+                                </span>
+                              </div>
+                              <p className="zf-mobile-meta">
+                                Fee: {money(rec.amount)} • Paid:{" "}
+                                {money(recBal.total_payments)} • Due:{" "}
+                                <strong>{money(recBal.balance)}</strong>
+                              </p>
+                              <p className="zf-mobile-meta">
+                                Bill: {rec.receipt_no || "—"} • Due Date:{" "}
+                                {rec.due_date || "—"}
+                              </p>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  gap: 6,
+                                  marginTop: 8,
+                                }}
+                              >
+                                {recBal.balance > 0 && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="zf-btn-outline"
+                                      onClick={() => handleQuickCollect(rec)}
+                                    >
+                                      Collect Fee
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="zf-btn-whatsapp"
+                                      onClick={() =>
+                                        handleSendReminderWhatsApp(rec)
+                                      }
+                                    >
+                                      WhatsApp Remind
+                                    </button>
+                                  </>
+                                )}
+                                {isUnpaidOnly && (
+                                  <button
+                                    type="button"
+                                    className="zf-btn-danger-sm"
+                                    onClick={() =>
+                                      void handleDeleteSingleRecord(rec)
+                                    }
+                                  >
+                                    Delete
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}
