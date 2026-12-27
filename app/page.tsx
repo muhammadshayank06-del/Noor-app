@@ -1646,7 +1646,6 @@ function formatActivityTime(value: string) {
 export default function Home() {
   const router = useRouter();
 
-  const [authChecking, setAuthChecking] = useState(true);
   const [active, setActive] = useState("Overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
@@ -1739,7 +1738,7 @@ export default function Home() {
         return;
       }
 
-      // 1. Instant local session check
+      // 1. Instant local session check (background verification, no blocking splash screen)
       const {
         data: { session },
         error: authError,
@@ -1805,9 +1804,6 @@ export default function Home() {
       setUserName(profile.full_name || "Institution Admin");
       setInstitutionId(scopedInstitutionId);
 
-      // 3. Open dashboard shell IMMEDIATELY while data loads in parallel
-      setAuthChecking(false);
-
       const today = new Date();
       const todayKey = getDateKey(today);
       const weekDays = getWeekDays(today);
@@ -1822,7 +1818,7 @@ export default function Home() {
         1
       );
 
-      // 4. Lean parallel fetch using exact table column names
+      // 3. Lean parallel fetch using exact table column names
       const [
         instRes,
         studentsDirectoryResult,
@@ -2341,80 +2337,6 @@ export default function Home() {
     } else {
       setNotice("");
     }
-  }
-
-  if (authChecking) {
-    return (
-      <main
-        style={{
-          minHeight: "100vh",
-          background: "linear-gradient(180deg, #faf8f3 0%, #f3ede0 100%)",
-          color: "#2b2115",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "24px 16px",
-          fontFamily:
-            'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-        }}
-      >
-        <div
-          style={{
-            width: "100%",
-            maxWidth: 360,
-            background: "#fffdf9",
-            border: "1px solid #e6dcc8",
-            borderRadius: 22,
-            padding: "28px 22px",
-            textAlign: "center",
-            boxShadow: "0 12px 32px rgba(84, 63, 30, 0.06)",
-          }}
-        >
-          <div
-            style={{
-              width: 64,
-              height: 64,
-              margin: "0 auto 14px",
-              borderRadius: 16,
-              overflow: "hidden",
-              border: "1px solid #dfc99f",
-              background: "#fffdf7",
-            }}
-          >
-            <Image
-              src="/IMG_20261221_082200.jpg"
-              alt="ZAMORA Crest"
-              width={64}
-              height={64}
-              priority
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-            />
-          </div>
-          <div
-            style={{
-              fontSize: 12,
-              fontWeight: 800,
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-              color: "#8f6922",
-              marginBottom: 6,
-            }}
-          >
-            ZAMORA
-          </div>
-          <p
-            style={{
-              margin: 0,
-              fontSize: 13.5,
-              fontWeight: 600,
-              color: "#6d5c46",
-            }}
-          >
-            Verifying portal access...
-          </p>
-        </div>
-      </main>
-    );
   }
 
   // Instant Universal Student Search
