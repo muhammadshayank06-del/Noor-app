@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Building2,
   Calendar,
   Camera,
   CheckCircle2,
+  ChevronDown,
   Download,
   Edit3,
   Eye,
@@ -16,6 +18,7 @@ import {
   FileSpreadsheet,
   FileText,
   KeyRound,
+  MessageCircle,
   Plus,
   Printer,
   Receipt,
@@ -121,6 +124,33 @@ const CLASS_ORDER = [
 ];
 
 const PHOTO_BUCKET = "student-photos";
+
+function getCurrentAcademicSession(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth(); // 0 = Jan, 7 = Aug
+  return month >= 7 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
+}
+
+function getAcademicSessionOptions(): string[] {
+  const baseYear = new Date().getFullYear();
+  const options: string[] = [];
+  for (let y = baseYear - 2; y <= baseYear + 2; y++) {
+    options.push(`${y}-${y + 1}`);
+  }
+  return options;
+}
+
+function normalizeWhatsappPhone(raw?: string | null): string {
+  if (!raw) return "";
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("03") && digits.length === 11) {
+    digits = `92${digits.slice(1)}`;
+  } else if (digits.startsWith("3") && digits.length === 10) {
+    digits = `92${digits}`;
+  }
+  return digits;
+}
 
 async function compressImageToWebp(
   file: File,
@@ -246,34 +276,68 @@ function drawHeaderLogo(
   ctx.drawImage(logoImg, offsetX, offsetY, drawW, drawH);
 }
 
+/**
+ * Fetches TRUE remaining balances for BOTH "unpaid" and "partial" fee records
+ * using the `get_fee_balance` RPC so slips match the Fees page to the exact rupee.
+ */
 async function fetchUnpaidBalancesMap(
   institutionId: string,
   studentIds: string[],
   currentBillingMonth: string
 ) {
   const map = new Map<string, UnpaidFeeRow[]>();
-  if (!supabase || studentIds.length === 0) return map;
+  const client = supabase;
+  if (!client || studentIds.length === 0) return map;
 
-  const { data, error } = await supabase
+  const { data, error } = await client
     .from("fee_records")
     .select("id, student_id, amount, billing_month, due_date, status")
     .eq("institution_id", institutionId)
     .in("student_id", studentIds)
-    .eq("status", "unpaid");
+    .in("status", ["unpaid", "partial"]);
 
   if (error || !Array.isArray(data)) return map;
 
-  for (const row of data as UnpaidFeeRow[]) {
+  const currMonth = currentBillingMonth.trim().toLowerCase();
+  const candidates = (data as UnpaidFeeRow[]).filter((row) => {
     const rowMonth = (row.billing_month || "").trim().toLowerCase();
-    const currMonth = currentBillingMonth.trim().toLowerCase();
-    if (rowMonth && rowMonth === currMonth) continue;
+    return !(rowMonth && rowMonth === currMonth);
+  });
 
-    const list = map.get(row.student_id) || [];
-    list.push({
-      ...row,
-      amount: Math.max(0, Number(row.amount) || 0),
-    });
-    map.set(row.student_id, list);
+  // Resolve real remaining balances via RPC in safe batches
+  const CHUNK_SIZE = 40;
+  for (let i = 0; i < candidates.length; i += CHUNK_SIZE) {
+    const chunk = candidates.slice(i, i + CHUNK_SIZE);
+    const resolved = await Promise.all(
+      chunk.map(async (row) => {
+        try {
+          const { data: rpcData, error: rpcErr } = await client.rpc(
+            "get_fee_balance",
+            { p_fee_record_id: row.id }
+          );
+          if (!rpcErr && rpcData) {
+            const first = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+            if (first && typeof first === "object" && "balance" in first) {
+              const realBal = Math.max(
+                0,
+                Number((first as { balance: unknown }).balance) || 0
+              );
+              return { ...row, amount: realBal };
+            }
+          }
+        } catch {
+          // fallback below
+        }
+        return { ...row, amount: Math.max(0, Number(row.amount) || 0) };
+      })
+    );
+
+    for (const item of resolved) {
+      if (item.amount <= 0) continue;
+      const list = map.get(item.student_id) || [];
+      list.push(item);
+      map.set(item.student_id, list);
+    }
   }
 
   return map;
@@ -284,6 +348,7 @@ export default function StudentsManagementPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const photoUploadRef = useRef<HTMLInputElement | null>(null);
   const photoCameraRef = useRef<HTMLInputElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -292,6 +357,18 @@ export default function StudentsManagementPage() {
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
   const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
   const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+
+  // Dynamic Academic Session
+  const [academicSession, setAcademicSession] = useState<string>(
+    getCurrentAcademicSession()
+  );
+
+  // Grouped Export Dropdown Menu
+  const [showExportMenu, setShowExportMenu] = useState(false);
+
+  // Bulk Class Promotion / Transfer
+  const [promoteTargetClassId, setPromoteTargetClassId] = useState("");
+  const [bulkPromoting, setBulkPromoting] = useState(false);
 
   // Filters & Award List Toggle
   const [selectedClassId, setSelectedClassId] = useState("");
@@ -338,6 +415,24 @@ export default function StudentsManagementPage() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [authorized, setAuthorized] = useState(false);
+
+  // Close export dropdown on outside click
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(event.target as Node)
+      ) {
+        setShowExportMenu(false);
+      }
+    }
+    if (showExportMenu) {
+      document.addEventListener("mousedown", handleOutsideClick);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
+  }, [showExportMenu]);
 
   async function verifyAdmin(): Promise<AuthContext | null> {
     if (!supabase) {
@@ -629,6 +724,7 @@ export default function StudentsManagementPage() {
     setSelectedClassId("");
     setSelectedDepartment("");
     setSelectedIds([]);
+    setPromoteTargetClassId("");
     setShowForm(false);
     setEditingStudentId(null);
     setNotice(null);
@@ -651,10 +747,32 @@ export default function StudentsManagementPage() {
     return found?.logo_url?.trim() || null;
   }
 
+  /**
+   * Safe Admission Number Generator:
+   * Scans all existing `ADM-YYYY-###` records and computes `max + offset`
+   * so deleting students never causes duplicate collisions.
+   */
   function generateNextAdmissionNo(offset = 1) {
     const year = new Date().getFullYear();
-    const nextNum = students.length + offset;
-    return `ADM-${year}-${String(nextNum).padStart(3, "0")}`;
+    const prefix = `ADM-${year}-`;
+    let maxSeq = 0;
+
+    for (const s of students) {
+      const adm = (s.admission_no || "").trim().toUpperCase();
+      if (adm.startsWith(prefix)) {
+        const tail = adm.slice(prefix.length);
+        const match = tail.match(/^(\d+)/);
+        if (match) {
+          const num = Number(match[1]);
+          if (Number.isFinite(num) && num > maxSeq) {
+            maxSeq = num;
+          }
+        }
+      }
+    }
+
+    const nextNum = maxSeq + offset;
+    return `${prefix}${String(nextNum).padStart(3, "0")}`;
   }
 
   function resolveStudentLoginUsername(st: Student): string {
@@ -671,7 +789,40 @@ export default function StudentsManagementPage() {
     if (st.portal_password && st.portal_password.trim()) {
       return st.portal_password.trim();
     }
-    return "Not saved yet (Edit to set)";
+    return "Not saved (Edit to set)";
+  }
+
+  // --- ONE-CLICK WHATSAPP WELCOME & CREDENTIALS MESSAGE ---
+  function handleSendWelcomeWhatsApp(st: Student) {
+    const phone = normalizeWhatsappPhone(st.guardian_phone || st.phone);
+    const instName = activeInstitutionName();
+    const uName = resolveStudentLoginUsername(st);
+    const uPass = st.portal_password?.trim() || "(Set by Admin / Contact Office)";
+    const clsName = classLabel(st.class_id);
+    const feeLine =
+      st.monthly_fee > 0
+        ? `• *Monthly Fee:* Rs. ${st.monthly_fee.toLocaleString("en-PK")}\n`
+        : "";
+
+    const message =
+      `*WELCOME TO ${instName}*\n` +
+      `Academic Session: ${academicSession}\n\n` +
+      `Assalam-o-Alaikum,\n` +
+      `Here are the student admission & portal login details:\n\n` +
+      `• *Student Name:* ${st.full_name || "Student"}\n` +
+      `• *Admission No:* ${st.admission_no || "—"}\n` +
+      `• *Class:* ${clsName}${st.department ? ` (${st.department})` : ""}\n` +
+      feeLine +
+      `\n*Student Portal Login Credentials:*\n` +
+      `• *Username:* ${uName}\n` +
+      `• *Initial Password:* ${uPass}\n\n` +
+      `_(Please change your password after your first login for security.)_`;
+
+    const waUrl = phone
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`
+      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+    window.open(waUrl, "_blank", "noopener,noreferrer");
   }
 
   function suggestMonthlyFeeForClass(targetClassId: string): string {
@@ -714,9 +865,6 @@ export default function StudentsManagementPage() {
     setNotice(null);
 
     try {
-      // Compress TWO versions:
-      // 1) Low-quality fast thumbnail for in-app viewing (saves bandwidth)
-      // 2) High-definition version for clear downloads to PC/device
       const [thumbBlob, hdBlob] = await Promise.all([
         compressImageToWebp(file, 220, 0.62),
         compressImageToWebp(file, 1600, 0.92),
@@ -776,7 +924,6 @@ export default function StudentsManagementPage() {
     try {
       const hdUrl = getHdPhotoUrl(st.photo_url);
       let response = await fetch(hdUrl);
-      // Fallback to standard URL if an older photo doesn't have an -hd.webp copy
       if (!response.ok && hdUrl !== st.photo_url) {
         response = await fetch(st.photo_url);
       }
@@ -1236,6 +1383,67 @@ export default function StudentsManagementPage() {
     }
   }
 
+  // --- BULK CLASS PROMOTION / TRANSFER ---
+  async function handleBulkPromoteStudents() {
+    if (!supabase || selectedIds.length === 0 || !promoteTargetClassId || bulkPromoting) {
+      return;
+    }
+    const sb = supabase;
+    const targetCls = classes.find((c) => c.id === promoteTargetClassId);
+    const targetName = targetCls
+      ? `${targetCls.name}${targetCls.section ? ` - ${targetCls.section}` : ""}`
+      : "selected class";
+
+    const confirmed = window.confirm(
+      `Promote / Transfer ${selectedIds.length} selected student(s) to "${targetName}"?`
+    );
+    if (!confirmed) return;
+
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+
+    if (!activeInstitutionId) {
+      setNotice({ type: "err", text: "Institution context missing." });
+      return;
+    }
+
+    setBulkPromoting(true);
+    setNotice(null);
+
+    try {
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < selectedIds.length; i += CHUNK_SIZE) {
+        const chunk = selectedIds.slice(i, i + CHUNK_SIZE);
+        const { error } = await sb
+          .from("students")
+          .update({ class_id: promoteTargetClassId })
+          .in("id", chunk)
+          .eq("institution_id", activeInstitutionId);
+
+        if (error) throw error;
+      }
+
+      const promotedCount = selectedIds.length;
+      setSelectedIds([]);
+      setPromoteTargetClassId("");
+      setNotice({
+        type: "ok",
+        text: `Successfully promoted/transferred ${promotedCount} student(s) to "${targetName}"!`,
+      });
+      await loadData(activeInstitutionId);
+    } catch (err: unknown) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Bulk promotion failed.",
+      });
+    } finally {
+      setBulkPromoting(false);
+    }
+  }
+
   async function handleBulkDeleteStudents() {
     if (!supabase || selectedIds.length === 0 || bulkDeleting) return;
     const sb = supabase;
@@ -1477,7 +1685,7 @@ export default function StudentsManagementPage() {
       "Blood_Group",
       "Email",
       "Login_Username",
-      "Login_Password",
+      "Initial_Login_Password",
       "Residential_Address",
       "Enrollment_Status",
     ];
@@ -1506,9 +1714,10 @@ export default function StudentsManagementPage() {
     ]);
 
     if (csvRows.length === 0) {
+      const sampleAdm = generateNextAdmissionNo(1);
       csvRows.push([
         '""',
-        '"ADM-2026-001"',
+        `"${sampleAdm}"`,
         '"01"',
         '"Student Name"',
         '"Father Name"',
@@ -1522,7 +1731,7 @@ export default function StudentsManagementPage() {
         '"15302-1234567-1"',
         '"O+"',
         '"student@zamora.edu.pk"',
-        '"adm2026001"',
+        `"${sampleAdm.toLowerCase().replace(/[^a-z0-9]/g, "")}"`,
         '"Zamora@123"',
         '"Campus Address"',
         '"ACTIVE"',
@@ -1643,7 +1852,12 @@ export default function StudentsManagementPage() {
       const idxBlood = colIndex("blood_group", "blood");
       const idxEmail = colIndex("email");
       const idxUser = colIndex("login_username", "username");
-      const idxPass = colIndex("login_password", "password", "portal_password");
+      const idxPass = colIndex(
+        "initial_login_password",
+        "login_password",
+        "password",
+        "portal_password"
+      );
       const idxAddr = colIndex("residential_address", "address");
       const idxStatus = colIndex("enrollment_status", "status");
 
@@ -1673,13 +1887,14 @@ export default function StudentsManagementPage() {
       const toUpdate: PendingUpdate[] = [];
       const unmatchedClasses = new Set<string>();
       let skippedNoClass = 0;
+      let autoAdmOffset = 1;
 
       for (let idx = 0; idx < dataLines.length; idx++) {
         const cols = parseCsvLine(dataLines[idx]);
         const getVal = (i: number) => (i >= 0 ? (cols[i] || "").trim() : "");
 
         const rowStudentId = getVal(idxId);
-        const adm = getVal(idxAdm) || generateNextAdmissionNo(idx + 1);
+        const adm = getVal(idxAdm) || generateNextAdmissionNo(autoAdmOffset++);
         const rNo = getVal(idxRoll);
         const sName = getVal(idxName);
         const fName = getVal(idxFather);
@@ -1797,6 +2012,7 @@ export default function StudentsManagementPage() {
       const todayIso = new Date().toISOString().slice(0, 10);
       const billMonth = getBillingMonthLabel(todayIso);
       const dueDate = getDefaultDueDateForMonth(todayIso);
+      let feeBillWarning = "";
 
       for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
         const chunk = toInsert.slice(i, i + CHUNK_SIZE);
@@ -1847,9 +2063,20 @@ export default function StudentsManagementPage() {
         const { error: feeErr } = await sb
           .from("fee_records")
           .insert(insertedFeeBills);
-        if (feeErr && feeErr.message.includes("billing_month")) {
-          const fallbackBills = insertedFeeBills.map(({ billing_month: _, ...rest }) => rest);
-          await sb.from("fee_records").insert(fallbackBills);
+        if (feeErr) {
+          if (feeErr.message.includes("billing_month")) {
+            const fallbackBills = insertedFeeBills.map(
+              ({ billing_month: _bm, ...rest }) => rest
+            );
+            const { error: retryFeeErr } = await sb
+              .from("fee_records")
+              .insert(fallbackBills);
+            if (retryFeeErr) {
+              feeBillWarning = ` Note: Automatic fee bills could not be created (${retryFeeErr.message}). You can generate them from the Fees page.`;
+            }
+          } else {
+            feeBillWarning = ` Note: Automatic fee bills could not be created (${feeErr.message}). You can generate them from the Fees page.`;
+          }
         }
       }
 
@@ -1908,8 +2135,8 @@ export default function StudentsManagementPage() {
           : "";
 
       setNotice({
-        type: "ok",
-        text: `Imported "${file.name}"! Added ${toInsert.length} new student(s) and updated ${toUpdate.length} existing student(s) into their exact matching classes.${skippedMsg}`,
+        type: feeBillWarning ? "err" : "ok",
+        text: `Imported "${file.name}"! Added ${toInsert.length} new student(s) and updated ${toUpdate.length} existing student(s).${skippedMsg}${feeBillWarning}`,
       });
       await loadData(activeInstitutionId);
     } catch (err: unknown) {
@@ -2101,7 +2328,7 @@ export default function StudentsManagementPage() {
       ctx.fillStyle = "#5c4d3c";
       ctx.font = "600 17px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        `Total Accounts: ${rowsToRender.length}   |   Session: 2026-2027   |   Page ${pageIdx + 1} of ${totalPages}`,
+        `Total Accounts: ${rowsToRender.length}   |   Session: ${academicSession}   |   Page ${pageIdx + 1} of ${totalPages}`,
         width / 2,
         126
       );
@@ -2125,7 +2352,7 @@ export default function StudentsManagementPage() {
         { label: "Father Name", x: 58 + Math.round(innerWidth * 0.30) },
         { label: "Class / Dept", x: 58 + Math.round(innerWidth * 0.47) },
         { label: "Portal Username", x: 58 + Math.round(innerWidth * 0.65) },
-        { label: "Login Password", x: 58 + Math.round(innerWidth * 0.82) },
+        { label: "Initial Password", x: 58 + Math.round(innerWidth * 0.82) },
       ];
 
       ctx.textAlign = "left";
@@ -2194,7 +2421,7 @@ export default function StudentsManagementPage() {
       ctx.fillStyle = "#5c4d3c";
       ctx.font = "600 14.5px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        `${instName} • Please advise students to change their password after first login.`,
+        `${instName} • Saved passwords are initial defaults and may differ if changed by the student.`,
         44,
         footerY + 34
       );
@@ -2284,7 +2511,7 @@ export default function StudentsManagementPage() {
       ctx.fillStyle = "#5c4d3c";
       ctx.font = "600 17px system-ui, -apple-system, sans-serif";
       ctx.fillText(
-        `Total Students: ${rowsToRender.length}   |   Session: 2026-2027   |   Generated: ${new Date().toLocaleDateString(
+        `Total Students: ${rowsToRender.length}   |   Session: ${academicSession}   |   Generated: ${new Date().toLocaleDateString(
           "en-GB"
         )}   |   Page ${pageIdx + 1} of ${totalPages}`,
         width / 2,
@@ -2507,7 +2734,7 @@ export default function StudentsManagementPage() {
         ctx.fillStyle = "#5c4d3c";
         ctx.font = "600 16px system-ui, -apple-system, sans-serif";
         ctx.fillText(
-          `Students in Class: ${group.students.length}   |   Class Page ${cpIdx + 1} of ${classPageCount}   |   Session: 2026-2027   |   PDF Page ${currentPdfPage} of ${totalPdfPages}`,
+          `Students in Class: ${group.students.length}   |   Class Page ${cpIdx + 1} of ${classPageCount}   |   Session: ${academicSession}   |   PDF Page ${currentPdfPage} of ${totalPdfPages}`,
           width / 2,
           120
         );
@@ -2614,7 +2841,7 @@ export default function StudentsManagementPage() {
           drawField(
             2,
             144,
-            "PORTAL USERNAME  /  PASSWORD",
+            "PORTAL USERNAME / INITIAL PASS",
             `${resolveStudentLoginUsername(st)}  /  ${st.portal_password || "Not set"}`,
             "#1e5b3f"
           );
@@ -2713,7 +2940,7 @@ export default function StudentsManagementPage() {
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 12.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      `${billMonth}  |  Slip: ${receiptNo}  |  Issued: ${new Date().toLocaleDateString("en-GB")}`,
+      `${billMonth}  |  Session: ${academicSession}  |  Slip: ${receiptNo}`,
       x + w / 2 + 16,
       y + 100
     );
@@ -2808,7 +3035,7 @@ export default function StudentsManagementPage() {
 
     if (previousUnpaid.length > 0) {
       drawFeeRow(
-        `Previous Unpaid Balance (${prevMonthsText})`,
+        `Previous Remaining Balance (${prevMonthsText})`,
         `Rs. ${prevBalanceTotal.toLocaleString("en-PK")}`,
         { bold: true, highlight: "due" }
       );
@@ -2849,7 +3076,7 @@ export default function StudentsManagementPage() {
         .join("  |  ");
       ctx.fillStyle = "#992626";
       ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
-      ctx.fillText(`Unpaid Details: ${breakdownLine}`.slice(0, 78), infoX, noteStartY + 46);
+      ctx.fillText(`Arrears Details: ${breakdownLine}`.slice(0, 78), infoX, noteStartY + 46);
     }
 
     const footerBoxY = y + h - 92;
@@ -2952,7 +3179,7 @@ export default function StudentsManagementPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded "${cleanName}.pdf" — ${rows.length} fee slips arranged in 2 columns (${canvases.length} A4 Landscape pages) with previous unpaid balances included!`,
+      text: `Downloaded "${cleanName}.pdf" — ${rows.length} fee slips arranged in 2 columns (${canvases.length} A4 Landscape pages) with real unpaid & partial arrears included!`,
     });
   }
 
@@ -3095,7 +3322,7 @@ export default function StudentsManagementPage() {
         }
         @media (min-width: 1024px) {
           .zst-filter-grid {
-            grid-template-columns: repeat(5, minmax(0, 1fr));
+            grid-template-columns: repeat(6, minmax(0, 1fr));
           }
         }
         .zst-form-grid {
@@ -3196,7 +3423,7 @@ export default function StudentsManagementPage() {
       />
 
       <div style={containerStyle}>
-        {/* LUXURY HERO HEADER WITH 4 CLEAR DEDICATED ACTION BUTTONS */}
+        {/* LUXURY HERO HEADER WITH 4 CLEAN PRIMARY ACTIONS */}
         <header style={headerCard} className="no-print">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: "1 1 260px" }}>
@@ -3218,11 +3445,11 @@ export default function StudentsManagementPage() {
               )}
               <div style={{ minWidth: 0 }}>
                 <div style={eyebrowBadge}>
-                  <Sparkles size={13} /> {activeInstitutionName()} • STUDENT REGISTRY & ADMISSIONS
+                  <Sparkles size={13} /> {activeInstitutionName()} • SESSION {academicSession}
                 </div>
-                <h1 style={titleStyle}>Student Directory & Class Rosters</h1>
+                <h1 style={titleStyle}>Student Directory &amp; Class Rosters</h1>
                 <p style={subtitleStyle}>
-                  Admit students with their class, department, and fixed monthly fee, import an entire class from Excel, or export class rosters, fee slips &amp; credentials.
+                  Admit students with safe auto-IDs, promote entire classes in one click, import from Excel, share credentials on WhatsApp, and export accurate PDFs &amp; fee slips.
                 </p>
               </div>
             </div>
@@ -3263,7 +3490,7 @@ export default function StudentsManagementPage() {
             >
               <Trophy size={18} />
               <span>
-                {showAwardList ? "Hide Student Award List" : "Download Student Award List"}
+                {showAwardList ? "Hide Student Award List" : "Student Award List"}
               </span>
             </button>
 
@@ -3274,7 +3501,7 @@ export default function StudentsManagementPage() {
               style={actionCardCredential}
             >
               <KeyRound size={18} />
-              <span>Download Username & Password</span>
+              <span>Export Login Credentials PDF</span>
             </button>
           </div>
 
@@ -3531,7 +3758,7 @@ export default function StudentsManagementPage() {
                         type="button"
                         onClick={() => setAdmissionNo(generateNextAdmissionNo(1))}
                         style={goldOutlineBtn}
-                        title="Auto-generate Admission Number"
+                        title="Auto-generate next safe Admission Number"
                       >
                         Auto
                       </button>
@@ -3700,7 +3927,7 @@ export default function StudentsManagementPage() {
                 </label>
 
                 <label style={labelStyle}>
-                  Portal Login Password {!editingStudentId ? "*" : ""}
+                  Initial Portal Password {!editingStudentId ? "*" : ""}
                   <input
                     required={!editingStudentId}
                     minLength={editingStudentId ? undefined : 8}
@@ -3709,6 +3936,9 @@ export default function StudentsManagementPage() {
                     placeholder="Minimum 8 characters"
                     style={inputStyle}
                   />
+                  <span style={{ display: "block", marginTop: 3, fontSize: 11, color: "#7a6850" }}>
+                    Saved for initial handout (may differ if student changes it).
+                  </span>
                 </label>
 
                 <label style={labelStyle}>
@@ -3817,21 +4047,36 @@ export default function StudentsManagementPage() {
           </section>
         )}
 
-        {/* FILTER & SEARCH TOOLBAR */}
+        {/* FILTER & SEARCH TOOLBAR (WITH ACADEMIC SESSION SELECTOR) */}
         <section style={cardStyle} className="no-print">
           <div style={{ marginBottom: 14 }}>
             <h2 style={sectionHeading}>
               <Users size={20} color="#b68d40" />
-              <span>Filter Class Roster & Search Students</span>
+              <span>Filter Class Roster &amp; Search Students</span>
             </h2>
             <p style={mutedText}>
-              Choose a class and/or department below before downloading the <strong>Student Award List</strong>, <strong>Username & Password PDF</strong>, <strong>Complete Admission Details PDF</strong>, <strong>All Fee Slips (2-Column PDF)</strong>, or <strong>Class Excel Sheet</strong>.
+              Filter by session, class, department, or status before exporting PDFs, sending credentials, or promoting students.
             </p>
           </div>
 
           <div className="zst-filter-grid">
             <label style={labelStyle}>
-              Filter by Class / Section
+              Academic Session
+              <select
+                value={academicSession}
+                onChange={(e) => setAcademicSession(e.target.value)}
+                style={{ ...inputStyle, fontWeight: 700 }}
+              >
+                {getAcademicSessionOptions().map((sess) => (
+                  <option key={sess} value={sess}>
+                    {sess}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={labelStyle}>
+              Class / Section
               <select
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(e.target.value)}
@@ -3847,7 +4092,7 @@ export default function StudentsManagementPage() {
             </label>
 
             <label style={labelStyle}>
-              Filter by Department
+              Department
               <select
                 value={selectedDepartment}
                 onChange={(e) => setSelectedDepartment(e.target.value)}
@@ -3863,7 +4108,7 @@ export default function StudentsManagementPage() {
             </label>
 
             <label style={labelStyle}>
-              Filter by Gender
+              Gender
               <select
                 value={selectedGender}
                 onChange={(e) => setSelectedGender(e.target.value)}
@@ -3876,7 +4121,7 @@ export default function StudentsManagementPage() {
             </label>
 
             <label style={labelStyle}>
-              Enrollment Status
+              Status
               <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
@@ -3890,7 +4135,7 @@ export default function StudentsManagementPage() {
             </label>
 
             <label style={labelStyle}>
-              Search Student / Father / Dept
+              Search
               <div style={{ position: "relative", marginTop: 5 }}>
                 <Search
                   size={15}
@@ -3901,7 +4146,7 @@ export default function StudentsManagementPage() {
                   type="search"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Name, Dept, Adm No..."
+                  placeholder="Name, Adm No..."
                   style={{ ...inputStyle, marginTop: 0, paddingLeft: 34 }}
                 />
               </div>
@@ -3909,7 +4154,7 @@ export default function StudentsManagementPage() {
           </div>
         </section>
 
-        {/* STUDENT DIRECTORY TABLE & PRINTABLE NOMINAL ROLL */}
+        {/* STUDENT DIRECTORY TABLE & GROUPED EXPORTS MENU */}
         <section style={cardStyle} id="printable-students-card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -3936,54 +4181,98 @@ export default function StudentsManagementPage() {
                     : `${selectedDepartment ? `${selectedDepartment} — ` : ""}All Enrolled Students (${filteredStudents.length})`}
                 </h2>
                 <p style={{ ...mutedText, marginTop: 4 }}>
-                  Official {activeInstitutionName()} Student Nominal Roll, Department, Monthly Fee &amp; Portal Access • Session 2026-2027
+                  Official {activeInstitutionName()} Student Nominal Roll • Session {academicSession}
                 </p>
               </div>
             </div>
 
-            <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {/* CLEAN GROUPED EXPORTS & PDFs DROPDOWN */}
+            <div className="no-print" ref={exportMenuRef} style={{ position: "relative" }}>
               <button
                 type="button"
-                onClick={() => void handleDownloadClassLoginPdf()}
-                style={loginPdfBtn}
-              >
-                <KeyRound size={16} /> Download Username & Password
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleDownloadClassLandscapePdf()}
-                style={pdfBtn}
-              >
-                <FileDown size={16} /> Download Class Roster PDF
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleDownloadClassWiseFullDetailsPdf()}
-                style={fullDetailsPdfBtn}
-              >
-                <FileText size={16} /> Class-Wise Full Details PDF
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleDownloadAllFeeSlipsTwoColPdf()}
-                style={loginPdfBtn}
-              >
-                <Receipt size={16} /> All Fee Slips (2-Column PDF)
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePrintNominalRoll}
+                onClick={() => setShowExportMenu((prev) => !prev)}
                 style={goldOutlineBtn}
               >
-                <Printer size={16} /> Print Nominal Roll
+                <FileDown size={16} />
+                <span>Exports &amp; PDFs</span>
+                <ChevronDown size={15} />
               </button>
+
+              {showExportMenu && (
+                <div style={exportDropdownMenu}>
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      void handleDownloadClassLoginPdf();
+                    }}
+                  >
+                    <KeyRound size={15} color="#1e5b3f" />
+                    <span>Usernames &amp; Passwords PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      void handleDownloadClassLandscapePdf();
+                    }}
+                  >
+                    <FileDown size={15} color="#7a2c1e" />
+                    <span>Class Roster Nominal Roll PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      void handleDownloadClassWiseFullDetailsPdf();
+                    }}
+                  >
+                    <FileText size={15} color="#1e3a63" />
+                    <span>Class-Wise Full Details PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      void handleDownloadAllFeeSlipsTwoColPdf();
+                    }}
+                  >
+                    <Receipt size={15} color="#1e5b3f" />
+                    <span>All Fee Slips (2-Column PDF)</span>
+                  </button>
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      handleDownloadClassExcel();
+                    }}
+                  >
+                    <FileSpreadsheet size={15} color="#1f5939" />
+                    <span>Export Roster to Excel / CSV</span>
+                  </button>
+                  <div style={{ height: 1, background: "#efe7d8", margin: "4px 0" }} />
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      handlePrintNominalRoll();
+                    }}
+                  >
+                    <Printer size={15} color="#7d5b1b" />
+                    <span>Print Nominal Roll</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
+          {/* BULK ACTION BAR: PROMOTE / TRANSFER + DELETE */}
           {selectedIds.length > 0 && (
             <div
               className="no-print"
@@ -3993,32 +4282,72 @@ export default function StudentsManagementPage() {
                 justifyContent: "space-between",
                 flexWrap: "wrap",
                 gap: 10,
-                padding: "10px 14px",
-                marginBottom: 12,
+                padding: "12px 14px",
+                marginBottom: 14,
                 borderRadius: 12,
-                background: "#fff5f5",
-                border: "1px solid #f1c2c2",
-                color: "#992626",
+                background: "#faf6ed",
+                border: "1.5px solid #c59b43",
+                color: "#2b2115",
                 fontSize: 13.5,
                 fontWeight: 700,
               }}
             >
               <span>{selectedIds.length} student(s) selected</span>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIds([])}
-                  style={backBtn}
+
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                <select
+                  value={promoteTargetClassId}
+                  onChange={(e) => setPromoteTargetClassId(e.target.value)}
+                  style={{
+                    ...inputStyle,
+                    marginTop: 0,
+                    width: "auto",
+                    minWidth: 180,
+                    minHeight: 38,
+                    padding: "6px 10px",
+                  }}
                 >
-                  Clear Selection
-                </button>
+                  <option value="">Move to Class...</option>
+                  {classes.map((cls) => (
+                    <option key={cls.id} value={cls.id}>
+                      {cls.name} {cls.section ? `- ${cls.section}` : ""}
+                    </option>
+                  ))}
+                </select>
+
                 <button
                   type="button"
-                  onClick={handleBulkDeleteStudents}
+                  onClick={() => void handleBulkPromoteStudents()}
+                  disabled={!promoteTargetClassId || bulkPromoting}
+                  style={{
+                    ...loginPdfBtn,
+                    minHeight: 38,
+                    padding: "6px 12px",
+                  }}
+                >
+                  <ArrowRightLeft size={15} />
+                  {bulkPromoting ? "Promoting..." : "Promote / Transfer"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedIds([]);
+                    setPromoteTargetClassId("");
+                  }}
+                  style={{ ...backBtn, minHeight: 38, padding: "6px 12px" }}
+                >
+                  Clear
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleBulkDeleteStudents()}
                   disabled={bulkDeleting}
                   style={{
                     ...iconDeleteBtn,
-                    padding: "9px 14px",
+                    minHeight: 38,
+                    padding: "6px 12px",
                     gap: 6,
                     fontWeight: 700,
                     background: "#a82828",
@@ -4027,7 +4356,7 @@ export default function StudentsManagementPage() {
                   }}
                 >
                   <Trash2 size={15} />
-                  {bulkDeleting ? "Deleting..." : `Delete Selected (${selectedIds.length})`}
+                  {bulkDeleting ? "Deleting..." : `Delete (${selectedIds.length})`}
                 </button>
               </div>
             </div>
@@ -4066,7 +4395,7 @@ export default function StudentsManagementPage() {
                       <th style={thStyle}>Father Name</th>
                       <th style={thStyle}>Class &amp; Dept</th>
                       <th style={thStyle}>Monthly Fee</th>
-                      <th style={thStyle}>Login Username & Password</th>
+                      <th style={thStyle}>Portal Login (Initial)</th>
                       <th style={thStyle}>Status</th>
                       <th style={thStyle} className="no-print">
                         Actions
@@ -4149,7 +4478,10 @@ export default function StudentsManagementPage() {
                             <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1e5b3f" }}>
                               {resolveStudentLoginUsername(st)}
                             </div>
-                            <div style={{ fontSize: 11.5, color: "#735318", fontFamily: "monospace" }}>
+                            <div
+                              style={{ fontSize: 11.5, color: "#735318", fontFamily: "monospace" }}
+                              title="Initial saved password — may differ if student updated it."
+                            >
                               Pass: {resolveStudentLoginPassword(st)}
                             </div>
                           </td>
@@ -4160,6 +4492,14 @@ export default function StudentsManagementPage() {
                           </td>
                           <td style={tdStyle} className="no-print">
                             <div style={{ display: "flex", gap: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() => handleSendWelcomeWhatsApp(st)}
+                                style={iconWhatsappBtn}
+                                title="Send Welcome & Login Details via WhatsApp"
+                              >
+                                <MessageCircle size={14} />
+                              </button>
                               {st.photo_url && (
                                 <button
                                   type="button"
@@ -4197,7 +4537,7 @@ export default function StudentsManagementPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleDeleteStudent(st)}
+                                onClick={() => void handleDeleteStudent(st)}
                                 disabled={deletingId === st.id}
                                 style={iconDeleteBtn}
                                 title="Delete Student"
@@ -4285,7 +4625,7 @@ export default function StudentsManagementPage() {
                         </div>
                         <div>
                           <span style={{ color: "#7a6850", display: "block", fontSize: 10.5 }}>
-                            Login Password
+                            Initial Password
                           </span>
                           <strong style={{ color: "#735318" }}>
                             {resolveStudentLoginPassword(st)}
@@ -4294,6 +4634,14 @@ export default function StudentsManagementPage() {
                       </div>
 
                       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 10, paddingTop: 8, borderTop: "1px solid #efe7d8" }}>
+                        <button
+                          type="button"
+                          onClick={() => handleSendWelcomeWhatsApp(st)}
+                          style={iconWhatsappBtn}
+                          title="WhatsApp Credentials"
+                        >
+                          <MessageCircle size={14} />
+                        </button>
                         {st.photo_url && (
                           <button
                             type="button"
@@ -4331,7 +4679,7 @@ export default function StudentsManagementPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteStudent(st)}
+                          onClick={() => void handleDeleteStudent(st)}
                           disabled={deletingId === st.id}
                           style={iconDeleteBtn}
                           title="Delete"
@@ -4370,7 +4718,7 @@ export default function StudentsManagementPage() {
                   </div>
                   <div>
                     <div style={{ fontSize: 11, fontWeight: 800, color: "#8f6922", letterSpacing: 0.8 }}>
-                      {activeInstitutionName()} • STUDENT IDENTITY & PORTAL CARD
+                      {activeInstitutionName()} • SESSION {academicSession}
                     </div>
                     <h3 style={{ margin: "4px 0 2px", fontSize: 20, fontWeight: 800, color: "#2b2115" }}>
                       {viewingStudent.full_name || "Unnamed Student"}
@@ -4419,7 +4767,7 @@ export default function StudentsManagementPage() {
                   </strong>
                 </div>
                 <div>
-                  <span style={modalFieldLabel}>Portal Login Password</span>
+                  <span style={modalFieldLabel}>Initial Password (Admin-Saved)</span>
                   <strong style={{ color: "#735318", fontFamily: "monospace" }}>
                     {resolveStudentLoginPassword(viewingStudent)}
                   </strong>
@@ -4429,7 +4777,7 @@ export default function StudentsManagementPage() {
                   <strong>{viewingStudent.guardian_phone || viewingStudent.phone || "—"}</strong>
                 </div>
                 <div>
-                  <span style={modalFieldLabel}>Date of Birth & Age</span>
+                  <span style={modalFieldLabel}>Date of Birth &amp; Age</span>
                   <strong>
                     {formatDateDisplay(viewingStudent.date_of_birth)} (
                     {calculateAge(viewingStudent.date_of_birth)})
@@ -4442,6 +4790,13 @@ export default function StudentsManagementPage() {
               </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 18, paddingTop: 14, borderTop: "1px solid #eadec6" }}>
+                <button
+                  type="button"
+                  onClick={() => handleSendWelcomeWhatsApp(viewingStudent)}
+                  style={whatsappPrimaryBtn}
+                >
+                  <MessageCircle size={15} /> Send Welcome &amp; Login
+                </button>
                 {viewingStudent.photo_url && (
                   <button
                     type="button"
@@ -4462,7 +4817,7 @@ export default function StudentsManagementPage() {
                   onClick={() => void handleDownloadStudentFeeSlipPdf(viewingStudent)}
                   style={loginPdfBtn}
                 >
-                  <Receipt size={15} /> Download Fee Slip PDF
+                  <Receipt size={15} /> Fee Slip PDF
                 </button>
                 <button
                   type="button"
@@ -4473,10 +4828,10 @@ export default function StudentsManagementPage() {
                   }}
                   style={goldPrimaryBtn}
                 >
-                  <Edit3 size={15} /> Edit Profile & Monthly Fee
+                  <Edit3 size={15} /> Edit Profile
                 </button>
                 <Link href="/results" style={goldOutlineBtn}>
-                  <Calendar size={15} /> View Exam Results
+                  <Calendar size={15} /> Exam Results
                 </Link>
               </div>
             </div>
@@ -4645,6 +5000,38 @@ const miniExcelBtn: React.CSSProperties = {
   cursor: "pointer",
 };
 
+const exportDropdownMenu: React.CSSProperties = {
+  position: "absolute",
+  right: 0,
+  top: "calc(100% + 6px)",
+  minWidth: 255,
+  background: "#ffffff",
+  border: "1.5px solid #dccfb8",
+  borderRadius: 12,
+  padding: 6,
+  boxShadow: "0 12px 30px rgba(43, 33, 21, 0.14)",
+  zIndex: 50,
+  display: "flex",
+  flexDirection: "column",
+  gap: 2,
+};
+
+const exportMenuItem: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
+  width: "100%",
+  padding: "9px 12px",
+  borderRadius: 8,
+  border: "none",
+  background: "transparent",
+  color: "#2b2115",
+  fontSize: 13,
+  fontWeight: 600,
+  textAlign: "left",
+  cursor: "pointer",
+};
+
 const tenantBarStyle: React.CSSProperties = {
   width: "100%",
   minWidth: 0,
@@ -4778,6 +5165,22 @@ const goldPrimaryBtn: React.CSSProperties = {
   minHeight: 42,
 };
 
+const whatsappPrimaryBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 7,
+  padding: "10px 14px",
+  borderRadius: 10,
+  border: "1px solid #16803c",
+  background: "linear-gradient(135deg, #25d366 0%, #128c7e 100%)",
+  color: "#ffffff",
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: "pointer",
+  minHeight: 42,
+};
+
 const loginPdfBtn: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
@@ -4788,38 +5191,6 @@ const loginPdfBtn: React.CSSProperties = {
   border: "1px solid #1e5b3f",
   background: "#eaf7f0",
   color: "#174b33",
-  fontWeight: 700,
-  fontSize: 13,
-  cursor: "pointer",
-  minHeight: 42,
-};
-
-const pdfBtn: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 7,
-  padding: "10px 13px",
-  borderRadius: 10,
-  border: "1px solid #8a3a2b",
-  background: "#fdf2f0",
-  color: "#7a2c1e",
-  fontWeight: 700,
-  fontSize: 13,
-  cursor: "pointer",
-  minHeight: 42,
-};
-
-const fullDetailsPdfBtn: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 7,
-  padding: "10px 13px",
-  borderRadius: 10,
-  border: "1px solid #2c4c7c",
-  background: "#eef3fa",
-  color: "#1e3a63",
   fontWeight: 700,
   fontSize: 13,
   cursor: "pointer",
@@ -4858,6 +5229,17 @@ const backBtn: React.CSSProperties = {
   cursor: "pointer",
   textDecoration: "none",
   minHeight: 42,
+};
+
+const iconWhatsappBtn: React.CSSProperties = {
+  padding: "7px 9px",
+  borderRadius: 8,
+  border: "1px solid #16803c",
+  background: "#e7f9ee",
+  color: "#128c7e",
+  cursor: "pointer",
+  display: "inline-flex",
+  alignItems: "center",
 };
 
 const iconFeeSlipBtn: React.CSSProperties = {
@@ -4907,7 +5289,7 @@ const noticeBanner: React.CSSProperties = {
 const tableStyle: React.CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
-  minWidth: 860,
+  minWidth: 880,
 };
 
 const thStyle: React.CSSProperties = {
