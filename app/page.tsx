@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { supabase } from "../lib/supabase";
@@ -39,6 +39,9 @@ import {
   FileCheck2,
   Eye,
   Receipt,
+  RefreshCw,
+  AlertCircle,
+  TrendingUp,
 } from "lucide-react";
 
 type NavItem = {
@@ -51,6 +54,7 @@ type AttendanceDay = {
   day: string;
   present: number;
   other: number;
+  total: number;
 };
 
 type RecentActivity = {
@@ -100,6 +104,15 @@ const ZAMORA_DASHBOARD_CSS = `
   .zamora-shell *::before,
   .zamora-shell *::after {
     box-sizing: border-box;
+  }
+
+  @keyframes zamora-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  .zamora-spin {
+    animation: zamora-spin 0.8s linear infinite;
   }
 
   /* Sidebar */
@@ -605,7 +618,63 @@ const ZAMORA_DASHBOARD_CSS = `
     }
   }
 
-  /* Universal Student & Teacher Search Box in Main Menu */
+  /* Action-Needed Alerts Strip */
+  .zamora-alerts-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border: 1px solid #e6cfa0;
+    border-radius: 15px;
+    background: linear-gradient(135deg, #fffaf0, #f7ecd2);
+    color: #6b4f26;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .zamora-alerts-list {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .zamora-alert-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border: 1px solid #dfc99f;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #5a4320;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .zamora-alert-chip:hover {
+    border-color: #b99250;
+    transform: translateY(-1px);
+  }
+
+  .zamora-alert-chip.rose {
+    border-color: #ebc2ce;
+    background: #fff5f8;
+    color: #9e2d4c;
+  }
+
+  .zamora-alert-chip.blue {
+    border-color: #c5d6f2;
+    background: #f3f7fe;
+    color: #345896;
+  }
+
+  /* Universal Student & Teacher Search Box */
   .zamora-universal-search-card {
     position: relative;
     padding: 18px 20px;
@@ -958,6 +1027,12 @@ const ZAMORA_DASHBOARD_CSS = `
     font-weight: 600;
   }
 
+  .zamora-shell .notice.error {
+    border-color: #ebc2ce;
+    background: #fff5f8;
+    color: #9e2d4c;
+  }
+
   .zamora-shell .notice button {
     border: 0;
     background: transparent;
@@ -972,7 +1047,7 @@ const ZAMORA_DASHBOARD_CSS = `
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-    margin-bottom: 20px;
+    margin-bottom: 16px;
   }
 
   @media (min-width: 960px) {
@@ -990,6 +1065,16 @@ const ZAMORA_DASHBOARD_CSS = `
     border-radius: 16px;
     background: linear-gradient(145deg, #fffefa, #fbf8f1);
     box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
+    text-align: left;
+    width: 100%;
+    cursor: pointer;
+    transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+
+  .zamora-shell .stat-card:hover {
+    transform: translateY(-2px);
+    border-color: #c9a768;
+    box-shadow: 0 10px 24px rgba(89, 72, 39, 0.1);
   }
 
   @media (min-width: 640px) {
@@ -1083,9 +1168,61 @@ const ZAMORA_DASHBOARD_CSS = `
   }
 
   .zamora-shell .stat-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
     color: #85899b;
     font-size: 11.5px;
     font-weight: 600;
+  }
+
+  /* Finance Snapshot Row */
+  .zamora-finance-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+
+  @media (min-width: 720px) {
+    .zamora-finance-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+  }
+
+  .zamora-finance-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border: 1px solid #e8dfd0;
+    border-radius: 15px;
+    background: #ffffff;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .zamora-finance-card:hover {
+    border-color: #c9a768;
+    transform: translateY(-1px);
+  }
+
+  .zamora-finance-card small {
+    display: block;
+    color: #85899b;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+
+  .zamora-finance-card b {
+    display: block;
+    margin-top: 3px;
+    color: #3d3a4f;
+    font-size: 17px;
+    font-weight: 800;
   }
 
   /* Panels & Charts */
@@ -1224,12 +1361,30 @@ const ZAMORA_DASHBOARD_CSS = `
   }
 
   .zamora-shell .bar-group {
+    position: relative;
     height: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
+  }
+
+  .zamora-bar-tooltip {
+    position: absolute;
+    top: -4px;
+    left: 50%;
+    transform: translate(-50%, -100%);
+    padding: 4px 8px;
+    border-radius: 7px;
+    background: #30344b;
+    color: #fffdf7;
+    font-size: 10.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 10;
+    box-shadow: 0 4px 12px rgba(48, 52, 75, 0.2);
   }
 
   .zamora-shell .bar-stack {
@@ -1241,6 +1396,12 @@ const ZAMORA_DASHBOARD_CSS = `
     overflow: hidden;
     border-radius: 8px;
     background: #f2ece0;
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+
+  .zamora-shell .bar-stack:hover {
+    opacity: 0.88;
   }
 
   .zamora-shell .bar-stack i:first-child {
@@ -1649,6 +1810,7 @@ export default function Home() {
   const [active, setActive] = useState("Overview");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [noticeTone, setNoticeTone] = useState<"info" | "error">("info");
   const [studentQuery, setStudentQuery] = useState("");
   const [userName, setUserName] = useState("ZAMORA Admin");
   const [institutionId, setInstitutionId] = useState("");
@@ -1674,13 +1836,641 @@ export default function Home() {
   const [totalTeachers, setTotalTeachers] = useState<number | null>(null);
   const [attendanceToday, setAttendanceToday] = useState("Loading...");
   const [weeklyAttendance, setWeeklyAttendance] = useState<AttendanceDay[]>([]);
+  const [hoveredDay, setHoveredDay] = useState<string | null>(null);
+
+  // Financials
+  const [feesCollectedNum, setFeesCollectedNum] = useState<number | null>(null);
   const [feesCollected, setFeesCollected] = useState("Loading...");
+  const [pendingFees, setPendingFees] = useState("Loading...");
+  const [monthlyExpensesNum, setMonthlyExpensesNum] = useState<number | null>(
+    null
+  );
+  const [monthlyExpenses, setMonthlyExpenses] = useState("Loading...");
+
+  // Alerts & Activity
   const [unreadMessages, setUnreadMessages] = useState<number>(0);
   const [pendingApplications, setPendingApplications] = useState<number>(0);
   const [recentActivities, setRecentActivities] = useState<RecentActivity[]>(
     []
   );
   const [activityLoading, setActivityLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<string>("");
+
+  const loadDashboardData = useCallback(
+    async (isManualRefresh = false) => {
+      if (!supabase) {
+        router.replace("/login");
+        return;
+      }
+
+      if (isManualRefresh) {
+        setIsRefreshing(true);
+      }
+
+      try {
+        // 1. Instant local session check (with one brief retry while login syncs)
+        let {
+          data: { session },
+          error: authError,
+        } = await supabase.auth.getSession();
+
+        if (!session?.user) {
+          await new Promise((r) => setTimeout(r, 250));
+          const retry = await supabase.auth.getSession();
+          session = retry.data.session;
+          authError = retry.error;
+        }
+
+        const user = session?.user;
+        if (authError || !user) {
+          router.replace("/login");
+          return;
+        }
+
+        // 2. Fetch profile (needed for role + institution_id)
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("role, full_name, institution_id")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (profileError || !profile) {
+          await supabase.auth.signOut();
+          router.replace("/login");
+          return;
+        }
+
+        if (profile.role === "platform_owner") {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem("zamora_role", "platform_owner");
+          }
+          router.replace("/owner");
+          return;
+        }
+
+        if (profile.role === "student") {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem("zamora_role", "student");
+          }
+          router.replace("/student-dashboard");
+          return;
+        }
+
+        if (profile.role === "teacher") {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem("zamora_role", "teacher");
+          }
+          router.replace("/teacher-dashboard");
+          return;
+        }
+
+        if (profile.role !== "admin" || !profile.institution_id) {
+          await supabase.auth.signOut();
+          router.replace("/login");
+          return;
+        }
+
+        const scopedInstitutionId = profile.institution_id;
+
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("zamora_role", "admin");
+        }
+
+        setUserName(profile.full_name || "Institution Admin");
+        setInstitutionId(scopedInstitutionId);
+
+        const today = new Date();
+        const todayKey = getDateKey(today);
+        const weekDays = getWeekDays(today);
+
+        const startDate = getDateKey(weekDays[0]);
+        const endDate = getDateKey(weekDays[6]);
+
+        const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+        const nextMonthStart = new Date(
+          today.getFullYear(),
+          today.getMonth() + 1,
+          1
+        );
+        const monthStartDateKey = getDateKey(monthStart);
+        const nextMonthStartDateKey = getDateKey(nextMonthStart);
+
+        // 3. Lean parallel fetch (portal_password intentionally omitted)
+        const [
+          instRes,
+          studentsDirectoryResult,
+          classesDirectoryResult,
+          studentProfilesResult,
+          teachersDirectoryResult,
+          teacherProfilesResult,
+          attendanceResult,
+          paidFeesResult,
+          pendingFeesResult,
+          expensesResult,
+          unreadResult,
+          pendingAppsResult,
+          recentAttendance,
+          recentFees,
+          recentApplications,
+        ] = await Promise.all([
+          supabase
+            .from("institutions")
+            .select("name, code, status, logo_url")
+            .eq("id", scopedInstitutionId)
+            .maybeSingle(),
+          supabase
+            .from("students")
+            .select(
+              "id, profile_id, admission_no, full_name, father_name, guardian_name, date_of_birth, admission_date, gender, class_id, roll_no, phone, guardian_phone, email, username, cnic_bform, blood_group, address, status, created_at"
+            )
+            .eq("institution_id", scopedInstitutionId)
+            .order("full_name", { ascending: true }),
+          supabase
+            .from("classes")
+            .select("id, name, section")
+            .eq("institution_id", scopedInstitutionId),
+          supabase
+            .from("profiles")
+            .select("id, username, email")
+            .eq("role", "student")
+            .eq("institution_id", scopedInstitutionId),
+          supabase
+            .from("teachers")
+            .select(
+              "id, profile_id, employee_no, full_name, email, phone, gender, designation, qualification, address, joining_date, salary, status, created_at"
+            )
+            .eq("institution_id", scopedInstitutionId)
+            .order("full_name", { ascending: true }),
+          supabase
+            .from("profiles")
+            .select("id, full_name, username, email")
+            .eq("institution_id", scopedInstitutionId)
+            .in("role", ["teacher", "Teacher", "staff", "Staff"]),
+          supabase
+            .from("attendance")
+            .select("attendance_date, status")
+            .eq("institution_id", scopedInstitutionId)
+            .gte("attendance_date", startDate)
+            .lte("attendance_date", endDate),
+          supabase
+            .from("fee_records")
+            .select("amount")
+            .eq("institution_id", scopedInstitutionId)
+            .eq("status", "paid")
+            .gte("paid_at", monthStart.toISOString())
+            .lt("paid_at", nextMonthStart.toISOString()),
+          supabase
+            .from("fee_records")
+            .select("amount")
+            .eq("institution_id", scopedInstitutionId)
+            .in("status", ["unpaid", "pending", "partial"]),
+          supabase
+            .from("expenses")
+            .select("amount")
+            .eq("institution_id", scopedInstitutionId)
+            .gte("expense_date", monthStartDateKey)
+            .lt("expense_date", nextMonthStartDateKey),
+          supabase
+            .from("messages")
+            .select("*", { count: "exact", head: true })
+            .eq("receiver_id", user.id)
+            .eq("is_read", false),
+          supabase
+            .from("student_applications")
+            .select("*", { count: "exact", head: true })
+            .eq("institution_id", scopedInstitutionId)
+            .eq("status", "Pending"),
+          supabase
+            .from("attendance")
+            .select("attendance_date, status, created_at")
+            .eq("institution_id", scopedInstitutionId)
+            .order("created_at", { ascending: false })
+            .limit(5),
+          supabase
+            .from("fee_records")
+            .select("amount, status, created_at")
+            .eq("institution_id", scopedInstitutionId)
+            .order("created_at", { ascending: false })
+            .limit(5),
+          supabase
+            .from("student_applications")
+            .select("student_name, application_type, created_at")
+            .eq("institution_id", scopedInstitutionId)
+            .order("created_at", { ascending: false })
+            .limit(4),
+        ]);
+
+        if (instRes.data?.status === "suspended") {
+          await supabase.auth.signOut();
+          router.replace("/login");
+          return;
+        }
+
+        if (instRes.data) {
+          setInstitutionName(instRes.data.name || "ZAMORA Institution");
+          setInstitutionSubtitle(instRes.data.code || "School Management");
+          setInstitutionLogoUrl(instRes.data.logo_url || null);
+        }
+
+        let anyQueryError = false;
+
+        // Build Universal Student Search Directory
+        if (studentsDirectoryResult.error) {
+          anyQueryError = true;
+        } else {
+          const classMap = new Map<string, string>();
+          (
+            (classesDirectoryResult.data ?? []) as Array<{
+              id: string;
+              name: string;
+              section?: string | null;
+            }>
+          ).forEach((c) => {
+            classMap.set(
+              c.id,
+              `${c.name}${c.section ? ` - ${c.section}` : ""}`
+            );
+          });
+
+          const profMap = new Map<
+            string,
+            { username?: string | null; email?: string | null }
+          >();
+          (
+            (studentProfilesResult.data ?? []) as Array<{
+              id: string;
+              username?: string | null;
+              email?: string | null;
+            }>
+          ).forEach((p) => {
+            profMap.set(p.id, p);
+          });
+
+          const rawStudentRows = (studentsDirectoryResult.data ?? []) as Array<
+            Record<string, unknown>
+          >;
+          const normalizedMasterStudents: MasterStudentProfile[] =
+            rawStudentRows.map((row) => {
+              const profId =
+                row.profile_id != null ? String(row.profile_id) : null;
+              const linkedProf = profId ? profMap.get(profId) : undefined;
+              const resolvedUsername =
+                (row.username != null && String(row.username).trim()
+                  ? String(row.username).trim()
+                  : null) ||
+                linkedProf?.username ||
+                (linkedProf?.email ? linkedProf.email.split("@")[0] : null) ||
+                (row.admission_no
+                  ? String(row.admission_no).trim().toLowerCase()
+                  : null);
+
+              const cId = row.class_id != null ? String(row.class_id) : null;
+
+              return {
+                id: String(row.id ?? ""),
+                profile_id: profId,
+                admission_no: String(row.admission_no ?? ""),
+                full_name: row.full_name != null ? String(row.full_name) : null,
+                father_name:
+                  row.father_name != null
+                    ? String(row.father_name)
+                    : row.guardian_name != null
+                    ? String(row.guardian_name)
+                    : null,
+                guardian_name:
+                  row.guardian_name != null ? String(row.guardian_name) : null,
+                date_of_birth:
+                  row.date_of_birth != null ? String(row.date_of_birth) : null,
+                admission_date:
+                  row.admission_date != null
+                    ? String(row.admission_date)
+                    : null,
+                gender: row.gender != null ? String(row.gender) : null,
+                class_id: cId,
+                class_name: cId
+                  ? classMap.get(cId) || "Unassigned"
+                  : "Unassigned",
+                roll_no: row.roll_no != null ? String(row.roll_no) : null,
+                phone: row.phone != null ? String(row.phone) : null,
+                guardian_phone:
+                  row.guardian_phone != null
+                    ? String(row.guardian_phone)
+                    : null,
+                email:
+                  row.email != null
+                    ? String(row.email)
+                    : linkedProf?.email ?? null,
+                username: resolvedUsername,
+                portal_password: null,
+                cnic_bform:
+                  row.cnic_bform != null ? String(row.cnic_bform) : null,
+                blood_group:
+                  row.blood_group != null ? String(row.blood_group) : null,
+                address: row.address != null ? String(row.address) : null,
+                status: row.status != null ? String(row.status) : "active",
+              };
+            });
+
+          setAllStudents(normalizedMasterStudents);
+          setTotalStudents(normalizedMasterStudents.length);
+        }
+
+        // Build Universal Teacher Search Directory
+        const teacherProfMap = new Map<string, Record<string, unknown>>();
+        (
+          (teacherProfilesResult.data ?? []) as Array<Record<string, unknown>>
+        ).forEach((p) => {
+          if (p.id) teacherProfMap.set(String(p.id), p);
+        });
+
+        const rawTeacherRows = (teachersDirectoryResult.data ?? []) as Array<
+          Record<string, unknown>
+        >;
+
+        const normalizedMasterTeachers: MasterTeacherProfile[] =
+          rawTeacherRows.length > 0
+            ? rawTeacherRows.map((row) => {
+                const profId =
+                  row.profile_id != null ? String(row.profile_id) : null;
+                const linkedProf = profId
+                  ? teacherProfMap.get(profId)
+                  : undefined;
+
+                const empNo =
+                  row.employee_no != null ? String(row.employee_no) : null;
+
+                const resolvedUsername =
+                  linkedProf?.username != null
+                    ? String(linkedProf.username)
+                    : linkedProf?.email != null
+                    ? String(linkedProf.email).split("@")[0]
+                    : null;
+
+                return {
+                  ...linkedProf,
+                  ...row,
+                  id: String(row.id ?? ""),
+                  profile_id: profId,
+                  full_name: String(
+                    row.full_name || linkedProf?.full_name || "Teacher"
+                  ),
+                  father_name: null,
+                  employee_id: empNo,
+                  designation:
+                    row.designation != null ? String(row.designation) : null,
+                  subject:
+                    row.qualification != null
+                      ? String(row.qualification)
+                      : null,
+                  monthly_salary: Number(row.salary ?? 0),
+                  phone: row.phone != null ? String(row.phone) : null,
+                  username: resolvedUsername,
+                };
+              })
+            : (
+                (teacherProfilesResult.data ?? []) as Array<
+                  Record<string, unknown>
+                >
+              ).map((p) => ({
+                id: String(p.id ?? ""),
+                profile_id: String(p.id ?? ""),
+                full_name: String(p.full_name || "Teacher"),
+                father_name: null,
+                designation: "Faculty",
+                subject: null,
+                monthly_salary: 0,
+                phone: null,
+                username:
+                  p.username != null
+                    ? String(p.username)
+                    : p.email != null
+                    ? String(p.email).split("@")[0]
+                    : null,
+              }));
+
+        setAllTeachers(normalizedMasterTeachers);
+        setTotalTeachers(normalizedMasterTeachers.length);
+
+        if (!unreadResult.error) {
+          setUnreadMessages(unreadResult.count ?? 0);
+        }
+
+        if (!pendingAppsResult.error) {
+          setPendingApplications(pendingAppsResult.count ?? 0);
+        }
+
+        if (paidFeesResult.error) {
+          anyQueryError = true;
+          setFeesCollected("Unavailable");
+          setFeesCollectedNum(null);
+        } else {
+          const totalFees = (paidFeesResult.data ?? []).reduce(
+            (total, record) => total + Number(record.amount || 0),
+            0
+          );
+          setFeesCollectedNum(totalFees);
+          setFeesCollected(`Rs. ${totalFees.toLocaleString("en-PK")}`);
+        }
+
+        if (pendingFeesResult.error) {
+          setPendingFees("—");
+        } else {
+          const totalPending = (pendingFeesResult.data ?? []).reduce(
+            (total, record) => total + Number(record.amount || 0),
+            0
+          );
+          setPendingFees(`Rs. ${totalPending.toLocaleString("en-PK")}`);
+        }
+
+        if (expensesResult.error) {
+          setMonthlyExpenses("—");
+          setMonthlyExpensesNum(null);
+        } else {
+          const totalExp = (expensesResult.data ?? []).reduce(
+            (total, record) => total + Number(record.amount || 0),
+            0
+          );
+          setMonthlyExpensesNum(totalExp);
+          setMonthlyExpenses(`Rs. ${totalExp.toLocaleString("en-PK")}`);
+        }
+
+        if (attendanceResult.error) {
+          anyQueryError = true;
+          setAttendanceToday("Unavailable");
+        } else {
+          const records = attendanceResult.data ?? [];
+          const validStatuses = ["present", "absent", "late", "leave"];
+
+          const todayRecords = records.filter(
+            (record) =>
+              record.attendance_date === todayKey &&
+              validStatuses.includes(record.status?.toLowerCase())
+          );
+
+          const todayPresent = todayRecords.filter(
+            (record) => record.status?.toLowerCase() === "present"
+          ).length;
+
+          setAttendanceToday(
+            todayRecords.length === 0
+              ? "No data"
+              : `${Math.round((todayPresent / todayRecords.length) * 100)}%`
+          );
+
+          const days = weekDays.map((date) => {
+            const dateKey = getDateKey(date);
+
+            const dayRecords = records.filter(
+              (record) =>
+                record.attendance_date === dateKey &&
+                validStatuses.includes(record.status?.toLowerCase())
+            );
+
+            const presentCount = dayRecords.filter(
+              (record) => record.status?.toLowerCase() === "present"
+            ).length;
+
+            const percentage =
+              dayRecords.length > 0
+                ? Math.round((presentCount / dayRecords.length) * 100)
+                : 0;
+
+            return {
+              day: date.toLocaleDateString("en-US", { weekday: "short" }),
+              present: percentage,
+              other: dayRecords.length > 0 ? 100 - percentage : 0,
+              total: dayRecords.length,
+            };
+          });
+
+          setWeeklyAttendance(days);
+        }
+
+        const combinedActivities: RecentActivity[] = [];
+
+        if (!studentsDirectoryResult.error && studentsDirectoryResult.data) {
+          [...studentsDirectoryResult.data]
+            .filter((r) => Boolean(r.created_at))
+            .sort(
+              (a, b) =>
+                new Date(String(b.created_at)).getTime() -
+                new Date(String(a.created_at)).getTime()
+            )
+            .slice(0, 5)
+            .forEach((record) => {
+              combinedActivities.push({
+                title: "New student admission",
+                detail: String(record.full_name || "Student record added"),
+                time: formatActivityTime(String(record.created_at)),
+                tag: "Admission",
+                color: "mint",
+                createdAt: String(record.created_at),
+              });
+            });
+        }
+
+        if (!recentApplications.error) {
+          (recentApplications.data ?? []).forEach((record) => {
+            if (!record.created_at) return;
+
+            combinedActivities.push({
+              title: "Student application received",
+              detail: `${record.student_name || "Student"} · ${
+                record.application_type || "Request"
+              }`,
+              time: formatActivityTime(record.created_at),
+              tag: "Application",
+              color: "gold",
+              createdAt: record.created_at,
+            });
+          });
+        }
+
+        if (!teachersDirectoryResult.error && teachersDirectoryResult.data) {
+          [...teachersDirectoryResult.data]
+            .filter((r) => Boolean(r.created_at))
+            .sort(
+              (a, b) =>
+                new Date(String(b.created_at)).getTime() -
+                new Date(String(a.created_at)).getTime()
+            )
+            .slice(0, 5)
+            .forEach((record) => {
+              combinedActivities.push({
+                title: "Teacher record added",
+                detail: String(record.full_name || "Teacher record added"),
+                time: formatActivityTime(String(record.created_at)),
+                tag: "Teacher",
+                color: "blue",
+                createdAt: String(record.created_at),
+              });
+            });
+        }
+
+        if (!recentAttendance.error) {
+          (recentAttendance.data ?? []).forEach((record) => {
+            if (!record.created_at) return;
+
+            combinedActivities.push({
+              title: "Attendance submitted",
+              detail: `${record.attendance_date} · ${record.status}`,
+              time: formatActivityTime(record.created_at),
+              tag: "Attendance",
+              color: "blue",
+              createdAt: record.created_at,
+            });
+          });
+        }
+
+        if (!recentFees.error) {
+          (recentFees.data ?? []).forEach((record) => {
+            if (!record.created_at) return;
+
+            combinedActivities.push({
+              title: "Fee record added",
+              detail: `Rs. ${Number(record.amount || 0).toLocaleString(
+                "en-PK"
+              )} · ${record.status}`,
+              time: formatActivityTime(record.created_at),
+              tag: "Fees",
+              color: "gold",
+              createdAt: record.created_at,
+            });
+          });
+        }
+
+        combinedActivities.sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+
+        setRecentActivities(combinedActivities.slice(0, 6));
+        setActivityLoading(false);
+
+        setLastUpdated(
+          new Date().toLocaleTimeString("en-PK", {
+            hour: "numeric",
+            minute: "2-digit",
+          })
+        );
+
+        if (anyQueryError) {
+          setNoticeTone("error");
+          setNotice(
+            "Some dashboard records could not be loaded. Click Refresh to try again."
+          );
+        } else if (isManualRefresh) {
+          setNoticeTone("info");
+          setNotice("Dashboard refreshed with the latest records.");
+        }
+      } finally {
+        setIsRefreshing(false);
+        setActivityLoading(false);
+      }
+    },
+    [router]
+  );
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -1730,554 +2520,12 @@ export default function Home() {
   }, [mobileOpen]);
 
   useEffect(() => {
-    let activeRequest = true;
-
-    async function loadDashboardData() {
-      if (!supabase) {
-        router.replace("/login");
-        return;
-      }
-
-      // 1. Instant local session check (with one brief retry while login syncs)
-      let {
-        data: { session },
-        error: authError,
-      } = await supabase.auth.getSession();
-
-      if (!session?.user) {
-        await new Promise((r) => setTimeout(r, 250));
-        const retry = await supabase.auth.getSession();
-        session = retry.data.session;
-        authError = retry.error;
-      }
-
-      const user = session?.user;
-      if (authError || !user) {
-        router.replace("/login");
-        return;
-      }
-
-      // 2. Fetch profile (needed for role + institution_id)
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("role, full_name, institution_id")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      if (profileError || !profile) {
-        await supabase.auth.signOut();
-        router.replace("/login");
-        return;
-      }
-
-      if (profile.role === "platform_owner") {
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem("zamora_role", "platform_owner");
-        }
-        router.replace("/owner");
-        return;
-      }
-
-      if (profile.role === "student") {
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem("zamora_role", "student");
-        }
-        router.replace("/student-dashboard");
-        return;
-      }
-
-      if (profile.role === "teacher") {
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem("zamora_role", "teacher");
-        }
-        router.replace("/teacher-dashboard");
-        return;
-      }
-
-      if (profile.role !== "admin" || !profile.institution_id) {
-        await supabase.auth.signOut();
-        router.replace("/login");
-        return;
-      }
-
-      if (!activeRequest) return;
-
-      const scopedInstitutionId = profile.institution_id;
-
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("zamora_role", "admin");
-      }
-
-      setUserName(profile.full_name || "Institution Admin");
-      setInstitutionId(scopedInstitutionId);
-
-      const today = new Date();
-      const todayKey = getDateKey(today);
-      const weekDays = getWeekDays(today);
-
-      const startDate = getDateKey(weekDays[0]);
-      const endDate = getDateKey(weekDays[6]);
-
-      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-      const nextMonthStart = new Date(
-        today.getFullYear(),
-        today.getMonth() + 1,
-        1
-      );
-
-      // 3. Lean parallel fetch using exact table column names
-      const [
-        instRes,
-        studentsDirectoryResult,
-        classesDirectoryResult,
-        studentProfilesResult,
-        teachersDirectoryResult,
-        teacherProfilesResult,
-        attendanceResult,
-        feesResult,
-        unreadResult,
-        pendingAppsResult,
-        recentAttendance,
-        recentFees,
-        recentApplications,
-      ] = await Promise.all([
-        supabase
-          .from("institutions")
-          .select("name, code, status, logo_url")
-          .eq("id", scopedInstitutionId)
-          .maybeSingle(),
-        supabase
-          .from("students")
-          .select(
-            "id, profile_id, admission_no, full_name, father_name, guardian_name, date_of_birth, admission_date, gender, class_id, roll_no, phone, guardian_phone, email, username, portal_password, cnic_bform, blood_group, address, status, created_at"
-          )
-          .eq("institution_id", scopedInstitutionId)
-          .order("full_name", { ascending: true }),
-        supabase
-          .from("classes")
-          .select("id, name, section")
-          .eq("institution_id", scopedInstitutionId),
-        supabase
-          .from("profiles")
-          .select("id, username, email")
-          .eq("role", "student")
-          .eq("institution_id", scopedInstitutionId),
-        supabase
-          .from("teachers")
-          .select(
-            "id, profile_id, employee_no, full_name, email, phone, gender, designation, qualification, address, joining_date, salary, status, created_at"
-          )
-          .eq("institution_id", scopedInstitutionId)
-          .order("full_name", { ascending: true }),
-        supabase
-          .from("profiles")
-          .select("id, full_name, username, email")
-          .eq("institution_id", scopedInstitutionId)
-          .in("role", ["teacher", "Teacher", "staff", "Staff"]),
-        supabase
-          .from("attendance")
-          .select("attendance_date, status")
-          .eq("institution_id", scopedInstitutionId)
-          .gte("attendance_date", startDate)
-          .lte("attendance_date", endDate),
-        supabase
-          .from("fee_records")
-          .select("amount")
-          .eq("institution_id", scopedInstitutionId)
-          .eq("status", "paid")
-          .gte("paid_at", monthStart.toISOString())
-          .lt("paid_at", nextMonthStart.toISOString()),
-        supabase
-          .from("messages")
-          .select("*", { count: "exact", head: true })
-          .eq("receiver_id", user.id)
-          .eq("is_read", false),
-        supabase
-          .from("student_applications")
-          .select("*", { count: "exact", head: true })
-          .eq("institution_id", scopedInstitutionId)
-          .eq("status", "Pending"),
-        supabase
-          .from("attendance")
-          .select("attendance_date, status, created_at")
-          .eq("institution_id", scopedInstitutionId)
-          .order("created_at", { ascending: false })
-          .limit(5),
-        supabase
-          .from("fee_records")
-          .select("amount, status, created_at")
-          .eq("institution_id", scopedInstitutionId)
-          .order("created_at", { ascending: false })
-          .limit(5),
-        supabase
-          .from("student_applications")
-          .select("student_name, application_type, created_at")
-          .eq("institution_id", scopedInstitutionId)
-          .order("created_at", { ascending: false })
-          .limit(4),
-      ]);
-
-      if (!activeRequest) return;
-
-      if (instRes.data?.status === "suspended") {
-        await supabase.auth.signOut();
-        router.replace("/login");
-        return;
-      }
-
-      if (instRes.data) {
-        setInstitutionName(instRes.data.name || "ZAMORA Institution");
-        setInstitutionSubtitle(instRes.data.code || "School Management");
-        setInstitutionLogoUrl(instRes.data.logo_url || null);
-      }
-
-      // Build Universal Student Search Directory
-      if (!studentsDirectoryResult.error) {
-        const classMap = new Map<string, string>();
-        (
-          (classesDirectoryResult.data ?? []) as Array<{
-            id: string;
-            name: string;
-            section?: string | null;
-          }>
-        ).forEach((c) => {
-          classMap.set(c.id, `${c.name}${c.section ? ` - ${c.section}` : ""}`);
-        });
-
-        const profMap = new Map<
-          string,
-          { username?: string | null; email?: string | null }
-        >();
-        (
-          (studentProfilesResult.data ?? []) as Array<{
-            id: string;
-            username?: string | null;
-            email?: string | null;
-          }>
-        ).forEach((p) => {
-          profMap.set(p.id, p);
-        });
-
-        const rawStudentRows = (studentsDirectoryResult.data ?? []) as Array<
-          Record<string, unknown>
-        >;
-        const normalizedMasterStudents: MasterStudentProfile[] =
-          rawStudentRows.map((row) => {
-            const profId =
-              row.profile_id != null ? String(row.profile_id) : null;
-            const linkedProf = profId ? profMap.get(profId) : undefined;
-            const resolvedUsername =
-              (row.username != null && String(row.username).trim()
-                ? String(row.username).trim()
-                : null) ||
-              linkedProf?.username ||
-              (linkedProf?.email ? linkedProf.email.split("@")[0] : null) ||
-              (row.admission_no
-                ? String(row.admission_no).trim().toLowerCase()
-                : null);
-
-            const cId = row.class_id != null ? String(row.class_id) : null;
-
-            return {
-              id: String(row.id ?? ""),
-              profile_id: profId,
-              admission_no: String(row.admission_no ?? ""),
-              full_name: row.full_name != null ? String(row.full_name) : null,
-              father_name:
-                row.father_name != null
-                  ? String(row.father_name)
-                  : row.guardian_name != null
-                  ? String(row.guardian_name)
-                  : null,
-              guardian_name:
-                row.guardian_name != null ? String(row.guardian_name) : null,
-              date_of_birth:
-                row.date_of_birth != null ? String(row.date_of_birth) : null,
-              admission_date:
-                row.admission_date != null ? String(row.admission_date) : null,
-              gender: row.gender != null ? String(row.gender) : null,
-              class_id: cId,
-              class_name: cId ? classMap.get(cId) || "Unassigned" : "Unassigned",
-              roll_no: row.roll_no != null ? String(row.roll_no) : null,
-              phone: row.phone != null ? String(row.phone) : null,
-              guardian_phone:
-                row.guardian_phone != null ? String(row.guardian_phone) : null,
-              email:
-                row.email != null
-                  ? String(row.email)
-                  : linkedProf?.email ?? null,
-              username: resolvedUsername,
-              portal_password:
-                row.portal_password != null
-                  ? String(row.portal_password)
-                  : null,
-              cnic_bform:
-                row.cnic_bform != null ? String(row.cnic_bform) : null,
-              blood_group:
-                row.blood_group != null ? String(row.blood_group) : null,
-              address: row.address != null ? String(row.address) : null,
-              status: row.status != null ? String(row.status) : "active",
-            };
-          });
-
-        setAllStudents(normalizedMasterStudents);
-        setTotalStudents(normalizedMasterStudents.length);
-      }
-
-      // Build Universal Teacher Search Directory
-      const teacherProfMap = new Map<string, Record<string, unknown>>();
-      (
-        (teacherProfilesResult.data ?? []) as Array<Record<string, unknown>>
-      ).forEach((p) => {
-        if (p.id) teacherProfMap.set(String(p.id), p);
-      });
-
-      const rawTeacherRows = (teachersDirectoryResult.data ?? []) as Array<
-        Record<string, unknown>
-      >;
-
-      const normalizedMasterTeachers: MasterTeacherProfile[] =
-        rawTeacherRows.length > 0
-          ? rawTeacherRows.map((row) => {
-              const profId =
-                row.profile_id != null ? String(row.profile_id) : null;
-              const linkedProf = profId
-                ? teacherProfMap.get(profId)
-                : undefined;
-
-              const empNo =
-                row.employee_no != null ? String(row.employee_no) : null;
-
-              const resolvedUsername =
-                linkedProf?.username != null
-                  ? String(linkedProf.username)
-                  : linkedProf?.email != null
-                  ? String(linkedProf.email).split("@")[0]
-                  : null;
-
-              return {
-                ...linkedProf,
-                ...row,
-                id: String(row.id ?? ""),
-                profile_id: profId,
-                full_name: String(
-                  row.full_name || linkedProf?.full_name || "Teacher"
-                ),
-                father_name: null,
-                employee_id: empNo,
-                designation:
-                  row.designation != null ? String(row.designation) : null,
-                subject:
-                  row.qualification != null ? String(row.qualification) : null,
-                monthly_salary: Number(row.salary ?? 0),
-                phone: row.phone != null ? String(row.phone) : null,
-                username: resolvedUsername,
-              };
-            })
-          : (
-              (teacherProfilesResult.data ?? []) as Array<
-                Record<string, unknown>
-              >
-            ).map((p) => ({
-              id: String(p.id ?? ""),
-              profile_id: String(p.id ?? ""),
-              full_name: String(p.full_name || "Teacher"),
-              father_name: null,
-              designation: "Faculty",
-              subject: null,
-              monthly_salary: 0,
-              phone: null,
-              username:
-                p.username != null
-                  ? String(p.username)
-                  : p.email != null
-                  ? String(p.email).split("@")[0]
-                  : null,
-            }));
-
-      setAllTeachers(normalizedMasterTeachers);
-      setTotalTeachers(normalizedMasterTeachers.length);
-
-      if (!unreadResult.error) {
-        setUnreadMessages(unreadResult.count ?? 0);
-      }
-
-      if (!pendingAppsResult.error) {
-        setPendingApplications(pendingAppsResult.count ?? 0);
-      }
-
-      if (feesResult.error) {
-        setFeesCollected("Unavailable");
-      } else {
-        const totalFees = (feesResult.data ?? []).reduce(
-          (total, record) => total + Number(record.amount || 0),
-          0
-        );
-
-        setFeesCollected(`Rs. ${totalFees.toLocaleString("en-PK")}`);
-      }
-
-      if (attendanceResult.error) {
-        setAttendanceToday("Unavailable");
-      } else {
-        const records = attendanceResult.data ?? [];
-        const validStatuses = ["present", "absent", "late", "leave"];
-
-        const todayRecords = records.filter(
-          (record) =>
-            record.attendance_date === todayKey &&
-            validStatuses.includes(record.status?.toLowerCase())
-        );
-
-        const todayPresent = todayRecords.filter(
-          (record) => record.status?.toLowerCase() === "present"
-        ).length;
-
-        setAttendanceToday(
-          todayRecords.length === 0
-            ? "No data"
-            : `${Math.round((todayPresent / todayRecords.length) * 100)}%`
-        );
-
-        const days = weekDays.map((date) => {
-          const dateKey = getDateKey(date);
-
-          const dayRecords = records.filter(
-            (record) =>
-              record.attendance_date === dateKey &&
-              validStatuses.includes(record.status?.toLowerCase())
-          );
-
-          const presentCount = dayRecords.filter(
-            (record) => record.status?.toLowerCase() === "present"
-          ).length;
-
-          const percentage =
-            dayRecords.length > 0
-              ? Math.round((presentCount / dayRecords.length) * 100)
-              : 0;
-
-          return {
-            day: date.toLocaleDateString("en-US", { weekday: "short" }),
-            present: percentage,
-            other: dayRecords.length > 0 ? 100 - percentage : 0,
-          };
-        });
-
-        setWeeklyAttendance(days);
-      }
-
-      const combinedActivities: RecentActivity[] = [];
-
-      if (!studentsDirectoryResult.error && studentsDirectoryResult.data) {
-        [...studentsDirectoryResult.data]
-          .filter((r) => Boolean(r.created_at))
-          .sort(
-            (a, b) =>
-              new Date(String(b.created_at)).getTime() -
-              new Date(String(a.created_at)).getTime()
-          )
-          .slice(0, 5)
-          .forEach((record) => {
-            combinedActivities.push({
-              title: "New student admission",
-              detail: String(record.full_name || "Student record added"),
-              time: formatActivityTime(String(record.created_at)),
-              tag: "Admission",
-              color: "mint",
-              createdAt: String(record.created_at),
-            });
-          });
-      }
-
-      if (!recentApplications.error) {
-        (recentApplications.data ?? []).forEach((record) => {
-          if (!record.created_at) return;
-
-          combinedActivities.push({
-            title: "Student application received",
-            detail: `${record.student_name || "Student"} · ${
-              record.application_type || "Request"
-            }`,
-            time: formatActivityTime(record.created_at),
-            tag: "Application",
-            color: "gold",
-            createdAt: record.created_at,
-          });
-        });
-      }
-
-      if (!teachersDirectoryResult.error && teachersDirectoryResult.data) {
-        [...teachersDirectoryResult.data]
-          .filter((r) => Boolean(r.created_at))
-          .sort(
-            (a, b) =>
-              new Date(String(b.created_at)).getTime() -
-              new Date(String(a.created_at)).getTime()
-          )
-          .slice(0, 5)
-          .forEach((record) => {
-            combinedActivities.push({
-              title: "Teacher record added",
-              detail: String(record.full_name || "Teacher record added"),
-              time: formatActivityTime(String(record.created_at)),
-              tag: "Teacher",
-              color: "blue",
-              createdAt: String(record.created_at),
-            });
-          });
-      }
-
-      if (!recentAttendance.error) {
-        (recentAttendance.data ?? []).forEach((record) => {
-          if (!record.created_at) return;
-
-          combinedActivities.push({
-            title: "Attendance submitted",
-            detail: `${record.attendance_date} · ${record.status}`,
-            time: formatActivityTime(record.created_at),
-            tag: "Attendance",
-            color: "blue",
-            createdAt: record.created_at,
-          });
-        });
-      }
-
-      if (!recentFees.error) {
-        (recentFees.data ?? []).forEach((record) => {
-          if (!record.created_at) return;
-
-          combinedActivities.push({
-            title: "Fee record added",
-            detail: `Rs. ${Number(record.amount || 0).toLocaleString(
-              "en-PK"
-            )} · ${record.status}`,
-            time: formatActivityTime(record.created_at),
-            tag: "Fees",
-            color: "gold",
-            createdAt: record.created_at,
-          });
-        });
-      }
-
-      combinedActivities.sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-
-      setRecentActivities(combinedActivities.slice(0, 6));
-      setActivityLoading(false);
-    }
-
-    loadDashboardData();
-
-    return () => {
-      activeRequest = false;
-    };
-  }, [router]);
+    loadDashboardData(false);
+  }, [loadDashboardData]);
 
   async function handleLogout() {
     if (!supabase) {
+      setNoticeTone("error");
       setNotice("Supabase is not configured.");
       return;
     }
@@ -2289,6 +2537,7 @@ export default function Home() {
     const { error } = await supabase.auth.signOut();
 
     if (error) {
+      setNoticeTone("error");
       setNotice(error.message);
       return;
     }
@@ -2297,6 +2546,11 @@ export default function Home() {
   }
 
   function handleExportReport() {
+    const netBalance =
+      feesCollectedNum !== null && monthlyExpensesNum !== null
+        ? `Rs. ${(feesCollectedNum - monthlyExpensesNum).toLocaleString("en-PK")}`
+        : "—";
+
     const rows = [
       ["Metric", "Value"],
       ["Institution", institutionName],
@@ -2306,6 +2560,9 @@ export default function Home() {
       ["Teaching Staff", String(totalTeachers ?? 0)],
       ["Attendance Today", attendanceToday],
       ["Fees Collected (This Month)", feesCollected],
+      ["Pending / Unpaid Fees", pendingFees],
+      ["Expenses (This Month)", monthlyExpenses],
+      ["Net Balance (This Month)", netBalance],
       [],
       ["Recent Activity", "Details", "Category", "Timestamp"],
       ...recentActivities.map((a) => [a.title, a.detail, a.tag, a.time]),
@@ -2324,6 +2581,7 @@ export default function Home() {
     link.download = `zamora-dashboard-report-${getDateKey(new Date())}.csv`;
     link.click();
     URL.revokeObjectURL(url);
+    setNoticeTone("info");
     setNotice("Summary report exported.");
   }
 
@@ -2336,6 +2594,7 @@ export default function Home() {
     if (destination) {
       router.push(destination);
     } else if (label !== "Overview") {
+      setNoticeTone("info");
       setNotice(`${label} module is not connected yet.`);
     } else {
       setNotice("");
@@ -2369,7 +2628,7 @@ export default function Home() {
         .slice(0, 6)
     : [];
 
-  // Instant Universal Teacher Search (ALL fields)
+  // Instant Universal Teacher Search
   const matchingTeachers = studentQuery.trim()
     ? allTeachers
         .filter((tch) => {
@@ -2407,8 +2666,19 @@ export default function Home() {
     year: "numeric",
   });
 
+  const currentYear = new Date().getFullYear();
   const firstName = userName.trim().split(/\s+/)[0] || "Admin";
   const roleLabel = `${institutionName} • Administrator`;
+
+  const netBalanceText =
+    feesCollectedNum !== null && monthlyExpensesNum !== null
+      ? `Rs. ${(feesCollectedNum - monthlyExpensesNum).toLocaleString("en-PK")}`
+      : "—";
+
+  const showActionAlerts =
+    pendingApplications > 0 ||
+    unreadMessages > 0 ||
+    attendanceToday === "No data";
 
   return (
     <main className="shell zamora-shell">
@@ -2572,12 +2842,14 @@ export default function Home() {
             </button>
 
             <button
-              className="icon-button notification"
+              className={`icon-button ${
+                unreadMessages > 0 ? "notification" : ""
+              }`}
               onClick={() => router.push("/announcements")}
               aria-label="Notifications"
             >
               <Bell size={18} />
-              <i />
+              {unreadMessages > 0 && <i />}
             </button>
 
             <button className="outline-btn logout-btn" onClick={handleLogout}>
@@ -2600,6 +2872,51 @@ export default function Home() {
         <div className="content">
           {active === "Overview" ? (
             <>
+              {showActionAlerts && (
+                <section className="zamora-alerts-strip">
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 8 }}
+                  >
+                    <AlertCircle size={17} color="#9e7b3f" />
+                    <strong>Action needed today:</strong>
+                  </div>
+                  <div className="zamora-alerts-list">
+                    {pendingApplications > 0 && (
+                      <button
+                        type="button"
+                        className="zamora-alert-chip"
+                        onClick={() => router.push("/admin/applications")}
+                      >
+                        <FileCheck2 size={13} />
+                        {pendingApplications} Pending Application
+                        {pendingApplications > 1 ? "s" : ""}
+                      </button>
+                    )}
+                    {unreadMessages > 0 && (
+                      <button
+                        type="button"
+                        className="zamora-alert-chip rose"
+                        onClick={() => router.push("/messages")}
+                      >
+                        <MessageSquare size={13} />
+                        {unreadMessages} Unread Message
+                        {unreadMessages > 1 ? "s" : ""}
+                      </button>
+                    )}
+                    {attendanceToday === "No data" && (
+                      <button
+                        type="button"
+                        className="zamora-alert-chip blue"
+                        onClick={() => router.push("/attendance")}
+                      >
+                        <CalendarCheck size={13} />
+                        Mark Today&apos;s Attendance
+                      </button>
+                    )}
+                  </div>
+                </section>
+              )}
+
               <section className="zamora-universal-search-card">
                 <div
                   style={{
@@ -2942,7 +3259,9 @@ export default function Home() {
               </div>
 
               {notice && (
-                <div className="notice">
+                <div
+                  className={`notice ${noticeTone === "error" ? "error" : ""}`}
+                >
                   <span>{notice}</span>
                   <button onClick={() => setNotice("")} aria-label="Dismiss">
                     <X size={16} />
@@ -2961,6 +3280,7 @@ export default function Home() {
                   note="Registered students"
                   icon={<Users />}
                   tone="green"
+                  onClick={() => router.push("/students")}
                 />
 
                 <Stat
@@ -2973,6 +3293,7 @@ export default function Home() {
                   note="Registered teachers"
                   icon={<GraduationCap />}
                   tone="gold"
+                  onClick={() => router.push("/teachers")}
                 />
 
                 <Stat
@@ -2981,6 +3302,7 @@ export default function Home() {
                   note="Today's recorded attendance"
                   icon={<CalendarCheck />}
                   tone="blue"
+                  onClick={() => router.push("/attendance")}
                 />
 
                 <Stat
@@ -2989,7 +3311,49 @@ export default function Home() {
                   note="Paid fees this month"
                   icon={<Wallet />}
                   tone="rose"
+                  onClick={() => router.push("/fees")}
                 />
+              </div>
+
+              <div className="zamora-finance-grid">
+                <div
+                  className="zamora-finance-card"
+                  onClick={() => router.push("/fees")}
+                >
+                  <div>
+                    <small>Pending / Unpaid Fees</small>
+                    <b style={{ color: "#9e2d4c" }}>{pendingFees}</b>
+                  </div>
+                  <div className="stat-icon rose">
+                    <Wallet />
+                  </div>
+                </div>
+
+                <div
+                  className="zamora-finance-card"
+                  onClick={() => router.push("/expenses")}
+                >
+                  <div>
+                    <small>Expenses (This Month)</small>
+                    <b style={{ color: "#7c5e2c" }}>{monthlyExpenses}</b>
+                  </div>
+                  <div className="stat-icon gold">
+                    <Receipt />
+                  </div>
+                </div>
+
+                <div
+                  className="zamora-finance-card"
+                  onClick={() => router.push("/fees/reports")}
+                >
+                  <div>
+                    <small>Net Balance (This Month)</small>
+                    <b style={{ color: "#1f6b4e" }}>{netBalanceText}</b>
+                  </div>
+                  <div className="stat-icon green">
+                    <TrendingUp />
+                  </div>
+                </div>
               </div>
 
               <div className="dashboard-grid">
@@ -3034,7 +3398,19 @@ export default function Home() {
 
                       <div className="bars">
                         {weeklyAttendance.map((item) => (
-                          <div className="bar-group" key={item.day}>
+                          <div
+                            className="bar-group"
+                            key={item.day}
+                            onMouseEnter={() => setHoveredDay(item.day)}
+                            onMouseLeave={() => setHoveredDay(null)}
+                          >
+                            {hoveredDay === item.day && (
+                              <div className="zamora-bar-tooltip">
+                                {item.total > 0
+                                  ? `${item.day}: ${item.present}% Present`
+                                  : `${item.day}: No data`}
+                              </div>
+                            )}
                             <div className="bar-stack">
                               <i style={{ height: `${item.present}%` }} />
                               <i style={{ height: `${item.other}%` }} />
@@ -3095,14 +3471,22 @@ export default function Home() {
                 <div className="panel-head">
                   <div>
                     <h2>Recent activity</h2>
-                    <p>Latest updates from {institutionName}</p>
+                    <p>
+                      Latest updates from {institutionName}
+                      {lastUpdated ? ` · Last updated ${lastUpdated}` : ""}
+                    </p>
                   </div>
 
                   <button
                     className="text-btn"
-                    onClick={() => router.refresh()}
+                    onClick={() => loadDashboardData(true)}
+                    disabled={isRefreshing}
                   >
-                    Refresh <ArrowUpRight size={15} />
+                    <RefreshCw
+                      size={14}
+                      className={isRefreshing ? "zamora-spin" : ""}
+                    />
+                    {isRefreshing ? "Refreshing..." : "Refresh"}
                   </button>
                 </div>
 
@@ -3157,7 +3541,7 @@ export default function Home() {
                   <GraduationCap size={25} />
                 </div>
                 <b>LEARN • GROW • SUCCEED</b>
-                <p>© 2026 ZAMORA · School &amp; College Management</p>
+                <p>© {currentYear} ZAMORA · School &amp; College Management</p>
               </section>
             </>
           ) : (
@@ -3191,7 +3575,7 @@ export default function Home() {
             onClick={() => {
               setActive("Overview");
               setMobileOpen(false);
-              router.push("/");
+              window.scrollTo({ top: 0, behavior: "smooth" });
             }}
           >
             <HomeIcon size={21} />
@@ -3250,7 +3634,7 @@ export default function Home() {
           institutionId={institutionId}
           onClose={() => setShowPromoteModal(false)}
           onPromoted={() => {
-            window.location.reload();
+            loadDashboardData(true);
           }}
         />
       )}
@@ -3264,15 +3648,17 @@ function Stat({
   note,
   icon,
   tone,
+  onClick,
 }: {
   title: string;
   value: string;
   note: string;
   icon: React.ReactNode;
   tone: string;
+  onClick: () => void;
 }) {
   return (
-    <div className={`stat-card ${tone}`}>
+    <button type="button" className={`stat-card ${tone}`} onClick={onClick}>
       <div className="stat-top">
         <span>{title}</span>
         <div className={`stat-icon ${tone}`}>{icon}</div>
@@ -3282,8 +3668,9 @@ function Stat({
 
       <div className="stat-foot">
         <span>{note}</span>
+        <ArrowUpRight size={13} />
       </div>
-    </div>
+    </button>
   );
 }
 
