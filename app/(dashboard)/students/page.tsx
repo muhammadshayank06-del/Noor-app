@@ -305,7 +305,6 @@ async function fetchUnpaidBalancesMap(
     return !(rowMonth && rowMonth === currMonth);
   });
 
-  // Resolve real remaining balances via RPC in safe batches
   const CHUNK_SIZE = 40;
   for (let i = 0; i < candidates.length; i += CHUNK_SIZE) {
     const chunk = candidates.slice(i, i + CHUNK_SIZE);
@@ -779,11 +778,6 @@ export default function StudentsManagementPage() {
     return found?.logo_url?.trim() || null;
   }
 
-  /**
-   * Safe Admission Number Generator:
-   * Scans all existing `ADM-YYYY-###` records and computes `max + offset`
-   * so deleting students never causes duplicate collisions.
-   */
   function generateNextAdmissionNo(offset = 1) {
     const year = new Date().getFullYear();
     const prefix = `ADM-${year}-`;
@@ -824,7 +818,6 @@ export default function StudentsManagementPage() {
     return "Not saved (Edit to set)";
   }
 
-  // --- ONE-CLICK WHATSAPP WELCOME & CREDENTIALS MESSAGE ---
   function handleSendWelcomeWhatsApp(st: Student) {
     const phone = normalizeWhatsappPhone(st.guardian_phone || st.phone);
     const instName = activeInstitutionName();
@@ -1427,7 +1420,6 @@ export default function StudentsManagementPage() {
     }
   }
 
-  // --- BULK CLASS PROMOTION / TRANSFER ---
   async function handleBulkPromoteStudents() {
     if (!supabase || selectedIds.length === 0 || !promoteTargetClassId || bulkPromoting) {
       return;
@@ -2413,8 +2405,14 @@ export default function StudentsManagementPage() {
     URL.revokeObjectURL(url);
   }
 
-  // --- CLASS-WISE AWARD LIST (A4 PORTRAIT PDF + DIRECT PRINT + EXCEL/CSV) ---
-  async function handleDownloadAwardListPortraitPdf(mode: "download" | "print" = "download") {
+  // --- CLASS-WISE AWARD LIST (A4 PORTRAIT PDF + DIRECT PRINT) ---
+  // mode: "download" | "print"
+  // variant: "general" (Roll No | Student Name | Father Name | 4 Empty Columns with NO headings/dots)
+  //        | "exam"    (Roll No | Student Name | Father Name | Max Marks | Obtained | Percentage | Grade | Remarks)
+  async function handleDownloadAwardListPortraitPdf(
+    mode: "download" | "print" = "download",
+    variant: "general" | "exam" = "general"
+  ) {
     const instName = activeInstitutionName();
     const logoImg = await loadImageForCanvas(activeInstitutionLogoUrl());
     const rowsToRender = filteredStudents;
@@ -2427,14 +2425,14 @@ export default function StudentsManagementPage() {
       return;
     }
 
-    // Group class-wise so each class starts on its own A4 Portrait page
     const groupedMap = new Map<string, { label: string; students: Student[] }>();
     for (const cls of classes) {
       const label = `${cls.name}${cls.section ? ` - ${cls.section}` : ""}`;
       const list = rowsToRender
         .filter((s) => s.class_id === cls.id)
         .sort((a, b) =>
-          (a.full_name || "").localeCompare(b.full_name || "", undefined, {
+          (a.roll_no || "").localeCompare(b.roll_no || "", undefined, {
+            numeric: true,
             sensitivity: "base",
           })
         );
@@ -2457,24 +2455,48 @@ export default function StudentsManagementPage() {
     const marginX = 48;
     const tableW = width - marginX * 2;
     const rowHeight = 43;
-    const tableTop = 232;
+    const tableTop = variant === "exam" ? 248 : 232;
     const tableHeaderHeight = 52;
     const canvases: HTMLCanvasElement[] = [];
 
-    // 7 Columns: # | Student Name | Father Name | 4 Completely Empty Columns (no headings)
-    const colWidths = [
-      Math.round(tableW * 0.07), // #
-      Math.round(tableW * 0.29), // Student Name
-      Math.round(tableW * 0.26), // Father Name
-      Math.round(tableW * 0.095), // Empty 1
-      Math.round(tableW * 0.095), // Empty 2
-      Math.round(tableW * 0.095), // Empty 3
-      tableW -
-        (Math.round(tableW * 0.07) +
-          Math.round(tableW * 0.29) +
-          Math.round(tableW * 0.26) +
-          Math.round(tableW * 0.095) * 3), // Empty 4
-    ];
+    const isExam = variant === "exam";
+
+    // Column definitions
+    const colWidths = isExam
+      ? [
+          Math.round(tableW * 0.095), // Roll No
+          Math.round(tableW * 0.245), // Student Name
+          Math.round(tableW * 0.215), // Father Name
+          Math.round(tableW * 0.09),  // Max Marks
+          Math.round(tableW * 0.09),  // Obtained
+          Math.round(tableW * 0.09),  // %
+          Math.round(tableW * 0.075), // Grade
+          tableW -
+            (Math.round(tableW * 0.095) +
+              Math.round(tableW * 0.245) +
+              Math.round(tableW * 0.215) +
+              Math.round(tableW * 0.09) +
+              Math.round(tableW * 0.09) +
+              Math.round(tableW * 0.09) +
+              Math.round(tableW * 0.075)), // Remarks
+        ]
+      : [
+          Math.round(tableW * 0.11), // Roll No
+          Math.round(tableW * 0.27), // Student Name
+          Math.round(tableW * 0.24), // Father Name
+          Math.round(tableW * 0.095), // Empty 1
+          Math.round(tableW * 0.095), // Empty 2
+          Math.round(tableW * 0.095), // Empty 3
+          tableW -
+            (Math.round(tableW * 0.11) +
+              Math.round(tableW * 0.27) +
+              Math.round(tableW * 0.24) +
+              Math.round(tableW * 0.095) * 3), // Empty 4
+        ];
+
+    const headers = isExam
+      ? ["Roll No", "Student Name", "Father Name", "Total", "Obt.", "%", "Grade", "Remarks"]
+      : ["Roll No", "Student Name", "Father Name", "", "", "", ""];
 
     const colXs: number[] = [];
     let runningX = marginX;
@@ -2505,7 +2527,6 @@ export default function StudentsManagementPage() {
         const ctx = canvas.getContext("2d");
         if (!ctx) continue;
 
-        // Clean white page with classic double gold border
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, width, height);
         ctx.strokeStyle = "#b68d40";
@@ -2515,69 +2536,76 @@ export default function StudentsManagementPage() {
         ctx.lineWidth = 1.5;
         ctx.strokeRect(22, 22, width - 44, height - 44);
 
-        // School logo on top left
         drawHeaderLogo(ctx, logoImg, marginX, 42, 96);
 
-        // 1. BIGGER INSTITUTION NAME (Best Style)
+        // 1. Institution Name
         ctx.textAlign = "center";
         ctx.fillStyle = "#2b2115";
         ctx.font = "900 38px Georgia, 'Times New Roman', serif";
         ctx.fillText(instName.toUpperCase(), width / 2 + 20, 82);
 
-        // 2. "AWARD LIST" Badge Title
-        const badgeW = 240;
+        // 2. Badge Title
+        const badgeW = isExam ? 300 : 240;
         const badgeH = 38;
         const badgeX = width / 2 + 20 - badgeW / 2;
         const badgeY = 102;
-        ctx.fillStyle = "#2b2115";
+        ctx.fillStyle = isExam ? "#1e3a63" : "#2b2115";
         ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
         ctx.strokeStyle = "#b68d40";
         ctx.lineWidth = 2;
         ctx.strokeRect(badgeX, badgeY, badgeW, badgeH);
 
         ctx.fillStyle = "#f4dfad";
-        ctx.font = "800 20px system-ui, -apple-system, sans-serif";
-        ctx.fillText("AWARD LIST", width / 2 + 20, badgeY + 26);
+        ctx.font = "800 19px system-ui, -apple-system, sans-serif";
+        ctx.fillText(isExam ? "EXAM AWARD LIST" : "AWARD LIST", width / 2 + 20, badgeY + 26);
 
-        // 3. CLASS NAME & SESSION
+        // 3. Class Name & Meta
         ctx.fillStyle = "#7d5b1b";
         ctx.font = "800 22px system-ui, -apple-system, sans-serif";
-        ctx.fillText(
-          `CLASS: ${group.label.toUpperCase()}`,
-          width / 2 + 20,
-          172
-        );
+        ctx.fillText(`CLASS: ${group.label.toUpperCase()}`, width / 2 + 20, 172);
 
         ctx.fillStyle = "#5c4d3c";
         ctx.font = "600 15px system-ui, -apple-system, sans-serif";
-        ctx.fillText(
-          `Session: ${academicSession}   |   Total Students: ${group.students.length}   |   Date: _________________`,
-          width / 2 + 20,
-          202
-        );
+        if (isExam) {
+          ctx.fillText(
+            `Session: ${academicSession}   |   Exam: ___________________   |   Subject: ___________________`,
+            width / 2 + 20,
+            200
+          );
+          ctx.fillText(
+            `Total Marks: ________   |   Passing Marks: ________   |   Date: ______________`,
+            width / 2 + 20,
+            224
+          );
+        } else {
+          ctx.fillText(
+            `Session: ${academicSession}   |   Total Students: ${group.students.length}   |   Date: _________________`,
+            width / 2 + 20,
+            202
+          );
+        }
 
-        // Decorative divider line
+        // Divider
+        const dividerY = isExam ? 236 : 218;
         ctx.strokeStyle = "#b68d40";
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(marginX, 218);
-        ctx.lineTo(width - marginX, 218);
+        ctx.moveTo(marginX, dividerY);
+        ctx.lineTo(width - marginX, dividerY);
         ctx.stroke();
 
-        // Subtle watermark logo
+        // Subtle watermark
         drawWatermarkLogo(ctx, logoImg, 0, 0, width, height, 420, 0.07);
 
-        // Table Header (last 4 columns completely empty with NO heading)
-        ctx.fillStyle = "#f7f2e7";
+        // Table Header
+        ctx.fillStyle = isExam ? "#eef3fa" : "#f7f2e7";
         ctx.fillRect(marginX, tableTop, tableW, tableHeaderHeight);
         ctx.strokeStyle = "#b68d40";
         ctx.lineWidth = 1.8;
         ctx.strokeRect(marginX, tableTop, tableW, tableHeaderHeight);
 
-        const headers = ["#", "Student Name", "Father Name", "", "", "", ""];
-
         ctx.fillStyle = "#2b2115";
-        ctx.font = "800 15.5px system-ui, -apple-system, sans-serif";
+        ctx.font = "800 15px system-ui, -apple-system, sans-serif";
         for (let c = 0; c < headers.length; c++) {
           if (c > 0) {
             ctx.beginPath();
@@ -2586,17 +2614,17 @@ export default function StudentsManagementPage() {
             ctx.stroke();
           }
           if (headers[c]) {
-            ctx.textAlign = c === 0 ? "center" : "left";
-            const tx = c === 0 ? colXs[c] + colWidths[c] / 2 : colXs[c] + 12;
+            const isCentered = c === 0 || (isExam && c >= 3 && c <= 6);
+            ctx.textAlign = isCentered ? "center" : "left";
+            const tx = isCentered ? colXs[c] + colWidths[c] / 2 : colXs[c] + 10;
             ctx.fillText(headers[c], tx, tableTop + 32);
           }
         }
 
-        // Table Rows with sequential numbering (1, 2, 3, 4, 5, 6...)
+        // Table Rows
         let y = tableTop + tableHeaderHeight;
         for (let r = 0; r < slice.length; r++) {
           const st = slice[r];
-          const serialNo = cpIdx * ROWS_PER_PAGE + r + 1;
 
           if (r % 2 === 1) {
             ctx.fillStyle = "#fcfaf5";
@@ -2614,36 +2642,40 @@ export default function StudentsManagementPage() {
             ctx.stroke();
           }
 
-          // Column 1: Numbering (1, 2, 3...)
+          // Column 1: ONLY Roll No (blank if missing)
           ctx.fillStyle = "#7d5b1b";
           ctx.textAlign = "center";
           ctx.font = "800 15px system-ui, -apple-system, sans-serif";
-          ctx.fillText(String(serialNo), colXs[0] + colWidths[0] / 2, y + 27);
+          ctx.fillText(
+            (st.roll_no || "").slice(0, 12),
+            colXs[0] + colWidths[0] / 2,
+            y + 27
+          );
 
           // Column 2: Student Name
           ctx.fillStyle = "#2b2115";
           ctx.textAlign = "left";
-          ctx.font = "700 15px system-ui, -apple-system, sans-serif";
+          ctx.font = "700 14.5px system-ui, -apple-system, sans-serif";
           ctx.fillText(
-            (st.full_name || "Unnamed").slice(0, 27),
-            colXs[1] + 12,
+            (st.full_name || "Unnamed").slice(0, isExam ? 23 : 26),
+            colXs[1] + 10,
             y + 27
           );
 
-          // Column 3: Father Name
+          // Column 3: Father Name (blank if missing)
           ctx.fillStyle = "#4a3b28";
-          ctx.font = "500 14.5px system-ui, -apple-system, sans-serif";
+          ctx.font = "500 14px system-ui, -apple-system, sans-serif";
           ctx.fillText(
-            (st.father_name || st.guardian_name || "—").slice(0, 24),
-            colXs[2] + 12,
+            (st.father_name || st.guardian_name || "").slice(0, isExam ? 20 : 23),
+            colXs[2] + 10,
             y + 27
           );
 
-          // Columns 4, 5, 6, 7 left completely empty
+          // All remaining columns (General: 4 empty cols; Exam: Total/Obt/%/Grade/Remarks) left 100% blank for handwriting
           y += rowHeight;
         }
 
-        // Footer Signature Line
+        // Footer
         const footerY = height - 86;
         ctx.strokeStyle = "#e6d7b8";
         ctx.lineWidth = 1.5;
@@ -2656,7 +2688,9 @@ export default function StudentsManagementPage() {
         ctx.fillStyle = "#5c4d3c";
         ctx.font = "600 14px system-ui, -apple-system, sans-serif";
         ctx.fillText(
-          `Class Teacher Signature: ______________________`,
+          isExam
+            ? `Examiner / Subject Teacher: ___________________     Controller of Exams: ___________________`
+            : `Class Teacher Signature: ______________________`,
           marginX,
           footerY + 34
         );
@@ -2675,7 +2709,8 @@ export default function StudentsManagementPage() {
     const clsFilePart = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? `_${selectedClassObj.section}` : ""}`
       : "All_Classes";
-    const cleanFilename = `${instName}_${clsFilePart}_Award_List_Portrait`
+    const typeLabel = isExam ? "Exam_Award_List" : "Award_List";
+    const cleanFilename = `${instName}_${clsFilePart}_${typeLabel}_Portrait`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
@@ -2708,12 +2743,15 @@ export default function StudentsManagementPage() {
     });
   }
 
-  function handleDownloadAwardListExcel() {
+  // --- CLASS-WISE AWARD LIST (PRINTABLE EXCEL / CSV) ---
+  function handleDownloadAwardListExcel(variant: "general" | "exam" = "general") {
     const instName = activeInstitutionName();
+    const isExam = variant === "exam";
     const rowsToExport = [...filteredStudents].sort((a, b) => {
       const clsCmp = classLabel(a.class_id).localeCompare(classLabel(b.class_id));
       if (clsCmp !== 0) return clsCmp;
-      return (a.full_name || "").localeCompare(b.full_name || "", undefined, {
+      return (a.roll_no || "").localeCompare(b.roll_no || "", undefined, {
+        numeric: true,
         sensitivity: "base",
       });
     });
@@ -2726,7 +2764,6 @@ export default function StudentsManagementPage() {
       return;
     }
 
-    // Group class-wise so numbering restarts at 1 for each class and includes clean printable headers
     const groupedMap = new Map<string, { label: string; students: Student[] }>();
     for (const cls of classes) {
       const label = `${cls.name}${cls.section ? ` - ${cls.section}` : ""}`;
@@ -2747,23 +2784,28 @@ export default function StudentsManagementPage() {
 
     for (const group of groups) {
       csvLines.push(`"${instName.replace(/"/g, '""')}"`);
-      csvLines.push(`"AWARD LIST"`);
-      csvLines.push(`"CLASS: ${group.label.replace(/"/g, '""')}","Session: ${academicSession}","Total Students: ${group.students.length}"`);
-      // Header row with 4 completely empty column headings
-      csvLines.push(`"#","Student Name","Father Name","","","",""`);
+      csvLines.push(isExam ? `"EXAM AWARD LIST"` : `"AWARD LIST"`);
+      csvLines.push(
+        isExam
+          ? `"CLASS: ${group.label.replace(/"/g, '""')}","Session: ${academicSession}","Exam:","Subject:","Total Marks:"`
+          : `"CLASS: ${group.label.replace(/"/g, '""')}","Session: ${academicSession}","Total Students: ${group.students.length}"`
+      );
+      csvLines.push(
+        isExam
+          ? `"Roll No","Student Name","Father Name","Total Marks","Obtained Marks","Percentage","Grade","Remarks"`
+          : `"Roll No","Student Name","Father Name","","","",""`
+      );
 
-      group.students.forEach((st, idx) => {
-        csvLines.push(
-          [
-            String(idx + 1),
-            `"${(st.full_name || "").replace(/"/g, '""')}"`,
-            `"${(st.father_name || st.guardian_name || "").replace(/"/g, '""')}"`,
-            '""',
-            '""',
-            '""',
-            '""',
-          ].join(",")
-        );
+      group.students.forEach((st) => {
+        const baseCols = [
+          `"${(st.roll_no || "").replace(/"/g, '""')}"`,
+          `"${(st.full_name || "").replace(/"/g, '""')}"`,
+          `"${(st.father_name || st.guardian_name || "").replace(/"/g, '""')}"`,
+        ];
+        const emptyCols = isExam
+          ? ['""', '""', '""', '""', '""']
+          : ['""', '""', '""', '""'];
+        csvLines.push([...baseCols, ...emptyCols].join(","));
       });
 
       csvLines.push("");
@@ -2772,13 +2814,14 @@ export default function StudentsManagementPage() {
     const clsName = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? `-${selectedClassObj.section}` : ""}`
       : "All_Classes";
+    const fileTag = isExam ? "Exam_Award_List" : "Award_List";
 
     const csvContent = "\uFEFF" + csvLines.join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${instName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_${clsName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_Award_List.csv`;
+    link.download = `${instName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_${clsName.replace(/[^a-zA-Z0-9_-]+/g, "_")}_${fileTag}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -2786,7 +2829,7 @@ export default function StudentsManagementPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded printable Award List (Excel / CSV) for "${clsName}" (${rowsToExport.length} student(s)) with Institution Name, AWARD LIST header, class details, and 4 empty columns!`,
+      text: `Downloaded printable ${isExam ? "Exam " : ""}Award List (Excel / CSV) for "${clsName}" (${rowsToExport.length} student(s))!`,
     });
   }
 
@@ -4744,40 +4787,84 @@ export default function StudentsManagementPage() {
 
               {showExportMenu && (
                 <div style={exportDropdownMenu}>
+                  <div style={{ padding: "4px 12px 2px", fontSize: 10.5, fontWeight: 800, color: "#8f6922", letterSpacing: 0.6, textTransform: "uppercase" }}>
+                    General Use (Blank Columns)
+                  </div>
                   <button
                     type="button"
                     style={exportMenuItem}
                     onClick={() => {
                       setShowExportMenu(false);
-                      void handleDownloadAwardListPortraitPdf("download");
+                      void handleDownloadAwardListPortraitPdf("download", "general");
                     }}
                   >
                     <Trophy size={15} color="#8f6922" />
-                    <span>Award List (Portrait PDF)</span>
+                    <span>Award List — General (PDF)</span>
                   </button>
                   <button
                     type="button"
                     style={exportMenuItem}
                     onClick={() => {
                       setShowExportMenu(false);
-                      void handleDownloadAwardListPortraitPdf("print");
+                      void handleDownloadAwardListPortraitPdf("print", "general");
                     }}
                   >
                     <Printer size={15} color="#2b2115" />
-                    <span>Print Award List (Portrait)</span>
+                    <span>Print Award List — General</span>
                   </button>
                   <button
                     type="button"
                     style={exportMenuItem}
                     onClick={() => {
                       setShowExportMenu(false);
-                      handleDownloadAwardListExcel();
+                      handleDownloadAwardListExcel("general");
                     }}
                   >
                     <FileSpreadsheet size={15} color="#1f5939" />
-                    <span>Award List (Excel / CSV)</span>
+                    <span>Award List — General (Excel)</span>
                   </button>
+
                   <div style={{ height: 1, background: "#efe7d8", margin: "4px 0" }} />
+
+                  <div style={{ padding: "4px 12px 2px", fontSize: 10.5, fontWeight: 800, color: "#1e3a63", letterSpacing: 0.6, textTransform: "uppercase" }}>
+                    Exam Based (Marks &amp; Grading)
+                  </div>
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      void handleDownloadAwardListPortraitPdf("download", "exam");
+                    }}
+                  >
+                    <Trophy size={15} color="#1e3a63" />
+                    <span>Exam Award List (Portrait PDF)</span>
+                  </button>
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      void handleDownloadAwardListPortraitPdf("print", "exam");
+                    }}
+                  >
+                    <Printer size={15} color="#1e3a63" />
+                    <span>Print Exam Award List</span>
+                  </button>
+                  <button
+                    type="button"
+                    style={exportMenuItem}
+                    onClick={() => {
+                      setShowExportMenu(false);
+                      handleDownloadAwardListExcel("exam");
+                    }}
+                  >
+                    <FileSpreadsheet size={15} color="#1e3a63" />
+                    <span>Exam Award List (Excel / CSV)</span>
+                  </button>
+
+                  <div style={{ height: 1, background: "#efe7d8", margin: "4px 0" }} />
+
                   <button
                     type="button"
                     style={exportMenuItem}
@@ -5582,7 +5669,7 @@ const exportDropdownMenu: React.CSSProperties = {
   position: "absolute",
   right: 0,
   top: "calc(100% + 6px)",
-  minWidth: 265,
+  minWidth: 270,
   background: "#ffffff",
   border: "1.5px solid #dccfb8",
   borderRadius: 12,
