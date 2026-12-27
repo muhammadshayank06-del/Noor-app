@@ -22,6 +22,7 @@ import {
   Plus,
   Printer,
   Receipt,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -356,7 +357,10 @@ export default function StudentsManagementPage() {
 
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
   const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
-  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+  const [authContext, setAuthContext] = useState<AuthContext | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const userRole = authContext?.role ?? null;
 
   // Dynamic Academic Session
   const [academicSession, setAcademicSession] = useState<string>(
@@ -434,6 +438,16 @@ export default function StudentsManagementPage() {
     };
   }, [showExportMenu]);
 
+  // Close Student Quick-View Modal on Escape key
+  useEffect(() => {
+    if (!viewingStudent) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setViewingStudent(null);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [viewingStudent]);
+
   async function verifyAdmin(): Promise<AuthContext | null> {
     if (!supabase) {
       setNotice({ type: "err", text: "Supabase is not configured." });
@@ -464,14 +478,14 @@ export default function StudentsManagementPage() {
       return null;
     }
 
-    const role = profile.role as "platform_owner" | "admin";
-    setUserRole(role);
-    setAuthorized(true);
-
-    return {
-      role,
+    const ctx: AuthContext = {
+      role: profile.role as "platform_owner" | "admin",
       institutionId: profile.institution_id ?? null,
     };
+
+    setAuthContext(ctx);
+    setAuthorized(true);
+    return ctx;
   }
 
   async function loadData(targetInstitutionId: string) {
@@ -678,6 +692,11 @@ export default function StudentsManagementPage() {
 
         setSelectedInstitutionId(auth.institutionId);
         await loadData(auth.institutionId);
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          const urlClassId = params.get("class_id");
+          if (urlClassId) setSelectedClassId(urlClassId);
+        }
         return;
       }
 
@@ -702,6 +721,11 @@ export default function StudentsManagementPage() {
 
       if (defaultInstId) {
         await loadData(defaultInstId);
+        if (typeof window !== "undefined") {
+          const params = new URLSearchParams(window.location.search);
+          const urlClassId = params.get("class_id");
+          if (urlClassId) setSelectedClassId(urlClassId);
+        }
       } else {
         setNotice({
           type: "err",
@@ -729,6 +753,14 @@ export default function StudentsManagementPage() {
     setEditingStudentId(null);
     setNotice(null);
     await loadData(newInstitutionId);
+  }
+
+  async function handleRefresh() {
+    if (!selectedInstitutionId || refreshing) return;
+    setRefreshing(true);
+    setNotice(null);
+    await loadData(selectedInstitutionId);
+    setRefreshing(false);
   }
 
   function activeInstitution(): InstitutionOption | undefined {
@@ -1112,6 +1144,20 @@ export default function StudentsManagementPage() {
       return;
     }
 
+    const normalizedAdm = admissionNo.trim().toLowerCase();
+    const duplicateAdm = students.find(
+      (s) =>
+        s.id !== editingStudentId &&
+        (s.admission_no || "").trim().toLowerCase() === normalizedAdm
+    );
+    if (duplicateAdm) {
+      setNotice({
+        type: "err",
+        text: `Admission Number "${admissionNo.trim()}" is already assigned to ${duplicateAdm.full_name || "another student"}.`,
+      });
+      return;
+    }
+
     if (!classId) {
       setNotice({
         type: "err",
@@ -1139,11 +1185,10 @@ export default function StudentsManagementPage() {
       }
     }
 
-    const auth = await verifyAdmin();
-    if (!auth) return;
-
     const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+      authContext?.role === "admin"
+        ? authContext.institutionId
+        : selectedInstitutionId;
 
     if (!activeInstitutionId) {
       setNotice({
@@ -1331,11 +1376,10 @@ export default function StudentsManagementPage() {
     );
     if (!confirmed) return;
 
-    const auth = await verifyAdmin();
-    if (!auth) return;
-
     const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+      authContext?.role === "admin"
+        ? authContext.institutionId
+        : selectedInstitutionId;
 
     if (!activeInstitutionId) {
       setNotice({ type: "err", text: "Institution context missing." });
@@ -1399,11 +1443,10 @@ export default function StudentsManagementPage() {
     );
     if (!confirmed) return;
 
-    const auth = await verifyAdmin();
-    if (!auth) return;
-
     const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+      authContext?.role === "admin"
+        ? authContext.institutionId
+        : selectedInstitutionId;
 
     if (!activeInstitutionId) {
       setNotice({ type: "err", text: "Institution context missing." });
@@ -1453,11 +1496,10 @@ export default function StudentsManagementPage() {
     );
     if (!confirmed) return;
 
-    const auth = await verifyAdmin();
-    if (!auth) return;
-
     const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+      authContext?.role === "admin"
+        ? authContext.institutionId
+        : selectedInstitutionId;
 
     if (!activeInstitutionId) {
       setNotice({ type: "err", text: "Institution context missing." });
@@ -1730,9 +1772,9 @@ export default function StudentsManagementPage() {
         '"0300-1234567"',
         '"15302-1234567-1"',
         '"O+"',
-        '"student@zamora.edu.pk"',
+        '"student@example.com"',
         `"${sampleAdm.toLowerCase().replace(/[^a-z0-9]/g, "")}"`,
-        '"Zamora@123"',
+        '"ChangeMe123"',
         '"Campus Address"',
         '"ACTIVE"',
       ]);
@@ -1786,14 +1828,10 @@ export default function StudentsManagementPage() {
     if (!file || !supabase) return;
     const sb = supabase;
 
-    const auth = await verifyAdmin();
-    if (!auth) {
-      e.target.value = "";
-      return;
-    }
-
     const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+      authContext?.role === "admin"
+        ? authContext.institutionId
+        : selectedInstitutionId;
 
     if (!activeInstitutionId) {
       setNotice({
@@ -3279,6 +3317,10 @@ export default function StudentsManagementPage() {
   return (
     <div style={pageShell} className="zst-shell">
       <style>{`
+        @keyframes spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
         .zst-shell, .zst-shell * {
           box-sizing: border-box;
         }
@@ -3453,9 +3495,24 @@ export default function StudentsManagementPage() {
                 </p>
               </div>
             </div>
-            <Link href="/" style={backBtn}>
-              <ArrowLeft size={16} /> Admin Overview
-            </Link>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => void handleRefresh()}
+                disabled={loading || refreshing || !selectedInstitutionId}
+                style={backBtn}
+                title="Reload students and classes"
+              >
+                <RefreshCw
+                  size={15}
+                  style={refreshing ? { animation: "spin 0.8s linear infinite" } : undefined}
+                />
+                {refreshing ? "Refreshing..." : "Refresh"}
+              </button>
+              <Link href="/" style={backBtn}>
+                <ArrowLeft size={16} /> Admin Overview
+              </Link>
+            </div>
           </div>
 
           {/* 4 DEDICATED PRIMARY ACTION BUTTONS */}
@@ -3947,7 +4004,7 @@ export default function StudentsManagementPage() {
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="student@zamora.edu.pk"
+                    placeholder="student@example.com"
                     style={inputStyle}
                   />
                 </label>
