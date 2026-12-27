@@ -322,6 +322,14 @@ const ZAMORA_LOGIN_ANIMATIONS_CSS = `
   }
 `;
 
+function getDashboardRoute(role: string): string {
+  const normalized = role.toLowerCase();
+  if (normalized === "owner" || normalized === "platform_owner") return "/owner";
+  if (normalized === "teacher") return "/teacher-dashboard";
+  if (normalized === "student") return "/student-dashboard";
+  return "/";
+}
+
 export default function ZamoraLoginPage() {
   const router = useRouter();
   const [selectedPortal, setSelectedPortal] = useState<PortalChoice | null>(
@@ -372,8 +380,13 @@ export default function ZamoraLoginPage() {
   }, []);
 
   useEffect(() => {
+    // Prefetch all portal routes so redirect after login is instant
+    router.prefetch("/");
+    router.prefetch("/owner");
+    router.prefetch("/teacher-dashboard");
+    router.prefetch("/student-dashboard");
     void fetchPlatformContact();
-  }, [fetchPlatformContact]);
+  }, [fetchPlatformContact, router]);
 
   const activePortal = selectedPortal
     ? PORTAL_CARDS.find((p) => p.id === selectedPortal)!
@@ -388,8 +401,8 @@ export default function ZamoraLoginPage() {
     record?: Record<string, unknown> | null,
     authUserId?: string | null
   ) {
-    localStorage.setItem("zamora_role", targetRole);
-    localStorage.setItem("role", targetRole);
+    let resolvedRole: string = targetRole;
+    let resolvedInstId: string | null = null;
 
     if (record) {
       localStorage.setItem("zamora_user", JSON.stringify(record));
@@ -400,8 +413,9 @@ export default function ZamoraLoginPage() {
           : record.institution_id;
 
       if (instId) {
-        localStorage.setItem("zamora_institution_id", String(instId));
-        localStorage.setItem("institution_id", String(instId));
+        resolvedInstId = String(instId);
+        localStorage.setItem("zamora_institution_id", resolvedInstId);
+        localStorage.setItem("institution_id", resolvedInstId);
       }
 
       if (targetRole === "student") {
@@ -429,7 +443,8 @@ export default function ZamoraLoginPage() {
       }
     }
 
-    if (authUserId && supabase) {
+    // Only query profiles if institution_id is still missing or owner email login needs DB role confirmation
+    if (authUserId && supabase && (!resolvedInstId || targetRole === "owner")) {
       const { data: prof } = await supabase
         .from("profiles")
         .select("institution_id, role")
@@ -440,10 +455,17 @@ export default function ZamoraLoginPage() {
         localStorage.setItem("zamora_institution_id", prof.institution_id);
         localStorage.setItem("institution_id", prof.institution_id);
       }
+
+      if (prof?.role) {
+        resolvedRole = prof.role;
+      }
     }
 
-    router.replace("/");
-    router.refresh();
+    localStorage.setItem("zamora_role", resolvedRole);
+    localStorage.setItem("role", resolvedRole);
+
+    // Redirect directly to the exact portal (no double hop through "/")
+    router.replace(getDashboardRoute(resolvedRole));
   }
 
   async function handleSignIn(e: React.FormEvent) {
