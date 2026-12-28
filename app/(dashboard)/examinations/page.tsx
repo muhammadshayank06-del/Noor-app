@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
   Building2,
   Calendar,
   CheckCircle2,
+  Copy,
   Download,
   Edit3,
   FileDown,
@@ -82,7 +84,7 @@ export default function ExaminationsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Date Sheet Builder state (Separate Class & Exam Filter)
+  // Date Sheet Builder state
   const [selectedExamId, setSelectedExamId] = useState("");
   const [selectedSheetClassId, setSelectedSheetClassId] = useState("");
   const [subjectName, setSubjectName] = useState("");
@@ -93,6 +95,12 @@ export default function ExaminationsPage() {
   const [totalMarks, setTotalMarks] = useState("100");
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
   const [uploadingExcel, setUploadingExcel] = useState(false);
+
+  // Clone Date Sheet modal/inline state
+  const [showCloneBar, setShowCloneBar] = useState(false);
+  const [cloneTargetClassId, setCloneTargetClassId] = useState("");
+  const [cloning, setCloning] = useState(false);
+  const [clearingSheet, setClearingSheet] = useState(false);
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -163,7 +171,9 @@ export default function ExaminationsPage() {
         .order("created_at", { ascending: false }),
       supabase
         .from("exam_schedules")
-        .select("id, examination_id, class_id, subject_name, exam_date, start_time, end_time, room_no, total_marks, institution_id")
+        .select(
+          "id, examination_id, class_id, subject_name, exam_date, start_time, end_time, room_no, total_marks, institution_id"
+        )
         .eq("institution_id", targetInstitutionId)
         .order("exam_date", { ascending: true }),
     ]);
@@ -234,7 +244,6 @@ export default function ExaminationsPage() {
         return;
       }
 
-      // Platform Owner: load institutions for campus switcher
       const { data: instList, error: instError } = await supabase
         .from("institutions")
         .select("id, name, code")
@@ -277,6 +286,7 @@ export default function ExaminationsPage() {
     setInstitutionName(chosen?.name || "ZAMORA");
     resetForm();
     resetPaperForm();
+    setShowCloneBar(false);
     setNotice(null);
     await loadData(newInstitutionId, false);
   }
@@ -360,15 +370,20 @@ export default function ExaminationsPage() {
 
   async function handleDelete(exam: Examination) {
     if (!supabase) return;
-    const confirmed = window.confirm(`Are you sure you want to delete "${exam.name}"?`);
-    if (!confirmed) return;
+
+    const linkedScheduleCount = schedules.filter((s) => s.examination_id === exam.id).length;
+    const confirmMsg =
+      linkedScheduleCount > 0
+        ? `Are you sure you want to delete "${exam.name}"?\n\nThis will also delete its ${linkedScheduleCount} scheduled date sheet paper(s).`
+        : `Are you sure you want to delete "${exam.name}"?`;
+
+    if (!window.confirm(confirmMsg)) return;
 
     const auth = await verifyAdmin();
     if (!auth) return;
 
     const activeInstitutionId =
       auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
     if (!activeInstitutionId) return;
 
     setDeletingId(exam.id);
@@ -395,6 +410,24 @@ export default function ExaminationsPage() {
       });
       setDeletingId(null);
       return;
+    }
+
+    // Delete linked schedules first to avoid FK constraint errors
+    if (linkedScheduleCount > 0) {
+      const { error: schedDelError } = await supabase
+        .from("exam_schedules")
+        .delete()
+        .eq("examination_id", exam.id)
+        .eq("institution_id", activeInstitutionId);
+
+      if (schedDelError) {
+        setNotice({
+          type: "err",
+          text: "Could not delete linked date sheet papers: " + schedDelError.message,
+        });
+        setDeletingId(null);
+        return;
+      }
     }
 
     const { error } = await supabase
@@ -442,8 +475,32 @@ export default function ExaminationsPage() {
       setNotice({ type: "err", text: "Please select an Examination first." });
       return;
     }
-    if (!subjectName.trim() || !paperDate) {
+
+    const cleanSubject = subjectName.trim();
+    if (!cleanSubject || !paperDate) {
       setNotice({ type: "err", text: "Please enter both Subject Name and Exam Date." });
+      return;
+    }
+
+    const parsedMarks = Number(totalMarks);
+    if (!Number.isFinite(parsedMarks) || parsedMarks <= 0) {
+      setNotice({ type: "err", text: "Total Marks must be a valid number greater than 0." });
+      return;
+    }
+
+    // Prevent duplicate subject in the same exam & class
+    const duplicate = schedules.find(
+      (s) =>
+        s.id !== editingScheduleId &&
+        s.examination_id === selectedExamId &&
+        (s.class_id || "") === (selectedSheetClassId || "") &&
+        s.subject_name.toLowerCase() === cleanSubject.toLowerCase()
+    );
+    if (duplicate) {
+      setNotice({
+        type: "err",
+        text: `"${cleanSubject}" is already scheduled for this class in the selected examination. Edit the existing row instead.`,
+      });
       return;
     }
 
@@ -452,7 +509,6 @@ export default function ExaminationsPage() {
 
     const activeInstitutionId =
       auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
     if (!activeInstitutionId) {
       setNotice({ type: "err", text: "Please select an institution first." });
       return;
@@ -464,12 +520,12 @@ export default function ExaminationsPage() {
     const payload = {
       examination_id: selectedExamId,
       class_id: selectedSheetClassId || null,
-      subject_name: subjectName.trim(),
+      subject_name: cleanSubject,
       exam_date: paperDate,
       start_time: startTime.trim() || "09:00 AM",
       end_time: endTime.trim() || "12:00 PM",
       room_no: roomNo.trim() || "Hall A",
-      total_marks: Number(totalMarks) || 100,
+      total_marks: parsedMarks,
       institution_id: activeInstitutionId,
     };
 
@@ -487,8 +543,8 @@ export default function ExaminationsPage() {
       setNotice({
         type: "ok",
         text: editingScheduleId
-          ? "Date sheet paper updated."
-          : `Added ${subjectName.trim()} to the class date sheet.`,
+          ? `Updated ${cleanSubject} in the date sheet.`
+          : `Added ${cleanSubject} to the class date sheet.`,
       });
       resetPaperForm();
       await loadData(activeInstitutionId, true);
@@ -496,26 +552,174 @@ export default function ExaminationsPage() {
     setSavingPaper(false);
   }
 
-  async function handleDeleteSchedule(id: string) {
-    if (!supabase || !selectedInstitutionId) return;
+  async function handleDeleteSchedule(item: ExamSchedule) {
+    if (!supabase) return;
+    if (!window.confirm(`Remove "${item.subject_name}" (${item.exam_date}) from this date sheet?`)) {
+      return;
+    }
+
+    const auth = await verifyAdmin();
+    if (!auth) return;
+
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+    if (!activeInstitutionId) return;
+
     const { error } = await supabase
       .from("exam_schedules")
       .delete()
-      .eq("id", id)
-      .eq("institution_id", selectedInstitutionId);
+      .eq("id", item.id)
+      .eq("institution_id", activeInstitutionId);
 
     if (error) {
       setNotice({ type: "err", text: error.message });
     } else {
-      setNotice({ type: "ok", text: "Removed paper from date sheet." });
-      await loadData(selectedInstitutionId, true);
+      if (editingScheduleId === item.id) resetPaperForm();
+      setNotice({ type: "ok", text: `Removed "${item.subject_name}" from date sheet.` });
+      await loadData(activeInstitutionId, true);
     }
   }
 
-  // --- EXCEL / CSV DOWNLOAD FOR SELECTED CLASS ---
+  async function handleCloneDateSheet() {
+    if (!supabase || !selectedExamId || !cloneTargetClassId) {
+      setNotice({ type: "err", text: "Please select a destination class to copy to." });
+      return;
+    }
+    if (cloneTargetClassId === selectedSheetClassId) {
+      setNotice({ type: "err", text: "Please select a different destination class." });
+      return;
+    }
+    if (activeClassSchedules.length === 0) {
+      setNotice({ type: "err", text: "No papers to copy from the current class." });
+      return;
+    }
+
+    const targetClassObj = classes.find((c) => c.id === cloneTargetClassId);
+    const targetName = targetClassObj
+      ? `${targetClassObj.name}${targetClassObj.section ? ` - ${targetClassObj.section}` : ""}`
+      : "selected class";
+
+    if (
+      !window.confirm(
+        `Copy ${activeClassSchedules.length} paper(s) into "${targetName}"? Existing subjects with the same name will be updated.`
+      )
+    ) {
+      return;
+    }
+
+    const auth = await verifyAdmin();
+    if (!auth) return;
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+    if (!activeInstitutionId) return;
+
+    setCloning(true);
+    setNotice(null);
+
+    try {
+      for (const item of activeClassSchedules) {
+        const existing = schedules.find(
+          (s) =>
+            s.examination_id === selectedExamId &&
+            s.class_id === cloneTargetClassId &&
+            s.subject_name.toLowerCase() === item.subject_name.toLowerCase()
+        );
+        if (existing) {
+          const { error } = await supabase
+            .from("exam_schedules")
+            .update({
+              exam_date: item.exam_date,
+              start_time: item.start_time,
+              end_time: item.end_time,
+              room_no: item.room_no,
+              total_marks: item.total_marks,
+            })
+            .eq("id", existing.id)
+            .eq("institution_id", activeInstitutionId);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from("exam_schedules").insert({
+            examination_id: selectedExamId,
+            class_id: cloneTargetClassId,
+            subject_name: item.subject_name,
+            exam_date: item.exam_date,
+            start_time: item.start_time,
+            end_time: item.end_time,
+            room_no: item.room_no,
+            total_marks: item.total_marks,
+            institution_id: activeInstitutionId,
+          });
+          if (error) throw error;
+        }
+      }
+
+      setNotice({
+        type: "ok",
+        text: `Successfully copied ${activeClassSchedules.length} paper(s) to ${targetName}!`,
+      });
+      setShowCloneBar(false);
+      setCloneTargetClassId("");
+      await loadData(activeInstitutionId, true);
+    } catch (err: unknown) {
+      setNotice({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to copy date sheet.",
+      });
+    } finally {
+      setCloning(false);
+    }
+  }
+
+  async function handleClearClassDateSheet() {
+    if (!supabase || !selectedExamId || activeClassSchedules.length === 0) return;
+
+    const classLabel = selectedClassObj
+      ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
+      : "All Classes (Combined)";
+
+    if (
+      !window.confirm(
+        `Delete ALL ${activeClassSchedules.length} paper(s) from "${classLabel}" for this examination? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+
+    const auth = await verifyAdmin();
+    if (!auth) return;
+    const activeInstitutionId =
+      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
+    if (!activeInstitutionId) return;
+
+    setClearingSheet(true);
+    let query = supabase
+      .from("exam_schedules")
+      .delete()
+      .eq("examination_id", selectedExamId)
+      .eq("institution_id", activeInstitutionId);
+
+    query = selectedSheetClassId
+      ? query.eq("class_id", selectedSheetClassId)
+      : query.is("class_id", null);
+
+    const { error } = await query;
+    if (error) {
+      setNotice({ type: "err", text: error.message });
+    } else {
+      resetPaperForm();
+      setNotice({ type: "ok", text: `Cleared all papers from "${classLabel}".` });
+      await loadData(activeInstitutionId, true);
+    }
+    setClearingSheet(false);
+  }
+
+  // --- EXCEL / CSV DOWNLOAD ---
   function handleDownloadExcelTemplate() {
     if (!selectedExam) {
-      setNotice({ type: "err", text: "Select an Examination first to download its Excel Date Sheet." });
+      setNotice({
+        type: "err",
+        text: "Select an Examination first to download its Excel Date Sheet.",
+      });
       return;
     }
 
@@ -563,11 +767,11 @@ export default function ExaminationsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel Date Sheet (${classLabel}). Edit the dates/subjects, save it, and click "Choose File" to upload & update automatically!`,
+      text: `Downloaded Excel Date Sheet (${classLabel}). Edit the dates/subjects, save it, and click "Choose File & Update" to upload!`,
     });
   }
 
-  // --- EXCEL / CSV DIRECT FILE UPLOAD & UPDATE ---
+  // --- CSV PARSING (TIMEZONE-SAFE) ---
   function parseCsvLine(line: string): string[] {
     const result: string[] = [];
     let current = "";
@@ -595,14 +799,20 @@ export default function ExaminationsPage() {
   function normalizeDateString(raw: string): string | null {
     const clean = raw.trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+
     const dmy = clean.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
     if (dmy) {
       const [, d, m, y] = dmy;
       return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
     }
+
     const parsed = new Date(clean);
     if (!Number.isNaN(parsed.getTime())) {
-      return parsed.toISOString().slice(0, 10);
+      // Use local date components to avoid UTC day-shift bugs
+      const y = parsed.getFullYear();
+      const m = String(parsed.getMonth() + 1).padStart(2, "0");
+      const d = String(parsed.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
     }
     return null;
   }
@@ -654,6 +864,7 @@ export default function ExaminationsPage() {
         const isoDate = cols[1] ? normalizeDateString(cols[1]) : null;
         if (!subj || !isoDate) continue;
 
+        const rawMarks = Number(cols[5]);
         parsedRows.push({
           examination_id: selectedExamId,
           class_id: selectedSheetClassId || null,
@@ -662,7 +873,7 @@ export default function ExaminationsPage() {
           start_time: cols[2]?.trim() || "09:00 AM",
           end_time: cols[3]?.trim() || "12:00 PM",
           room_no: cols[4]?.trim() || "Main Hall",
-          total_marks: Number(cols[5]) || 100,
+          total_marks: Number.isFinite(rawMarks) && rawMarks > 0 ? rawMarks : 100,
           institution_id: selectedInstitutionId,
         });
       }
@@ -716,7 +927,7 @@ export default function ExaminationsPage() {
     }
   }
 
-  // --- LANDSCAPE EXACT-BORDER PDF DOWNLOAD (ZERO EXTRA BLANK PAGE SPACE) ---
+  // --- LANDSCAPE EXACT-BORDER PDF DOWNLOAD ---
   function handleDownloadExactPdf() {
     const classLabel = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
@@ -731,9 +942,14 @@ export default function ExaminationsPage() {
     const headerBlockHeight = 148;
     const tableHeaderHeight = 34;
     const bodyRowsCount = Math.max(activeClassSchedules.length, 1);
+    const summaryRowHeight = activeClassSchedules.length > 0 ? 34 : 0;
     const footerBlockHeight = 76;
-    const contentHeight = headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
-    // Enforce true Landscape dimensions (width always strictly wider than height)
+    const contentHeight =
+      headerBlockHeight +
+      tableHeaderHeight +
+      bodyRowsCount * rowHeight +
+      summaryRowHeight +
+      footerBlockHeight;
     const width = Math.max(1140, Math.round(contentHeight * 1.42));
     const height = contentHeight;
 
@@ -746,14 +962,12 @@ export default function ExaminationsPage() {
 
     ctx.scale(scale, scale);
 
-    // Pure white card background & outer gold border
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, width, height);
     ctx.strokeStyle = "#b68d40";
     ctx.lineWidth = 3;
     ctx.strokeRect(4, 4, width - 8, height - 8);
 
-    // Header
     ctx.textAlign = "center";
     ctx.fillStyle = "#9c752b";
     ctx.font = "700 11.5px system-ui, -apple-system, sans-serif";
@@ -770,7 +984,7 @@ export default function ExaminationsPage() {
     ctx.fillStyle = "#5c4d3c";
     ctx.font = "600 13.5px system-ui, -apple-system, sans-serif";
     ctx.fillText(
-      `Class: ${classLabel}     |     Academic Year: ${academicSession}     |     Total Papers: ${activeClassSchedules.length}`,
+      `Class: ${classLabel}     |     Academic Year: ${academicSession}     |     Total Papers: ${activeClassSchedules.length}     |     Total Marks: ${totalClassMarks}`,
       width / 2,
       90
     );
@@ -782,7 +996,6 @@ export default function ExaminationsPage() {
     ctx.lineTo(width - 32, 108);
     ctx.stroke();
 
-    // Table Header (proportional landscape column positions)
     const tableTop = 122;
     const innerWidth = width - 64;
     ctx.fillStyle = "#f7f2e7";
@@ -794,7 +1007,7 @@ export default function ExaminationsPage() {
     const cols = [
       { label: "Date", x: 48 },
       { label: "Day", x: 48 + Math.round(innerWidth * 0.15) },
-      { label: "Subject", x: 48 + Math.round(innerWidth * 0.30) },
+      { label: "Subject", x: 48 + Math.round(innerWidth * 0.3) },
       { label: "Timing", x: 48 + Math.round(innerWidth * 0.52) },
       { label: "Room / Hall", x: 48 + Math.round(innerWidth * 0.74) },
       { label: "Max Marks", x: 48 + Math.round(innerWidth * 0.89) },
@@ -805,7 +1018,6 @@ export default function ExaminationsPage() {
     ctx.font = "700 12.5px system-ui, -apple-system, sans-serif";
     cols.forEach((c) => ctx.fillText(c.label, c.x, tableTop + 21));
 
-    // Table Rows
     let y = tableTop + tableHeaderHeight;
     if (activeClassSchedules.length === 0) {
       ctx.fillStyle = "#7c6b56";
@@ -839,9 +1051,24 @@ export default function ExaminationsPage() {
 
         y += rowHeight;
       });
+
+      // Summary Row
+      ctx.fillStyle = "#faf6ed";
+      ctx.fillRect(32, y, innerWidth, summaryRowHeight);
+      ctx.strokeStyle = "#e4d7be";
+      ctx.strokeRect(32, y, innerWidth, summaryRowHeight);
+
+      ctx.fillStyle = "#2b2115";
+      ctx.font = "800 12.5px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `Summary: ${activeClassSchedules.length} Paper(s) Scheduled`,
+        cols[0].x,
+        y + 21
+      );
+      ctx.fillText(`Total: ${totalClassMarks}`, cols[5].x, y + 21);
+      y += summaryRowHeight;
     }
 
-    // Footer
     const footerY = y + 18;
     ctx.strokeStyle = "#ede2cc";
     ctx.beginPath();
@@ -866,7 +1093,6 @@ export default function ExaminationsPage() {
     ctx.textAlign = "right";
     ctx.fillText("Controller of Examinations", width - 32, footerY + 49);
 
-    // Build an exact-sized single-page Landscape PDF wrapping the JPEG image
     const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.96);
     const base64 = jpegDataUrl.split(",")[1];
     const binaryStr = atob(base64);
@@ -875,27 +1101,23 @@ export default function ExaminationsPage() {
       imgBytes[i] = binaryStr.charCodeAt(i);
     }
 
-    const pdfW = width;
-    const pdfH = height;
     const encoder = new TextEncoder();
-
     const obj1 = encoder.encode("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     const obj2 = encoder.encode("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     const obj3 = encoder.encode(
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
     );
     const obj4Header = encoder.encode(
       `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
     );
     const obj4Footer = encoder.encode("\nendstream\nendobj\n");
-    const contentStream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im0 Do\nQ\n`;
+    const contentStream = `q\n${width} 0 0 ${height} 0 0 cm\n/Im0 Do\nQ\n`;
     const obj5 = encoder.encode(
       `5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
     );
 
     const header = encoder.encode("%PDF-1.4\n");
     const parts: Uint8Array[] = [header, obj1, obj2, obj3, obj4Header, imgBytes, obj4Footer, obj5];
-
     const offsets: number[] = [];
     let pos = header.length;
     offsets[1] = pos;
@@ -936,7 +1158,7 @@ export default function ExaminationsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded "${cleanFilename}.pdf" in Landscape orientation cropped strictly to the exact Date Sheet border!`,
+      text: `Downloaded "${cleanFilename}.pdf" in Landscape orientation!`,
     });
   }
 
@@ -979,11 +1201,40 @@ export default function ExaminationsPage() {
   const selectedExam = examinations.find((e) => e.id === selectedExamId) || null;
   const selectedClassObj = classes.find((c) => c.id === selectedSheetClassId) || null;
 
-  const activeClassSchedules = schedules.filter((s) => {
-    if (s.examination_id !== selectedExamId) return false;
-    if (!selectedSheetClassId) return s.class_id === null;
-    return s.class_id === selectedSheetClassId;
-  });
+  const activeClassSchedules = useMemo(() => {
+    return schedules.filter((s) => {
+      if (s.examination_id !== selectedExamId) return false;
+      if (!selectedSheetClassId) return s.class_id === null;
+      return s.class_id === selectedSheetClassId;
+    });
+  }, [schedules, selectedExamId, selectedSheetClassId]);
+
+  const totalClassMarks = useMemo(
+    () => activeClassSchedules.reduce((sum, s) => sum + (Number(s.total_marks) || 0), 0),
+    [activeClassSchedules]
+  );
+
+  // Detect time-slot conflicts (same date & start time)
+  const timeConflicts = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const s of activeClassSchedules) {
+      const key = `${s.exam_date}__${(s.start_time || "").trim().toLowerCase()}`;
+      const list = map.get(key) || [];
+      list.push(s.subject_name);
+      map.set(key, list);
+    }
+    const conflicts: string[] = [];
+    map.forEach((subjects, key) => {
+      if (subjects.length > 1) {
+        const [dt, tm] = key.split("__");
+        conflicts.push(`${dt} (${tm.toUpperCase()}): ${subjects.join(" & ")}`);
+      }
+    });
+    return conflicts;
+  }, [activeClassSchedules]);
+
+  const displaySession =
+    selectedExam?.academic_year || examinations[0]?.academic_year || "2026–2027";
 
   if (!authorized) {
     return (
@@ -996,9 +1247,7 @@ export default function ExaminationsPage() {
   return (
     <div style={pageShell} className="zex-shell">
       <style>{`
-        .zex-shell, .zex-shell * {
-          box-sizing: border-box;
-        }
+        .zex-shell, .zex-shell * { box-sizing: border-box; }
         .zex-kpi-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1036,14 +1285,10 @@ export default function ExaminationsPage() {
           border-bottom: 1px dashed #e2d5bc;
         }
         @media (min-width: 640px) {
-          .zex-paper-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
+          .zex-paper-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (min-width: 1024px) {
-          .zex-paper-grid {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-          }
+          .zex-paper-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         }
         .zex-two-col {
           display: grid;
@@ -1063,9 +1308,7 @@ export default function ExaminationsPage() {
           width: 100%;
         }
         @media (min-width: 640px) {
-          .zex-btn-group {
-            width: auto;
-          }
+          .zex-btn-group { width: auto; }
         }
         .zex-table-wrap {
           width: 100%;
@@ -1073,14 +1316,8 @@ export default function ExaminationsPage() {
           overflow-x: auto;
           -webkit-overflow-scrolling: touch;
         }
-
-        /* STRICT LANDSCAPE EXACT-FIT PRINT RULES */
         @media print {
-          @page {
-            size: landscape;
-            margin: 0;
-          }
-
+          @page { size: landscape; margin: 0; }
           html, body {
             margin: 0 !important;
             padding: 0 !important;
@@ -1089,15 +1326,8 @@ export default function ExaminationsPage() {
             min-height: 0 !important;
             overflow: visible !important;
           }
-
-          .zamora-global-back-bar,
-          .no-print {
-            display: none !important;
-          }
-
-          .zex-shell,
-          .zex-container,
-          .zex-datesheet-section {
+          .zamora-global-back-bar, .no-print { display: none !important; }
+          .zex-shell, .zex-container, .zex-datesheet-section {
             margin: 0 !important;
             padding: 0 !important;
             background: transparent !important;
@@ -1109,7 +1339,6 @@ export default function ExaminationsPage() {
             width: 100% !important;
             max-width: 100% !important;
           }
-
           #printable-datesheet {
             display: block !important;
             width: 100% !important;
@@ -1123,20 +1352,13 @@ export default function ExaminationsPage() {
             page-break-inside: avoid !important;
             break-inside: avoid !important;
           }
-
-          .zex-table-wrap {
-            overflow: visible !important;
-          }
-
-          #printable-datesheet table {
-            min-width: 0 !important;
-            width: 100% !important;
-          }
+          .zex-table-wrap { overflow: visible !important; }
+          #printable-datesheet table { min-width: 0 !important; width: 100% !important; }
         }
       `}</style>
 
       <div style={containerStyle} className="zex-container">
-        {/* Top Luxury Header */}
+        {/* Header */}
         <header style={headerCard} className="no-print">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
@@ -1145,7 +1367,7 @@ export default function ExaminationsPage() {
               </div>
               <h1 style={titleStyle}>Examinations & Printable Date Sheets</h1>
               <p style={subtitleStyle}>
-                Create exams, generate separate class-wise date sheets, download in Excel or Landscape PDF, and print official schedules.
+                Create exams, build separate class-wise date sheets, clone schedules across classes, and export Excel or Landscape PDFs.
               </p>
             </div>
             <div className="zex-btn-group">
@@ -1158,7 +1380,6 @@ export default function ExaminationsPage() {
             </div>
           </div>
 
-          {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
           {userRole === "platform_owner" && institutions.length > 0 && (
             <div
               style={{
@@ -1202,7 +1423,6 @@ export default function ExaminationsPage() {
             </div>
           )}
 
-          {/* KPI Strip */}
           <div className="zex-kpi-grid">
             <div style={kpiBox}>
               <span style={kpiLabel}>Total Examinations</span>
@@ -1218,7 +1438,7 @@ export default function ExaminationsPage() {
             </div>
             <div style={kpiBox}>
               <span style={kpiLabel}>Academic Session</span>
-              <strong style={kpiValue}>2026–2027</strong>
+              <strong style={kpiValue}>{displaySession}</strong>
             </div>
           </div>
         </header>
@@ -1239,7 +1459,7 @@ export default function ExaminationsPage() {
           </div>
         )}
 
-        {/* SECTION 1: SEPARATE CLASS DATE SHEET BUILDER, EXCEL SYNC & PRINTABLE SHEET */}
+        {/* SECTION 1: DATE SHEET BUILDER */}
         <section style={cardStyle} className="zex-datesheet-section">
           <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 18 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
@@ -1248,19 +1468,14 @@ export default function ExaminationsPage() {
                 <span>Separate Class Date Sheet & Excel / Landscape PDF</span>
               </h2>
               <p style={mutedText}>
-                Choose an examination and a separate class to build, download in Excel or Landscape PDF, upload updates, or print its official Date Sheet.
+                Choose an examination and class to manage papers, copy schedules to other classes, upload CSV updates, or print.
               </p>
             </div>
 
             <div className="zex-btn-group">
-              <button
-                type="button"
-                onClick={handleDownloadExcelTemplate}
-                style={excelBtn}
-              >
+              <button type="button" onClick={handleDownloadExcelTemplate} style={excelBtn}>
                 <Download size={16} /> Download Excel
               </button>
-
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -1277,29 +1492,19 @@ export default function ExaminationsPage() {
                 onChange={handleExcelFileUpload}
                 style={{ display: "none" }}
               />
-
-              <button
-                type="button"
-                onClick={handleDownloadExactPdf}
-                style={pdfBtn}
-              >
-                <FileDown size={16} /> Download Landscape PDF
+              <button type="button" onClick={handleDownloadExactPdf} style={pdfBtn}>
+                <FileDown size={16} /> Landscape PDF
               </button>
-
-              <button
-                type="button"
-                onClick={handlePrintExactDateSheet}
-                style={goldPrimaryBtn}
-              >
+              <button type="button" onClick={handlePrintExactDateSheet} style={goldPrimaryBtn}>
                 <Printer size={16} /> Print Landscape
               </button>
             </div>
           </div>
 
-          {/* Filter Bar: Select Examination + Separate Class */}
+          {/* Filter Bar */}
           <div className="no-print zex-filter-bar">
             <label style={labelStyle}>
-              1. Select Examination (e.g. First Term Exam)
+              1. Select Examination
               <select
                 value={selectedExamId}
                 onChange={(e) => setSelectedExamId(e.target.value)}
@@ -1331,7 +1536,98 @@ export default function ExaminationsPage() {
             </label>
           </div>
 
-          {/* Add Single Subject Row Form */}
+          {/* Quick Utility Bar: Clone & Clear */}
+          {selectedExamId && (
+            <div
+              className="no-print"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                marginBottom: 14,
+              }}
+            >
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowCloneBar((v) => !v)}
+                  disabled={activeClassSchedules.length === 0 || classes.length < 2}
+                  style={goldSmallBtn}
+                >
+                  <Copy size={13} style={{ marginRight: 4, verticalAlign: "middle" }} />
+                  Copy Date Sheet to Another Class
+                </button>
+                {activeClassSchedules.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClearClassDateSheet()}
+                    disabled={clearingSheet}
+                    style={dangerSmallBtn}
+                  >
+                    <Trash2 size={13} style={{ marginRight: 4, verticalAlign: "middle" }} />
+                    {clearingSheet ? "Clearing..." : "Clear Class Sheet"}
+                  </button>
+                )}
+              </div>
+
+              {showCloneBar && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <select
+                    value={cloneTargetClassId}
+                    onChange={(e) => setCloneTargetClassId(e.target.value)}
+                    style={{ ...inputStyle, marginTop: 0, width: "auto", minWidth: 180, minHeight: 34, padding: "6px 10px" }}
+                  >
+                    <option value="">-- Target Class --</option>
+                    {classes
+                      .filter((c) => c.id !== selectedSheetClassId)
+                      .map((cls) => (
+                        <option key={cls.id} value={cls.id}>
+                          {cls.name} {cls.section ? `- ${cls.section}` : ""}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void handleCloneDateSheet()}
+                    disabled={cloning || !cloneTargetClassId}
+                    style={{ ...goldPrimaryBtn, minHeight: 34, padding: "6px 12px" }}
+                  >
+                    {cloning ? "Copying..." : "Confirm Copy"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Time-Slot Conflict Warning */}
+          {timeConflicts.length > 0 && (
+            <div
+              className="no-print"
+              style={{
+                display: "flex",
+                alignItems: "flex-start",
+                gap: 8,
+                padding: "10px 14px",
+                borderRadius: 10,
+                background: "#fff9e6",
+                border: "1px solid #f0d38a",
+                color: "#7a5308",
+                fontSize: 13,
+                fontWeight: 600,
+                marginBottom: 14,
+              }}
+            >
+              <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+              <div>
+                <strong>Schedule Conflict Detected:</strong> Multiple papers share the same date & start time —{" "}
+                {timeConflicts.join(" | ")}
+              </div>
+            </div>
+          )}
+
+          {/* Add / Edit Single Subject Form */}
           <form onSubmit={handleSaveSchedule} className="no-print zex-paper-grid">
             <label style={labelStyle}>
               Subject Name
@@ -1379,9 +1675,10 @@ export default function ExaminationsPage() {
               />
             </label>
             <label style={labelStyle}>
-              Marks
+              Max Marks
               <input
                 type="number"
+                min="1"
                 value={totalMarks}
                 onChange={(e) => setTotalMarks(e.target.value)}
                 style={inputStyle}
@@ -1400,7 +1697,7 @@ export default function ExaminationsPage() {
             </div>
           </form>
 
-          {/* PRINTABLE & PDF OFFICIAL ZAMORA CLASS DATE SHEET (ONLY THIS BOX PRINTS/EXPORTS) */}
+          {/* PRINTABLE & PDF SHEET */}
           <div id="printable-datesheet" style={printableSheetBox}>
             <div style={sheetLetterhead}>
               <div style={{ fontSize: 10.5, letterSpacing: 2, color: "#9c752b", fontWeight: 700 }}>
@@ -1417,10 +1714,13 @@ export default function ExaminationsPage() {
                     : "All Classes"}
                 </span>
                 <span>
-                  <strong>Academic Year:</strong> {selectedExam?.academic_year || "2026-2027"}
+                  <strong>Academic Year:</strong> {selectedExam?.academic_year || displaySession}
                 </span>
                 <span>
                   <strong>Total Papers:</strong> {activeClassSchedules.length}
+                </span>
+                <span>
+                  <strong>Total Marks:</strong> {totalClassMarks}
                 </span>
               </div>
             </div>
@@ -1430,7 +1730,7 @@ export default function ExaminationsPage() {
                 <FileSpreadsheet size={28} color="#b68d40" style={{ marginBottom: 8 }} />
                 <p style={{ margin: 0, fontWeight: 600 }}>No papers scheduled for this class yet.</p>
                 <p style={{ margin: "4px 0 0", fontSize: 13 }}>
-                  Add subjects above or click <strong>Download Excel</strong>, fill it in, and upload it with <strong>Choose File</strong>.
+                  Add subjects above or click <strong>Download Excel</strong>, fill it in, and upload it with <strong>Choose File & Update</strong>.
                 </p>
               </div>
             ) : (
@@ -1476,7 +1776,7 @@ export default function ExaminationsPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleDeleteSchedule(item.id)}
+                              onClick={() => void handleDeleteSchedule(item)}
                               style={iconDeleteBtn}
                               title="Delete paper"
                             >
@@ -1487,6 +1787,17 @@ export default function ExaminationsPage() {
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    <tr style={{ background: "#faf6ed" }}>
+                      <td colSpan={5} style={{ ...tdStyle, fontWeight: 700, borderBottom: "none" }}>
+                        Summary: {activeClassSchedules.length} Paper(s) Scheduled
+                      </td>
+                      <td style={{ ...tdStyle, fontWeight: 800, borderBottom: "none" }}>
+                        {totalClassMarks}
+                      </td>
+                      <td className="no-print" style={{ borderBottom: "none" }} />
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}
@@ -1504,7 +1815,7 @@ export default function ExaminationsPage() {
           </div>
         </section>
 
-        {/* SECTION 2: CREATE / EDIT EXAMINATIONS & ALL EXAMS LIST */}
+        {/* SECTION 2: CREATE / EDIT EXAMINATIONS */}
         <div className="no-print zex-two-col">
           <section style={cardStyle}>
             <h2 style={sectionHeading}>
@@ -1629,7 +1940,7 @@ export default function ExaminationsPage() {
                           <td style={tdStyle}>{exam.exam_date || "Not set"}</td>
                           <td style={tdStyle}>{exam.academic_year}</td>
                           <td style={tdStyle}>
-                            <div style={{ display: "flex", gap: 6 }}>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "nowrap" }}>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1641,6 +1952,12 @@ export default function ExaminationsPage() {
                               >
                                 Date Sheet
                               </button>
+                              <Link
+                                href={`/results?exam=${encodeURIComponent(exam.id)}`}
+                                style={{ ...goldSmallBtn, textDecoration: "none" }}
+                              >
+                                Results
+                              </Link>
                               <button
                                 type="button"
                                 onClick={() => handleEdit(exam)}
@@ -1674,7 +1991,7 @@ export default function ExaminationsPage() {
   );
 }
 
-// --- ZAMORA PEARL & GOLD LUXURY STYLES ---
+// --- STYLES ---
 const pageShell: React.CSSProperties = {
   minHeight: "100vh",
   width: "100%",
@@ -1924,11 +2241,26 @@ const backBtn: React.CSSProperties = {
 };
 
 const goldSmallBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
   padding: "6px 10px",
   borderRadius: 8,
   border: "1px solid #c59b43",
   background: "#fbf6ea",
   color: "#7d5b1b",
+  fontWeight: 700,
+  fontSize: 12,
+  cursor: "pointer",
+};
+
+const dangerSmallBtn: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "6px 10px",
+  borderRadius: 8,
+  border: "1px solid #f0caca",
+  background: "#fff4f4",
+  color: "#a82828",
   fontWeight: 700,
   fontSize: 12,
   cursor: "pointer",
