@@ -70,6 +70,14 @@ const PAYMENT_METHODS = [
   "Cheque",
 ] as const;
 
+function getTodayDateString(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function getCurrentMonthKey(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -95,13 +103,24 @@ function formatRs(amount: number): string {
 
 function formatDate(value: string): string {
   if (!value) return "-";
-  const d = new Date(value);
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const d = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(value);
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleDateString("en-PK", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
+}
+
+function escapeCsvCell(value: string | number | null | undefined): string {
+  const str = String(value ?? "");
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
 }
 
 const EXPENSES_CSS = `
@@ -169,6 +188,7 @@ const EXPENSES_CSS = `
     background: #fffefa; color: #454258; font-size: 13px; font-weight: 700;
     cursor: pointer; white-space: nowrap;
   }
+  .ze-btn-secondary:disabled { opacity: 0.6; cursor: not-allowed; }
   .ze-btn-danger {
     display: inline-flex; align-items: center; justify-content: center;
     padding: 6px 12px; border: 1px solid #f2cfd6; border-radius: 9px;
@@ -251,7 +271,6 @@ const EXPENSES_CSS = `
   .ze-signatures { display: none; }
 
   @media print {
-    /* Hide global layout header (Back to Sidebar + ZAMORA) & sidebar */
     header,
     nav,
     aside,
@@ -355,6 +374,7 @@ const EXPENSES_CSS = `
 export default function ExpensesPage() {
   const router = useRouter();
 
+  const [authReady, setAuthReady] = useState(false);
   const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
   const [selectedInstitutionId, setSelectedInstitutionId] = useState("");
@@ -379,7 +399,7 @@ export default function ExpensesPage() {
   const [customCategory, setCustomCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>(PAYMENT_METHODS[0]);
-  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [expenseDate, setExpenseDate] = useState(() => getTodayDateString());
   const [notes, setNotes] = useState("");
 
   const [search, setSearch] = useState("");
@@ -477,6 +497,7 @@ export default function ExpensesPage() {
     []
   );
 
+  // Effect 1: Authenticate & load institution list ONCE on mount
   useEffect(() => {
     let active = true;
 
@@ -524,8 +545,8 @@ export default function ExpensesPage() {
         if (active) {
           setSelectedInstitutionId(instId);
           setSelectedInstitutionName(inst?.name || "Institution");
+          setAuthReady(true);
         }
-        await loadMonthData(instId, monthKey);
       } else {
         const { data: instList } = await client
           .from("institutions")
@@ -537,10 +558,10 @@ export default function ExpensesPage() {
           if (list.length > 0) {
             setSelectedInstitutionId(list[0].id);
             setSelectedInstitutionName(list[0].name);
-            await loadMonthData(list[0].id, monthKey);
           } else {
             setLoading(false);
           }
+          setAuthReady(true);
         }
       }
     }
@@ -549,7 +570,13 @@ export default function ExpensesPage() {
     return () => {
       active = false;
     };
-  }, [router, loadMonthData, monthKey]);
+  }, [router]);
+
+  // Effect 2: Load monthly expenses & salaries whenever campus or month changes
+  useEffect(() => {
+    if (!authReady || !selectedInstitutionId) return;
+    void loadMonthData(selectedInstitutionId, monthKey);
+  }, [authReady, selectedInstitutionId, monthKey, loadMonthData]);
 
   const totalTeachersSalary = useMemo(() => {
     if (salarySource === "ledger") {
@@ -590,6 +617,13 @@ export default function ExpensesPage() {
     });
   }, [expenses, search, categoryFilter]);
 
+  const filteredExpensesTotal = useMemo(
+    () => filteredExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0),
+    [filteredExpenses]
+  );
+
+  const isFiltered = search.trim().length > 0 || categoryFilter !== "all";
+
   async function handleAddExpense(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const client = supabase;
@@ -624,7 +658,7 @@ export default function ExpensesPage() {
       category: finalCategory,
       amount: numericAmount,
       payment_method: paymentMethod,
-      expense_date: expenseDate || new Date().toISOString().slice(0, 10),
+      expense_date: expenseDate || getTodayDateString(),
       month_key: derivedMonthKey,
       notes: notes.trim() || null,
       created_by: userId,
@@ -644,6 +678,8 @@ export default function ExpensesPage() {
     setNotes("");
 
     if (derivedMonthKey !== monthKey) {
+      setSearch("");
+      setCategoryFilter("all");
       setMonthKey(derivedMonthKey);
     } else {
       await loadMonthData(selectedInstitutionId, monthKey);
@@ -674,12 +710,100 @@ export default function ExpensesPage() {
 
   function handleMonthChange(newKey: string) {
     setMonthKey(newKey);
-    const today = new Date().toISOString().slice(0, 10);
+    setSearch("");
+    setCategoryFilter("all");
+    const today = getTodayDateString();
     if (today.startsWith(newKey)) {
       setExpenseDate(today);
     } else {
       setExpenseDate(`${newKey}-01`);
     }
+  }
+
+  function handleInstitutionChange(newInstId: string) {
+    const inst = institutions.find((i) => i.id === newInstId);
+    setSelectedInstitutionId(newInstId);
+    setSelectedInstitutionName(inst?.name || "Institution");
+    setSearch("");
+    setCategoryFilter("all");
+  }
+
+  function handleExportCsv() {
+    const lines: string[] = [];
+
+    lines.push(
+      [
+        "Institution",
+        escapeCsvCell(selectedInstitutionName),
+        "Month",
+        escapeCsvCell(monthLabel),
+      ].join(",")
+    );
+    lines.push("");
+
+    // Teachers Salaries Section
+    lines.push("TEACHERS SALARIES BREAKDOWN");
+    lines.push(["Employee No", "Teacher Name", "Details", "Status", "Net Salary (Rs.)"].join(","));
+
+    if (salarySource === "ledger") {
+      salaryRows.forEach((r) => {
+        const net = Math.max(0, r.amount + r.bonus - r.deduction);
+        lines.push(
+          [
+            escapeCsvCell(r.employee_no),
+            escapeCsvCell(r.teacher_name),
+            escapeCsvCell(r.title),
+            escapeCsvCell(r.status),
+            net,
+          ].join(",")
+        );
+      });
+    } else {
+      fallbackTeachers.forEach((t) => {
+        lines.push(
+          [
+            escapeCsvCell(t.employee_no || "-"),
+            escapeCsvCell(t.full_name),
+            escapeCsvCell(`${t.designation || "Teacher"} (Monthly Fixed)`),
+            "Active",
+            Number(t.salary || 0),
+          ].join(",")
+        );
+      });
+    }
+    lines.push(["", "", "", "Total Teachers Salaries", totalTeachersSalary].join(","));
+    lines.push("");
+
+    // Other Expenses Section
+    lines.push("OTHER INSTITUTIONAL EXPENSES");
+    lines.push(["Date", "Title", "Category", "Payment Method", "Notes", "Amount (Rs.)"].join(","));
+
+    expenses.forEach((exp) => {
+      lines.push(
+        [
+          escapeCsvCell(exp.expense_date),
+          escapeCsvCell(exp.title),
+          escapeCsvCell(exp.category),
+          escapeCsvCell(exp.payment_method),
+          escapeCsvCell(exp.notes || ""),
+          Number(exp.amount || 0),
+        ].join(",")
+      );
+    });
+    lines.push(["", "", "", "", "Total Other Expenses", totalOtherExpenses].join(","));
+    lines.push("");
+    lines.push(["", "", "", "", "GRAND TOTAL", grandTotal].join(","));
+
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    const safeName = selectedInstitutionName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    link.download = `expenses-${safeName}-${monthKey}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -709,6 +833,14 @@ export default function ExpensesPage() {
         </div>
 
         <div className="ze-hero-actions">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={loading}
+            className="ze-btn-secondary"
+          >
+            Export CSV
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
@@ -742,12 +874,7 @@ export default function ExpensesPage() {
               className="ze-select"
               style={{ width: "auto" }}
               value={selectedInstitutionId}
-              onChange={(e) => {
-                const inst = institutions.find((i) => i.id === e.target.value);
-                setSelectedInstitutionId(e.target.value);
-                setSelectedInstitutionName(inst?.name || "Institution");
-                void loadMonthData(e.target.value, monthKey);
-              }}
+              onChange={(e) => handleInstitutionChange(e.target.value)}
             >
               {institutions.map((i) => (
                 <option key={i.id} value={i.id}>
@@ -763,7 +890,11 @@ export default function ExpensesPage() {
       {error && (
         <div role="alert" className="ze-alert ze-alert-error ze-no-print">
           <span>{error}</span>
-          <button type="button" onClick={() => setError(null)} style={{ background: "none", border: 0, cursor: "pointer", fontWeight: 700, color: "inherit" }}>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            style={{ background: "none", border: 0, cursor: "pointer", fontWeight: 700, color: "inherit" }}
+          >
             Dismiss
           </button>
         </div>
@@ -771,7 +902,11 @@ export default function ExpensesPage() {
       {success && (
         <div role="status" className="ze-alert ze-alert-success ze-no-print">
           <span>{success}</span>
-          <button type="button" onClick={() => setSuccess(null)} style={{ background: "none", border: 0, cursor: "pointer", fontWeight: 700, color: "inherit" }}>
+          <button
+            type="button"
+            onClick={() => setSuccess(null)}
+            style={{ background: "none", border: 0, cursor: "pointer", fontWeight: 700, color: "inherit" }}
+          >
             Dismiss
           </button>
         </div>
@@ -1032,7 +1167,9 @@ export default function ExpensesPage() {
               ) : filteredExpenses.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: "center", padding: 24 }}>
-                    No other expenses recorded for {monthLabel}.
+                    {isFiltered
+                      ? "No expenses match your search or category filter."
+                      : `No other expenses recorded for ${monthLabel}.`}
                   </td>
                 </tr>
               ) : (
@@ -1064,9 +1201,22 @@ export default function ExpensesPage() {
                   </tr>
                 ))
               )}
+
+              {isFiltered && filteredExpenses.length > 0 && (
+                <tr style={{ background: "#f5f7fb" }}>
+                  <td colSpan={4} style={{ fontWeight: 700, color: "#334155" }}>
+                    Filtered Subtotal ({filteredExpenses.length} item{filteredExpenses.length === 1 ? "" : "s"})
+                  </td>
+                  <td style={{ textAlign: "right", fontWeight: 700, color: "#334155" }}>
+                    {formatRs(filteredExpensesTotal)}
+                  </td>
+                  <td className="ze-no-print" />
+                </tr>
+              )}
+
               <tr style={{ background: "#faf7f0" }}>
                 <td colSpan={4} style={{ fontWeight: 800 }}>
-                  Total Other Expenses
+                  Total Other Expenses ({monthLabel})
                 </td>
                 <td style={{ textAlign: "right", fontWeight: 800 }}>
                   {formatRs(totalOtherExpenses)}
