@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 
@@ -15,6 +15,12 @@ type Teacher = {
   full_name: string | null;
 };
 
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
 type TimetableEntry = {
   id: string;
   class_id: string;
@@ -26,7 +32,7 @@ type TimetableEntry = {
   room: string | null;
 };
 
-type PrintMode = "today" | "all" | null;
+type PrintMode = "today" | "all" | "filtered" | null;
 
 const DAYS = [
   "Monday",
@@ -46,6 +52,11 @@ const emptyForm = {
   start_time: "08:00",
   end_time: "08:40",
   room: "",
+};
+
+const toMinutes = (time: string) => {
+  const [h, m] = time.slice(0, 5).split(":").map(Number);
+  return h * 60 + m;
 };
 
 const ZAMORA_TIMETABLE_CSS = `
@@ -138,6 +149,28 @@ const ZAMORA_TIMETABLE_CSS = `
     color: #7d798a;
     font-size: 13px;
     line-height: 1.55;
+  }
+
+  /* Tenant Campus Switcher */
+  .zt-campus-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+    border: 1px solid #e3d5ba;
+    border-radius: 14px;
+    background: #fffdf7;
+  }
+
+  .zt-campus-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: #6b4f26;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
   }
 
   /* Hero Action Buttons */
@@ -362,6 +395,13 @@ const ZAMORA_TIMETABLE_CSS = `
     margin-bottom: 18px;
   }
 
+  .zt-panel-head-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
   .zt-panel-title {
     margin: 0;
     color: #454258;
@@ -387,6 +427,16 @@ const ZAMORA_TIMETABLE_CSS = `
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 0.5px;
+  }
+
+  .zt-reset-link {
+    border: 0;
+    background: transparent;
+    color: #9e7b42;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   /* Form Grid */
@@ -806,8 +856,13 @@ const ZAMORA_TIMETABLE_CSS = `
 export default function TimetablePage() {
   const router = useRouter();
 
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(
+    null
+  );
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
   const [institutionId, setInstitutionId] = useState("");
   const [institutionName, setInstitutionName] = useState("ZAMORA");
+
   const [entries, setEntries] = useState<TimetableEntry[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -835,117 +890,16 @@ export default function TimetablePage() {
     year: "numeric",
   });
 
-  useEffect(() => {
-    checkAdmin();
-  }, []);
-
-  useEffect(() => {
-    if (!printMode) return;
-
-    const handleAfterPrint = () => {
-      setPrintMode(null);
-    };
-
-    window.addEventListener("afterprint", handleAfterPrint);
-
-    const printTimer = window.setTimeout(() => {
-      window.print();
-    }, 300);
-
-    return () => {
-      window.clearTimeout(printTimer);
-      window.removeEventListener("afterprint", handleAfterPrint);
-    };
-  }, [printMode]);
-
-  async function checkAdmin() {
-    if (!supabase) {
-      setError(
-        "Supabase configuration is missing. Please check environment variables."
-      );
+  const loadData = useCallback(async (activeInstitutionId: string) => {
+    if (!supabase || !activeInstitutionId) {
+      setClasses([]);
+      setTeachers([]);
+      setEntries([]);
       setLoading(false);
       return;
     }
 
-    const { data: authData, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !authData.user) {
-      router.replace("/login");
-      return;
-    }
-
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role, institution_id")
-      .eq("id", authData.user.id)
-      .single();
-
-    if (
-      profileError ||
-      !profile ||
-      !["admin", "platform_owner"].includes(profile.role)
-    ) {
-      router.replace("/login");
-      return;
-    }
-
-    let resolvedInstId = profile.institution_id || "";
-
-    if (!resolvedInstId && profile.role === "platform_owner") {
-      const savedInst =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem("zamora_active_institution_id")
-          : null;
-      if (savedInst) {
-        resolvedInstId = savedInst;
-      } else {
-        const { data: firstInst } = await supabase
-          .from("institutions")
-          .select("id")
-          .order("created_at", { ascending: true })
-          .limit(1)
-          .maybeSingle();
-        if (firstInst?.id) {
-          resolvedInstId = firstInst.id;
-        }
-      }
-    }
-
-    if (!resolvedInstId) {
-      setError(
-        "Your account is not linked to an institution. Contact your administrator."
-      );
-      setLoading(false);
-      return;
-    }
-
-    setInstitutionId(resolvedInstId);
-
-    const { data: inst } = await supabase
-      .from("institutions")
-      .select("name")
-      .eq("id", resolvedInstId)
-      .maybeSingle();
-
-    if (inst?.name) {
-      setInstitutionName(inst.name);
-    }
-
-    await loadData(resolvedInstId);
-  }
-
-  async function loadData(activeInstitutionId = institutionId) {
-    if (!supabase) {
-      setError("Supabase client is not available.");
-      setLoading(false);
-      return;
-    }
-
-    if (!activeInstitutionId) {
-      setLoading(false);
-      return;
-    }
-
+    setLoading(true);
     setError("");
 
     const [classResult, teacherResult, timetableResult] = await Promise.all([
@@ -986,6 +940,143 @@ export default function TimetablePage() {
     }
 
     setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function checkAdmin() {
+      if (!supabase) {
+        setError(
+          "Supabase configuration is missing. Please check environment variables."
+        );
+        setLoading(false);
+        return;
+      }
+
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !authData.user) {
+        router.replace("/login");
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role, institution_id")
+        .eq("id", authData.user.id)
+        .single();
+
+      if (
+        profileError ||
+        !profile ||
+        !["admin", "platform_owner"].includes(profile.role)
+      ) {
+        router.replace("/login");
+        return;
+      }
+
+      if (!active) return;
+
+      const role = profile.role as "platform_owner" | "admin";
+      setUserRole(role);
+
+      if (role === "admin") {
+        const instId = profile.institution_id || "";
+        if (!instId) {
+          setError(
+            "Your account is not linked to an institution. Contact your administrator."
+          );
+          setLoading(false);
+          return;
+        }
+        setInstitutionId(instId);
+
+        const { data: inst } = await supabase
+          .from("institutions")
+          .select("name")
+          .eq("id", instId)
+          .maybeSingle();
+
+        if (active && inst?.name) {
+          setInstitutionName(inst.name);
+        }
+
+        await loadData(instId);
+        return;
+      }
+
+      // Platform Owner: load all institutions for campus switcher
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
+      if (!active) return;
+
+      if (instError) {
+        setError(instError.message);
+        setLoading(false);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInst = available[0];
+      if (!defaultInst) {
+        setError(
+          "No institutions found yet. Create an institution in the Platform Owner Console first."
+        );
+        setLoading(false);
+        return;
+      }
+
+      setInstitutionId(defaultInst.id);
+      setInstitutionName(defaultInst.name);
+      await loadData(defaultInst.id);
+    }
+
+    void checkAdmin();
+
+    return () => {
+      active = false;
+    };
+  }, [router, loadData]);
+
+  useEffect(() => {
+    if (!printMode) return;
+
+    const handleAfterPrint = () => {
+      setPrintMode(null);
+    };
+
+    window.addEventListener("afterprint", handleAfterPrint);
+
+    const printTimer = window.setTimeout(() => {
+      window.print();
+    }, 300);
+
+    return () => {
+      window.clearTimeout(printTimer);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
+  }, [printMode]);
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    const selected = institutions.find((i) => i.id === newInstitutionId);
+    setInstitutionId(newInstitutionId);
+    setInstitutionName(selected?.name || "ZAMORA");
+    setForm(emptyForm);
+    setEditingId(null);
+    setSearch("");
+    setFilterClass("");
+    setFilterDay("");
+    setFilterTeacher("");
+    setError("");
+    setMessage("");
+    await loadData(newInstitutionId);
   }
 
   function getClassName(classId: string) {
@@ -1004,9 +1095,10 @@ export default function TimetablePage() {
 
   function formatTime(time: string) {
     if (!time) return "";
-
-    const [hourText, minute] = time.split(":");
+    const clean = time.slice(0, 5);
+    const [hourText, minute] = clean.split(":");
     const hour = Number(hourText);
+    if (!Number.isFinite(hour) || !minute) return time;
     const period = hour >= 12 ? "PM" : "AM";
 
     return `${hour % 12 || 12}:${minute} ${period}`;
@@ -1015,6 +1107,13 @@ export default function TimetablePage() {
   function resetForm() {
     setForm(emptyForm);
     setEditingId(null);
+  }
+
+  function resetFilters() {
+    setSearch("");
+    setFilterClass("");
+    setFilterDay("");
+    setFilterTeacher("");
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -1035,6 +1134,45 @@ export default function TimetablePage() {
     if (form.end_time <= form.start_time) {
       setError("End time must be later than start time.");
       return;
+    }
+
+    // Conflict detection: check overlapping periods on the same day
+    const newStart = toMinutes(form.start_time);
+    const newEnd = toMinutes(form.end_time);
+
+    const sameDayEntries = entries.filter(
+      (entry) =>
+        entry.day_of_week === form.day_of_week && entry.id !== editingId
+    );
+
+    const classConflict = sameDayEntries.find((entry) => {
+      if (entry.class_id !== form.class_id) return false;
+      const eStart = toMinutes(entry.start_time);
+      const eEnd = toMinutes(entry.end_time);
+      return newStart < eEnd && newEnd > eStart;
+    });
+
+    if (classConflict) {
+      setError(
+        `Class conflict: ${getClassName(form.class_id)} already has "${classConflict.subject}" scheduled from ${formatTime(classConflict.start_time)} to ${formatTime(classConflict.end_time)} on ${form.day_of_week}.`
+      );
+      return;
+    }
+
+    if (form.teacher_id) {
+      const teacherConflict = sameDayEntries.find((entry) => {
+        if (entry.teacher_id !== form.teacher_id) return false;
+        const eStart = toMinutes(entry.start_time);
+        const eEnd = toMinutes(entry.end_time);
+        return newStart < eEnd && newEnd > eStart;
+      });
+
+      if (teacherConflict) {
+        setError(
+          `Teacher conflict: ${getTeacherName(form.teacher_id)} is already assigned to ${getClassName(teacherConflict.class_id)} (${teacherConflict.subject}) from ${formatTime(teacherConflict.start_time)} to ${formatTime(teacherConflict.end_time)} on ${form.day_of_week}.`
+        );
+        return;
+      }
     }
 
     setSaving(true);
@@ -1125,6 +1263,10 @@ export default function TimetablePage() {
     await loadData(institutionId);
   }
 
+  const hasActiveFilters = Boolean(
+    search.trim() || filterClass || filterDay || filterTeacher
+  );
+
   const filteredEntries = useMemo(() => {
     return entries
       .filter((entry) => {
@@ -1166,6 +1308,8 @@ export default function TimetablePage() {
     const selectedEntries =
       printMode === "today"
         ? entries.filter((entry) => entry.day_of_week === today)
+        : printMode === "filtered"
+        ? filteredEntries
         : entries;
 
     return [...selectedEntries].sort((a, b) => {
@@ -1175,7 +1319,7 @@ export default function TimetablePage() {
       if (dayDifference !== 0) return dayDifference;
       return a.start_time.localeCompare(b.start_time);
     });
-  }, [entries, printMode, today]);
+  }, [entries, filteredEntries, printMode, today]);
 
   function escapeCSV(value: string) {
     return `"${value.replace(/"/g, '""')}"`;
@@ -1264,7 +1408,7 @@ export default function TimetablePage() {
             </div>
             <h1 className="zt-title">Timetable Management</h1>
             <p className="zt-subtitle">
-              Organize class schedules, manage teaching periods, and prepare
+              Organize class schedules, prevent period conflicts, and prepare
               printable or Excel-ready timetable records.
             </p>
           </div>
@@ -1287,6 +1431,14 @@ export default function TimetablePage() {
             <button
               type="button"
               onClick={() => {
+                if (hasActiveFilters) {
+                  if (filteredEntries.length === 0) {
+                    setMessage("No filtered timetable entries to print.");
+                    return;
+                  }
+                  setPrintMode("filtered");
+                  return;
+                }
                 if (entries.length === 0) {
                   setMessage("There are no timetable entries to print.");
                   return;
@@ -1295,7 +1447,7 @@ export default function TimetablePage() {
               }}
               className="zt-btn-pearl"
             >
-              Print Full Timetable
+              {hasActiveFilters ? "Print Filtered Timetable" : "Print Full Timetable"}
             </button>
 
             <button
@@ -1307,6 +1459,26 @@ export default function TimetablePage() {
             </button>
           </div>
         </header>
+
+        {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
+        {userRole === "platform_owner" && institutions.length > 0 && (
+          <section className="zt-campus-bar">
+            <span className="zt-campus-label">Viewing Institution Campus</span>
+            <select
+              className="zt-control"
+              style={{ width: "auto", minWidth: "240px", fontWeight: 700 }}
+              value={institutionId}
+              onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+            >
+              {institutions.map((inst) => (
+                <option key={inst.id} value={inst.id}>
+                  {inst.name}
+                  {inst.code ? ` (${inst.code})` : ""}
+                </option>
+              ))}
+            </select>
+          </section>
+        )}
 
         {/* NOTICE BANNERS */}
         {error && (
@@ -1413,7 +1585,8 @@ export default function TimetablePage() {
                 {editingId ? "Edit Timetable Entry" : "Add Timetable Entry"}
               </h2>
               <p className="zt-panel-subtitle">
-                Enter the class, subject, teacher, and period details.
+                Enter the class, subject, teacher, and period details. Overlaps
+                are checked automatically.
               </p>
             </div>
 
@@ -1578,9 +1751,20 @@ export default function TimetablePage() {
               </p>
             </div>
 
-            <span className="zt-editing-badge">
-              TOTAL RECORDS: {filteredEntries.length}
-            </span>
+            <div className="zt-panel-head-right">
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="zt-reset-link"
+                >
+                  Reset Filters
+                </button>
+              )}
+              <span className="zt-editing-badge">
+                TOTAL RECORDS: {filteredEntries.length}
+              </span>
+            </div>
           </div>
 
           <div className="zt-filter-grid">
@@ -1686,7 +1870,7 @@ export default function TimetablePage() {
 
                             <button
                               type="button"
-                              onClick={() => deleteEntry(entry.id)}
+                              onClick={() => void deleteEntry(entry.id)}
                               className="zt-btn-delete"
                             >
                               Delete
@@ -1737,7 +1921,7 @@ export default function TimetablePage() {
 
                       <button
                         type="button"
-                        onClick={() => deleteEntry(entry.id)}
+                        onClick={() => void deleteEntry(entry.id)}
                         className="zt-btn-delete"
                       >
                         Delete
@@ -1753,7 +1937,7 @@ export default function TimetablePage() {
             <span>{institutionName} • Timetable Management</span>
             <button
               type="button"
-              onClick={() => loadData(institutionId)}
+              onClick={() => void loadData(institutionId)}
               className="zt-btn-pearl"
             >
               ↻ Refresh Records
@@ -1770,6 +1954,8 @@ export default function TimetablePage() {
           <p>
             {printMode === "today"
               ? `Today's Timetable — ${today}`
+              : printMode === "filtered"
+              ? "Filtered Timetable Schedule"
               : "Weekly Class Timetable"}
           </p>
           <p>Printed on: {todayDate}</p>
