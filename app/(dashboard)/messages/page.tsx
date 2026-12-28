@@ -1,7 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { supabase } from "../../../lib/supabase";
 
 type Profile = {
@@ -34,6 +41,7 @@ type Message = {
 };
 
 type Tab = "inbox" | "sent";
+type RecipientRoleFilter = "all" | "student" | "teacher";
 
 const ZAMORA_MESSAGES_CSS = `
   .zamora-messages-page {
@@ -306,12 +314,18 @@ const ZAMORA_MESSAGES_CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     padding: 18px 20px;
     border-bottom: 1px solid #ebe2d2;
     background:
       radial-gradient(ellipse at 90% 10%, #f1dfbb 0%, transparent 50%),
       linear-gradient(120deg, #fffdf7 0%, #f8f1e4 100%);
+  }
+
+  .zm-mailbox-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .zm-panel-title {
@@ -345,6 +359,7 @@ const ZAMORA_MESSAGES_CSS = `
     cursor: pointer;
     box-shadow: 0 5px 14px rgba(167, 134, 75, 0.24);
     transition: transform 0.16s ease, box-shadow 0.16s ease;
+    white-space: nowrap;
   }
 
   .zm-btn-gold:hover:not(:disabled) {
@@ -363,7 +378,7 @@ const ZAMORA_MESSAGES_CSS = `
     justify-content: center;
     gap: 7px;
     min-height: 40px;
-    padding: 0 16px;
+    padding: 0 14px;
     border: 1px solid #dfc99f;
     border-radius: 12px;
     background: #ffffff;
@@ -372,11 +387,53 @@ const ZAMORA_MESSAGES_CSS = `
     font-weight: 700;
     cursor: pointer;
     transition: background 0.16s ease, border-color 0.16s ease;
+    white-space: nowrap;
   }
 
   .zm-btn-pearl:hover:not(:disabled) {
     background: #fff9ec;
     border-color: #c5a05d;
+  }
+
+  .zm-btn-icon {
+    min-height: 36px;
+    min-width: 36px;
+    padding: 0 10px;
+    border: 1px solid #dfc99f;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #6b4f26;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .zm-btn-icon:hover:not(:disabled) {
+    background: #fff9ec;
+    border-color: #c5a05d;
+  }
+
+  .zm-mark-read-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 16px;
+    background: #fdf6e7;
+    border-bottom: 1px solid #ebe2d2;
+    font-size: 12px;
+    color: #6b4f26;
+    font-weight: 600;
+  }
+
+  .zm-link-btn {
+    border: 0;
+    background: transparent;
+    color: #8c682b;
+    font-size: 12px;
+    font-weight: 800;
+    text-decoration: underline;
+    cursor: pointer;
+    padding: 0;
   }
 
   /* Segmented Tabs (Inbox / Sent) */
@@ -451,6 +508,45 @@ const ZAMORA_MESSAGES_CSS = `
   .zm-textarea:focus {
     border-color: #c5a05d;
     box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
+  }
+
+  /* Compose Recipient Search & Filter Chips */
+  .zm-recipient-search-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .zm-role-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .zm-role-chip {
+    padding: 5px 12px;
+    border: 1px solid #e1d5c0;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #696478;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .zm-role-chip.active {
+    border-color: #b9985d;
+    background: #f8ecd1;
+    color: #6b4f26;
+  }
+
+  .zm-recipient-count {
+    margin: 6px 0 0;
+    color: #85899b;
+    font-size: 12px;
+    font-weight: 600;
   }
 
   /* Message List */
@@ -738,6 +834,10 @@ export default function MessagesPage() {
   const [selectedUser, setSelectedUser] = useState("");
   const [showCompose, setShowCompose] = useState(false);
 
+  // Compose state + student/recipient search bar
+  const [recipientSearch, setRecipientSearch] = useState("");
+  const [recipientRoleFilter, setRecipientRoleFilter] =
+    useState<RecipientRoleFilter>("all");
   const [recipientId, setRecipientId] = useState("");
   const [subject, setSubject] = useState("");
   const [messageText, setMessageText] = useState("");
@@ -745,9 +845,12 @@ export default function MessagesPage() {
   const [search, setSearch] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   const userId = profile?.id ?? "";
   const isPlatformOwner = profile?.role === "platform_owner";
@@ -771,6 +874,12 @@ export default function MessagesPage() {
 
     setMessages((data ?? []) as Message[]);
   }, [userId, institutionId]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    await loadMessages();
+    setRefreshing(false);
+  };
 
   useEffect(() => {
     let active = true;
@@ -909,13 +1018,25 @@ export default function MessagesPage() {
 
   const recipientMap = useMemo(() => {
     const map = new Map<string, Recipient>();
-
     recipients.forEach((recipient) => {
       map.set(recipient.id, recipient);
     });
-
     return map;
   }, [recipients]);
+
+  const filteredRecipients = useMemo(() => {
+    const term = recipientSearch.trim().toLowerCase();
+
+    return recipients.filter((person) => {
+      const role = (person.role || "").toLowerCase();
+      if (recipientRoleFilter !== "all" && role !== recipientRoleFilter) {
+        return false;
+      }
+      if (!term) return true;
+      const name = (person.full_name || "").toLowerCase();
+      return name.includes(term) || role.includes(term);
+    });
+  }, [recipients, recipientSearch, recipientRoleFilter]);
 
   const getPersonName = useCallback(
     (id: string) => {
@@ -969,6 +1090,40 @@ export default function MessagesPage() {
       );
   }, [messages, selectedUser, userId]);
 
+  // Auto-scroll to newest message when conversation changes
+  useEffect(() => {
+    if (selectedUser && chatEndRef.current) {
+      chatEndRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [selectedUser, conversationMessages.length]);
+
+  async function markAllAsRead() {
+    if (!supabase || !userId || !institutionId || unreadCount === 0) return;
+
+    const unreadIds = inboxMessages
+      .filter((item) => !item.is_read)
+      .map((item) => item.id);
+
+    const { error: updateError } = await supabase
+      .from("messages")
+      .update({ is_read: true })
+      .in("id", unreadIds)
+      .eq("institution_id", institutionId)
+      .eq("receiver_id", userId);
+
+    if (updateError) {
+      setError("Could not mark all as read: " + updateError.message);
+      return;
+    }
+
+    setMessages((previous) =>
+      previous.map((item) =>
+        unreadIds.includes(item.id) ? { ...item, is_read: true } : item
+      )
+    );
+    setSuccess("All messages marked as read.");
+  }
+
   async function openConversation(otherUserId: string) {
     setSelectedUser(otherUserId);
     setShowCompose(false);
@@ -1008,6 +1163,15 @@ export default function MessagesPage() {
     );
   }
 
+  function openCompose() {
+    setShowCompose(true);
+    setSelectedUser("");
+    setRecipientSearch("");
+    setRecipientRoleFilter("all");
+    setError("");
+    setSuccess("");
+  }
+
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -1036,7 +1200,7 @@ export default function MessagesPage() {
       institution_id: institutionId,
       sender_id: userId,
       receiver_id: recipientId,
-      subject: subject.trim(),
+      subject: subject.trim() || "No subject",
       message: messageText.trim(),
     });
 
@@ -1049,6 +1213,7 @@ export default function MessagesPage() {
     const sentToId = recipientId;
     setSuccess("Message sent successfully.");
     setRecipientId("");
+    setRecipientSearch("");
     setSubject("");
     setMessageText("");
     setShowCompose(false);
@@ -1059,17 +1224,20 @@ export default function MessagesPage() {
     setSending(false);
   }
 
-  async function sendReply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
+  async function submitReply() {
     if (!supabase || !userId || !institutionId || !selectedUser) return;
-
-    if (!replyText.trim()) return;
+    if (!replyText.trim() || sending) return;
 
     if (!recipientMap.has(selectedUser)) {
       setError("Recipient does not belong to this institution.");
       return;
     }
+
+    const lastMessage = conversationMessages[conversationMessages.length - 1];
+    const baseSubject = lastMessage?.subject?.trim() || "Conversation";
+    const replySubject = baseSubject.toLowerCase().startsWith("re:")
+      ? baseSubject
+      : `Re: ${baseSubject}`;
 
     setSending(true);
     setError("");
@@ -1079,7 +1247,7 @@ export default function MessagesPage() {
       institution_id: institutionId,
       sender_id: userId,
       receiver_id: selectedUser,
-      subject: "Re: Conversation",
+      subject: replySubject,
       message: replyText.trim(),
     });
 
@@ -1092,6 +1260,18 @@ export default function MessagesPage() {
     setReplyText("");
     await loadMessages();
     setSending(false);
+  }
+
+  async function sendReply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await submitReply();
+  }
+
+  function handleReplyKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      void submitReply();
+    }
   }
 
   function formatDate(value: string) {
@@ -1139,12 +1319,7 @@ export default function MessagesPage() {
 
         <button
           type="button"
-          onClick={() => {
-            setShowCompose(true);
-            setSelectedUser("");
-            setError("");
-            setSuccess("");
-          }}
+          onClick={openCompose}
           disabled={!institutionId || recipients.length === 0}
           className="zm-btn-gold"
         >
@@ -1260,6 +1435,8 @@ export default function MessagesPage() {
               setInstitutionName(chosen?.name || "ZAMORA");
               setShowCompose(false);
               setRecipientId("");
+              setRecipientSearch("");
+              setRecipientRoleFilter("all");
             }}
             className="zm-control"
           >
@@ -1284,20 +1461,41 @@ export default function MessagesPage() {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setShowCompose(true);
-                setSelectedUser("");
-                setError("");
-                setSuccess("");
-              }}
-              disabled={!institutionId || recipients.length === 0}
-              className="zm-btn-gold"
-            >
-              + Compose
-            </button>
+            <div className="zm-mailbox-actions">
+              <button
+                type="button"
+                onClick={() => void handleRefresh()}
+                disabled={refreshing || !institutionId}
+                className="zm-btn-icon"
+                title="Refresh messages"
+                aria-label="Refresh messages"
+              >
+                {refreshing ? "..." : "↻"}
+              </button>
+
+              <button
+                type="button"
+                onClick={openCompose}
+                disabled={!institutionId || recipients.length === 0}
+                className="zm-btn-gold"
+              >
+                + Compose
+              </button>
+            </div>
           </div>
+
+          {unreadCount > 0 && tab === "inbox" && (
+            <div className="zm-mark-read-bar">
+              <span>{unreadCount} unread in Inbox</span>
+              <button
+                type="button"
+                onClick={() => void markAllAsRead()}
+                className="zm-link-btn"
+              >
+                Mark all read
+              </button>
+            </div>
+          )}
 
           <div className="zm-tabs">
             <button
@@ -1347,7 +1545,7 @@ export default function MessagesPage() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => openConversation(otherId)}
+                    onClick={() => void openConversation(otherId)}
                     className={`zm-thread-item ${
                       isSelected ? "selected" : ""
                     }`}
@@ -1384,11 +1582,46 @@ export default function MessagesPage() {
             <div className="zm-compose-body">
               <h2 className="zm-panel-title">Compose New Message</h2>
               <p className="zm-panel-subtitle">
-                Send a private message to an institution member.
+                Search for a student, teacher, or staff member and send a
+                private message.
               </p>
 
               <form onSubmit={sendMessage} className="zm-form-stack">
                 <div>
+                  <label className="zm-label">Search Student / Recipient</label>
+                  <div className="zm-recipient-search-wrap">
+                    <input
+                      type="search"
+                      value={recipientSearch}
+                      onChange={(event) =>
+                        setRecipientSearch(event.target.value)
+                      }
+                      placeholder="Type student or teacher name..."
+                      className="zm-control"
+                    />
+
+                    <div className="zm-role-chips">
+                      {(
+                        [
+                          { id: "all", label: "All" },
+                          { id: "student", label: "Students" },
+                          { id: "teacher", label: "Teachers" },
+                        ] as { id: RecipientRoleFilter; label: string }[]
+                      ).map((chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => setRecipientRoleFilter(chip.id)}
+                          className={`zm-role-chip ${
+                            recipientRoleFilter === chip.id ? "active" : ""
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <label className="zm-label">Recipient *</label>
                   <select
                     value={recipientId}
@@ -1396,14 +1629,22 @@ export default function MessagesPage() {
                     required
                     className="zm-control"
                   >
-                    <option value="">Select a recipient</option>
-                    {recipients.map((person) => (
+                    <option value="">
+                      {filteredRecipients.length === 0
+                        ? "No matching recipients found"
+                        : "Select a recipient"}
+                    </option>
+                    {filteredRecipients.map((person) => (
                       <option key={person.id} value={person.id}>
                         {person.full_name || "Unnamed user"} —{" "}
                         {person.role || "Member"}
                       </option>
                     ))}
                   </select>
+                  <p className="zm-recipient-count">
+                    Showing {filteredRecipients.length} of {recipients.length}{" "}
+                    recipients
+                  </p>
                 </div>
 
                 <div>
@@ -1503,15 +1744,17 @@ export default function MessagesPage() {
                     );
                   })
                 )}
+                <div ref={chatEndRef} />
               </div>
 
               <form onSubmit={sendReply} className="zm-reply-bar">
                 <textarea
                   value={replyText}
                   onChange={(event) => setReplyText(event.target.value)}
+                  onKeyDown={handleReplyKeyDown}
                   rows={2}
                   maxLength={10000}
-                  placeholder="Write a reply..."
+                  placeholder="Write a reply... (Ctrl+Enter to send)"
                   className="zm-textarea"
                 />
 
@@ -1550,7 +1793,7 @@ export default function MessagesPage() {
 
               <button
                 type="button"
-                onClick={() => setShowCompose(true)}
+                onClick={openCompose}
                 disabled={!institutionId || recipients.length === 0}
                 className="zm-btn-gold"
               >
