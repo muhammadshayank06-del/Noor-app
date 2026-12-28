@@ -26,12 +26,21 @@ import OwnerInstitutionStatsCard from "../components/OwnerInstitutionStatsCard";
 import OwnerDeveloperSettingsCard from "../components/OwnerDeveloperSettingsCard";
 
 const AVAILABLE_MODULES = [
-  { key: "admissions", label: "Student Admission" },
-  { key: "fees", label: "Fee Management" },
+  { key: "students", label: "Students" },
+  { key: "applications", label: "Student Applications" },
+  { key: "teachers", label: "Teachers" },
+  { key: "login_accounts", label: "Login Accounts" },
+  { key: "classes", label: "Classes & Subjects" },
   { key: "attendance", label: "Attendance" },
-  { key: "exams", label: "Exams / Results" },
-  { key: "payroll", label: "Staff / Payroll" },
-  { key: "messaging", label: "SMS / WhatsApp Alerts" },
+  { key: "fees", label: "Fees" },
+  { key: "fee_reports", label: "Fee Reports" },
+  { key: "expenses", label: "Expenses" },
+  { key: "examinations", label: "Examinations" },
+  { key: "results", label: "Exam Results" },
+  { key: "announcements", label: "Announcements" },
+  { key: "homework", label: "Homework" },
+  { key: "timetable", label: "Timetable" },
+  { key: "messages", label: "Messages / WhatsApp Alerts" },
 ] as const;
 
 type ModuleKey = (typeof AVAILABLE_MODULES)[number]["key"];
@@ -900,7 +909,27 @@ export default function PlatformOwnerInstitutionsPage() {
               </div>
 
               <div style={{ marginTop: 14 }}>
-                <span style={{ ...labelStyle, marginBottom: 8 }}>Enabled Modules for This Campus</span>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                  <span style={{ ...labelStyle, marginBottom: 0 }}>
+                    Enabled Modules for This Campus ({enabledModules.length}/{AVAILABLE_MODULES.length})
+                  </span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => setEnabledModules(AVAILABLE_MODULES.map((m) => m.key))}
+                      style={goldOutlineBtnSmall}
+                    >
+                      Enable All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEnabledModules([])}
+                      style={goldOutlineBtnSmall}
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                </div>
                 <div style={modulePillWrap}>
                   {AVAILABLE_MODULES.map((mod) => {
                     const checked = enabledModules.includes(mod.key);
@@ -1233,7 +1262,27 @@ export default function PlatformOwnerInstitutionsPage() {
               </label>
 
               <div style={{ marginTop: 14 }}>
-                <span style={{ ...labelStyle, marginBottom: 8 }}>Enabled Modules</span>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                  <span style={{ ...labelStyle, marginBottom: 0 }}>
+                    Enabled Modules ({editModules.length}/{AVAILABLE_MODULES.length})
+                  </span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      onClick={() => setEditModules(AVAILABLE_MODULES.map((m) => m.key))}
+                      style={goldOutlineBtnSmall}
+                    >
+                      Enable All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditModules([])}
+                      style={goldOutlineBtnSmall}
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                </div>
                 <div style={modulePillWrap}>
                   {AVAILABLE_MODULES.map((mod) => {
                     const checked = editModules.includes(mod.key);
