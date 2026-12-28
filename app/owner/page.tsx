@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Building2,
+  CalendarClock,
   CheckCircle2,
   Copy,
+  FileSignature,
   KeyRound,
   LogOut,
   Megaphone,
@@ -16,11 +18,25 @@ import {
   Sparkles,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import ZamoraLogo from "../components/ZamoraLogo";
 import OwnerInstitutionStatsCard from "../components/OwnerInstitutionStatsCard";
 import OwnerDeveloperSettingsCard from "../components/OwnerDeveloperSettingsCard";
+
+const AVAILABLE_MODULES = [
+  { key: "admissions", label: "Student Admission" },
+  { key: "fees", label: "Fee Management" },
+  { key: "attendance", label: "Attendance" },
+  { key: "exams", label: "Exams / Results" },
+  { key: "payroll", label: "Staff / Payroll" },
+  { key: "messaging", label: "SMS / WhatsApp Alerts" },
+] as const;
+
+type ModuleKey = (typeof AVAILABLE_MODULES)[number]["key"];
+type BillingCycle = "monthly" | "yearly";
+type CampusStatus = "active" | "grace" | "suspended" | "expired";
 
 type Institution = {
   id: string;
@@ -31,8 +47,18 @@ type Institution = {
   email: string | null;
   admin_username: string | null;
   admin_code: string | null;
-  status: string;
+  status: CampusStatus;
   created_at?: string | null;
+  setup_fee: number;
+  billing_cycle: BillingCycle;
+  plan_amount: number;
+  due_day: number;
+  grace_days: number;
+  last_paid_date: string | null;
+  contract_start_date: string | null;
+  contract_end_date: string | null;
+  enabled_modules: string[];
+  suspension_reason: string | null;
 };
 
 type StudentStats = {
@@ -40,6 +66,38 @@ type StudentStats = {
   inactive_students: number;
   total_students: number;
 };
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function addOneYearISO(dateStr: string) {
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return "";
+  d.setFullYear(d.getFullYear() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function formatRs(amount: number) {
+  return `Rs. ${Number(amount || 0).toLocaleString("en-PK")}`;
+}
+
+function getDaysUntil(dateStr: string | null) {
+  if (!dateStr) return null;
+  const end = new Date(dateStr);
+  if (Number.isNaN(end.getTime())) return null;
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  end.setHours(0, 0, 0, 0);
+  return Math.ceil((end.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+function normalizeModules(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.map((v) => String(v));
+  }
+  return AVAILABLE_MODULES.map((m) => m.key);
+}
 
 export default function PlatformOwnerInstitutionsPage() {
   const router = useRouter();
@@ -51,7 +109,7 @@ export default function PlatformOwnerInstitutionsPage() {
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [studentStats, setStudentStats] = useState<Record<string, StudentStats>>({});
 
-  // New Institution + Admin Form
+  // New Institution + Admin + Agreement Form
   const [instName, setInstName] = useState("");
   const [instCode, setInstCode] = useState("");
   const [city, setCity] = useState("");
@@ -60,6 +118,33 @@ export default function PlatformOwnerInstitutionsPage() {
   const [adminFullName, setAdminFullName] = useState("");
   const [adminUsername, setAdminUsername] = useState("");
   const [adminCode, setAdminCode] = useState("");
+
+  // Agreement Terms (Creation)
+  const [setupFee, setSetupFee] = useState("0");
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
+  const [planAmount, setPlanAmount] = useState("0");
+  const [dueDay, setDueDay] = useState("5");
+  const [graceDays, setGraceDays] = useState("7");
+  const [contractStartDate, setContractStartDate] = useState(todayISO());
+  const [contractEndDate, setContractEndDate] = useState(addOneYearISO(todayISO()));
+  const [enabledModules, setEnabledModules] = useState<string[]>(
+    AVAILABLE_MODULES.map((m) => m.key)
+  );
+
+  // Agreement Edit Modal State
+  const [editingInst, setEditingInst] = useState<Institution | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editStatus, setEditStatus] = useState<CampusStatus>("active");
+  const [editSetupFee, setEditSetupFee] = useState("0");
+  const [editBillingCycle, setEditBillingCycle] = useState<BillingCycle>("monthly");
+  const [editPlanAmount, setEditPlanAmount] = useState("0");
+  const [editDueDay, setEditDueDay] = useState("5");
+  const [editGraceDays, setEditGraceDays] = useState("7");
+  const [editLastPaidDate, setEditLastPaidDate] = useState("");
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editEndDate, setEditEndDate] = useState("");
+  const [editModules, setEditModules] = useState<string[]>([]);
+  const [editSuspensionReason, setEditSuspensionReason] = useState("");
 
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -100,16 +185,19 @@ export default function PlatformOwnerInstitutionsPage() {
     if (!supabase) return;
     setLoading(true);
 
-    // Strictly query only the institutions table — zero access to internal student/class/fee records
     const instRes = await supabase
       .from("institutions")
-      .select("id, name, code, city, phone, email, admin_username, admin_code, status, created_at")
+      .select(
+        "id, name, code, city, phone, email, admin_username, admin_code, status, created_at, setup_fee, billing_cycle, plan_amount, due_day, grace_days, last_paid_date, contract_start_date, contract_end_date, enabled_modules, suspension_reason"
+      )
       .order("created_at", { ascending: false });
 
     if (instRes.error) {
       setNotice({ type: "err", text: instRes.error.message });
     } else {
-      const normalized = ((instRes.data || []) as Record<string, unknown>[]).map((row) => ({
+      const normalized: Institution[] = (
+        (instRes.data || []) as Record<string, unknown>[]
+      ).map((row) => ({
         id: String(row.id ?? ""),
         name: String(row.name ?? "Unnamed Institution"),
         code: row.code != null ? String(row.code) : null,
@@ -118,18 +206,29 @@ export default function PlatformOwnerInstitutionsPage() {
         email: row.email != null ? String(row.email) : null,
         admin_username: row.admin_username != null ? String(row.admin_username) : null,
         admin_code: row.admin_code != null ? String(row.admin_code) : null,
-        status: row.status != null ? String(row.status) : "active",
+        status: (row.status != null ? String(row.status) : "active") as CampusStatus,
         created_at: row.created_at != null ? String(row.created_at) : null,
+        setup_fee: Number(row.setup_fee ?? 0),
+        billing_cycle: (row.billing_cycle === "yearly" ? "yearly" : "monthly") as BillingCycle,
+        plan_amount: Number(row.plan_amount ?? 0),
+        due_day: Number(row.due_day ?? 5),
+        grace_days: Number(row.grace_days ?? 7),
+        last_paid_date: row.last_paid_date != null ? String(row.last_paid_date) : null,
+        contract_start_date:
+          row.contract_start_date != null ? String(row.contract_start_date) : null,
+        contract_end_date:
+          row.contract_end_date != null ? String(row.contract_end_date) : null,
+        enabled_modules: normalizeModules(row.enabled_modules),
+        suspension_reason:
+          row.suspension_reason != null ? String(row.suspension_reason) : null,
       }));
       setInstitutions(normalized);
     }
 
-    // Load Active / Inactive student counts securely via RPC (counts only, no private student data)
     const statsRes = await supabase.rpc("get_institution_student_counts");
     if (statsRes.error) {
       const msg = `Student stats RPC error: ${statsRes.error.message}`;
       setNotice({ type: "err", text: msg });
-      window.alert(msg);
     } else if (statsRes.data) {
       const map: Record<string, StudentStats> = {};
       for (const row of statsRes.data as Record<string, unknown>[]) {
@@ -193,6 +292,14 @@ export default function PlatformOwnerInstitutionsPage() {
     setAdminCode(randomPass);
   }
 
+  function toggleModuleInList(list: string[], key: ModuleKey, setter: (v: string[]) => void) {
+    if (list.includes(key)) {
+      setter(list.filter((k) => k !== key));
+    } else {
+      setter([...list, key]);
+    }
+  }
+
   async function handleCreateInstitution(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!supabase || saving) return;
@@ -246,6 +353,14 @@ export default function PlatformOwnerInstitutionsPage() {
           admin_username: cleanAdminUser,
           admin_code: cleanAdminCode,
           status: "active",
+          setup_fee: Number(setupFee || 0),
+          billing_cycle: billingCycle,
+          plan_amount: Number(planAmount || 0),
+          due_day: Math.min(28, Math.max(1, Number(dueDay || 5))),
+          grace_days: Math.max(0, Number(graceDays || 7)),
+          contract_start_date: contractStartDate || null,
+          contract_end_date: contractEndDate || null,
+          enabled_modules: enabledModules,
         })
         .select("id")
         .single();
@@ -290,6 +405,15 @@ export default function PlatformOwnerInstitutionsPage() {
       setAdminFullName("");
       setAdminUsername("");
       setAdminCode("");
+      setSetupFee("0");
+      setBillingCycle("monthly");
+      setPlanAmount("0");
+      setDueDay("5");
+      setGraceDays("7");
+      const today = todayISO();
+      setContractStartDate(today);
+      setContractEndDate(addOneYearISO(today));
+      setEnabledModules(AVAILABLE_MODULES.map((m) => m.key));
 
       await loadInstitutions();
     } catch (err: unknown) {
@@ -302,12 +426,94 @@ export default function PlatformOwnerInstitutionsPage() {
     }
   }
 
-  async function toggleInstitutionStatus(inst: Institution) {
-    if (!supabase) return;
-    const nextStatus = inst.status === "active" ? "suspended" : "active";
+  function openAgreementModal(inst: Institution) {
+    setEditingInst(inst);
+    setEditStatus(inst.status);
+    setEditSetupFee(String(inst.setup_fee ?? 0));
+    setEditBillingCycle(inst.billing_cycle);
+    setEditPlanAmount(String(inst.plan_amount ?? 0));
+    setEditDueDay(String(inst.due_day ?? 5));
+    setEditGraceDays(String(inst.grace_days ?? 7));
+    setEditLastPaidDate(inst.last_paid_date || "");
+    setEditStartDate(inst.contract_start_date || "");
+    setEditEndDate(inst.contract_end_date || "");
+    setEditModules(inst.enabled_modules);
+    setEditSuspensionReason(inst.suspension_reason || "");
+  }
+
+  async function saveAgreementChanges(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!supabase || !editingInst || editSaving) return;
+
+    setEditSaving(true);
+    setNotice(null);
+
     const { error } = await supabase
       .from("institutions")
-      .update({ status: nextStatus })
+      .update({
+        status: editStatus,
+        setup_fee: Number(editSetupFee || 0),
+        billing_cycle: editBillingCycle,
+        plan_amount: Number(editPlanAmount || 0),
+        due_day: Math.min(28, Math.max(1, Number(editDueDay || 5))),
+        grace_days: Math.max(0, Number(editGraceDays || 7)),
+        last_paid_date: editLastPaidDate || null,
+        contract_start_date: editStartDate || null,
+        contract_end_date: editEndDate || null,
+        enabled_modules: editModules,
+        suspension_reason: editSuspensionReason.trim() || null,
+      })
+      .eq("id", editingInst.id);
+
+    setEditSaving(false);
+
+    if (error) {
+      setNotice({ type: "err", text: error.message });
+      return;
+    }
+
+    setNotice({
+      type: "ok",
+      text: `Updated agreement & billing settings for "${editingInst.name}".`,
+    });
+    setEditingInst(null);
+    await loadInstitutions();
+  }
+
+  async function markPaidToday(inst: Institution) {
+    if (!supabase) return;
+    const today = todayISO();
+    const { error } = await supabase
+      .from("institutions")
+      .update({
+        last_paid_date: today,
+        status: "active",
+        suspension_reason: null,
+      })
+      .eq("id", inst.id);
+
+    if (error) {
+      setNotice({ type: "err", text: error.message });
+    } else {
+      setNotice({
+        type: "ok",
+        text: `Marked "${inst.name}" as PAID (${today}) and ACTIVE.`,
+      });
+      await loadInstitutions();
+    }
+  }
+
+  async function toggleInstitutionStatus(inst: Institution) {
+    if (!supabase) return;
+    const nextStatus: CampusStatus = inst.status === "active" ? "suspended" : "active";
+    const reason =
+      nextStatus === "suspended"
+        ? "Account suspended due to pending dues or agreement hold."
+        : null;
+
+    const { error } = await supabase
+      .from("institutions")
+      .update({ status: nextStatus, suspension_reason: reason })
       .eq("id", inst.id);
 
     if (error) {
@@ -342,7 +548,7 @@ export default function PlatformOwnerInstitutionsPage() {
       .from("institutions")
       .delete()
       .eq("id", inst.id)
-      .select("id"); // Forces Supabase to confirm a row was actually deleted
+      .select("id");
 
     if (error) {
       const msg = `Delete failed: ${error.message}`;
@@ -366,11 +572,18 @@ export default function PlatformOwnerInstitutionsPage() {
   }
 
   function copyCredentials(inst: Institution) {
-    const text = `Institution: ${inst.name}\nCode: ${inst.code || "—"}\nAdmin Username: ${inst.admin_username || "—"}\nAdmin Code / Password: ${inst.admin_code || "—"}`;
+    const text = [
+      `Institution: ${inst.name}`,
+      `Code: ${inst.code || "—"}`,
+      `Admin Username: ${inst.admin_username || "—"}`,
+      `Admin Code / Password: ${inst.admin_code || "—"}`,
+      `Plan: ${formatRs(inst.plan_amount)} / ${inst.billing_cycle} (Due day: ${inst.due_day}, Grace: ${inst.grace_days} days)`,
+      `Contract: ${inst.contract_start_date || "—"} to ${inst.contract_end_date || "—"}`,
+    ].join("\n");
     navigator.clipboard?.writeText(text);
     setNotice({
       type: "ok",
-      text: `Copied Admin Login Credentials for "${inst.name}" to clipboard!`,
+      text: `Copied Login Credentials & Agreement summary for "${inst.name}"!`,
     });
   }
 
@@ -383,8 +596,11 @@ export default function PlatformOwnerInstitutionsPage() {
   }
 
   const activeCount = institutions.filter((i) => i.status === "active").length;
-  const suspendedCount = institutions.filter((i) => i.status !== "active").length;
-  const codesIssuedCount = institutions.filter((i) => Boolean(i.admin_code)).length;
+  const suspendedCount = institutions.filter((i) => i.status === "suspended").length;
+  const expiringSoonCount = institutions.filter((i) => {
+    const d = getDaysUntil(i.contract_end_date);
+    return d !== null && d <= 30;
+  }).length;
 
   return (
     <div style={pageShell}>
@@ -400,11 +616,11 @@ export default function PlatformOwnerInstitutionsPage() {
                 <div style={eyebrowBadge}>
                   <ShieldCheck size={14} /> ZAMORA PLATFORM OWNER CONSOLE
                 </div>
-                <h1 style={titleStyle}>Institutions &amp; Admin Codes</h1>
+                <h1 style={titleStyle}>Institutions, Agreements &amp; Billing</h1>
                 <p style={subtitleStyle}>
-                  Register new schools &amp; colleges, issue each institution its unique{" "}
-                  <strong>Admin Username &amp; Admin Code</strong>, and manage campus access status.
-                  Internal school records remain strictly private to each institution.
+                  Register schools &amp; colleges, issue unique <strong>Admin Codes</strong>,
+                  enforce <strong>agreement modules</strong>, track payment due dates, and manage
+                  campus suspension.
                 </p>
               </div>
             </div>
@@ -448,9 +664,9 @@ export default function PlatformOwnerInstitutionsPage() {
               </strong>
             </div>
             <div style={kpiBox}>
-              <span style={kpiLabel}>Admin Codes Issued</span>
+              <span style={kpiLabel}>Expiring (≤ 30 days)</span>
               <strong style={{ ...kpiValue, color: "#8f6922" }}>
-                {loading ? "—" : codesIssuedCount}
+                {loading ? "—" : expiringSoonCount}
               </strong>
             </div>
           </div>
@@ -478,24 +694,22 @@ export default function PlatformOwnerInstitutionsPage() {
           </div>
         )}
 
-        {/* TOTAL & PER-INSTITUTION STUDENTS / TEACHERS / INSTITUTIONS OVERVIEW */}
         <OwnerInstitutionStatsCard />
 
-        {/* LOGIN PAGE — DEVELOPER & SPONSORSHIP CONTACT SETTINGS (OWNER ONLY) */}
         <div id="developer-contact-settings">
           <OwnerDeveloperSettingsCard />
         </div>
 
-        {/* REGISTER NEW INSTITUTION + ADMIN CODE FORM */}
+        {/* REGISTER NEW INSTITUTION + AGREEMENT + ADMIN CODE FORM */}
         <section style={cardStyle}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
             <div>
               <h2 style={sectionHeading}>
                 <Building2 size={20} color="#b68d40" />
-                <span>Add New Institution &amp; Issue Admin Code</span>
+                <span>Add New Institution &amp; Agreement Terms</span>
               </h2>
               <p style={mutedText}>
-                Create an isolated institution workspace and generate the Admin Username &amp; Admin Code that the school principal/admin will use to manage their own campus.
+                Configure campus identity, Admin login code, billing cycle, due/grace days, contract dates, and allowed modules.
               </p>
             </div>
             <button type="button" onClick={generateCodes} style={goldOutlineBtn}>
@@ -595,6 +809,117 @@ export default function PlatformOwnerInstitutionsPage() {
               </label>
             </div>
 
+            {/* AGREEMENT & BILLING TERMS SUB-SECTION */}
+            <div style={agreementSubBox}>
+              <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: 13.5, color: "#5c4217", marginBottom: 12 }}>
+                <FileSignature size={16} color="#9f782d" />
+                Software Service Agreement Terms
+              </div>
+
+              <div style={formGrid}>
+                <label style={labelStyle}>
+                  Setup Fee (Rs.)
+                  <input
+                    type="number"
+                    min={0}
+                    value={setupFee}
+                    onChange={(e) => setSetupFee(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Billing Cycle
+                  <select
+                    value={billingCycle}
+                    onChange={(e) => setBillingCycle(e.target.value as BillingCycle)}
+                    style={inputStyle}
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="yearly">Yearly</option>
+                  </select>
+                </label>
+
+                <label style={labelStyle}>
+                  Plan Fee (Rs. / {billingCycle === "yearly" ? "Year" : "Month"})
+                  <input
+                    type="number"
+                    min={0}
+                    value={planAmount}
+                    onChange={(e) => setPlanAmount(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Due Day (of Month)
+                  <input
+                    type="number"
+                    min={1}
+                    max={28}
+                    value={dueDay}
+                    onChange={(e) => setDueDay(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Grace Days Before Suspend
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={graceDays}
+                    onChange={(e) => setGraceDays(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Contract Start Date
+                  <input
+                    type="date"
+                    value={contractStartDate}
+                    onChange={(e) => {
+                      setContractStartDate(e.target.value);
+                      if (e.target.value) setContractEndDate(addOneYearISO(e.target.value));
+                    }}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Contract End Date
+                  <input
+                    type="date"
+                    value={contractEndDate}
+                    onChange={(e) => setContractEndDate(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+              </div>
+
+              <div style={{ marginTop: 14 }}>
+                <span style={{ ...labelStyle, marginBottom: 8 }}>Enabled Modules for This Campus</span>
+                <div style={modulePillWrap}>
+                  {AVAILABLE_MODULES.map((mod) => {
+                    const checked = enabledModules.includes(mod.key);
+                    return (
+                      <button
+                        key={mod.key}
+                        type="button"
+                        onClick={() => toggleModuleInList(enabledModules, mod.key, setEnabledModules)}
+                        style={checked ? modulePillActive : modulePillInactive}
+                      >
+                        {checked ? "✓ " : "+ "}
+                        {mod.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             <div style={{ marginTop: 16 }}>
               <button type="submit" disabled={saving} style={goldPrimaryBtn}>
                 <Plus size={16} />
@@ -612,7 +937,7 @@ export default function PlatformOwnerInstitutionsPage() {
               <span>Registered Institutions ({institutions.length})</span>
             </h2>
             <p style={mutedText}>
-              Each institution below operates in a strictly isolated tenant workspace with its own Admin, Teachers, Classes, and Students.
+              Manage campus agreements, enabled modules, payment tracking, and access status from one table.
             </p>
           </div>
 
@@ -628,11 +953,11 @@ export default function PlatformOwnerInstitutionsPage() {
                 <thead>
                   <tr style={{ background: "#f7f2e7" }}>
                     <th style={thStyle}>Code</th>
-                    <th style={thStyle}>Institution Name</th>
-                    <th style={thStyle}>City / Contact</th>
+                    <th style={thStyle}>Institution &amp; City</th>
                     <th style={thStyle}>Students</th>
-                    <th style={thStyle}>Admin Username &amp; Code</th>
-                    <th style={thStyle}>Registered</th>
+                    <th style={thStyle}>Plan &amp; Agreement</th>
+                    <th style={thStyle}>Modules</th>
+                    <th style={thStyle}>Admin Login</th>
                     <th style={thStyle}>Status</th>
                     <th style={thStyle}>Owner Controls</th>
                   </tr>
@@ -644,6 +969,10 @@ export default function PlatformOwnerInstitutionsPage() {
                       inactive_students: 0,
                       total_students: 0,
                     };
+                    const daysLeft = getDaysUntil(inst.contract_end_date);
+                    const isExpired = daysLeft !== null && daysLeft < 0;
+                    const isExpiringSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 30;
+
                     return (
                       <tr key={inst.id}>
                         <td style={tdStyle}>
@@ -651,18 +980,44 @@ export default function PlatformOwnerInstitutionsPage() {
                         </td>
                         <td style={tdStyle}>
                           <strong>{inst.name}</strong>
+                          <div style={{ fontSize: 12, color: "#7a6850" }}>
+                            {inst.city || "—"} {inst.phone ? `• ${inst.phone}` : ""}
+                          </div>
                         </td>
                         <td style={tdStyle}>
-                          <div>{inst.city || "—"}</div>
-                          {inst.phone && (
-                            <div style={{ fontSize: 12, color: "#7a6850" }}>{inst.phone}</div>
-                          )}
-                        </td>
-                        <td style={tdStyle}>
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                          <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                             <span style={statusActive}>Active: {st.active_students}</span>
                             <span style={statusSuspended}>Inactive: {st.inactive_students}</span>
                           </div>
+                        </td>
+                        <td style={tdStyle}>
+                          <div style={{ fontWeight: 700, color: "#2b2115" }}>
+                            {formatRs(inst.plan_amount)}{" "}
+                            <span style={{ fontWeight: 500, color: "#7a6850", fontSize: 12 }}>
+                              / {inst.billing_cycle}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11.5, color: "#6d5c46" }}>
+                            Due day {inst.due_day} • Grace {inst.grace_days}d
+                          </div>
+                          {inst.contract_end_date && (
+                            <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 4, fontSize: 11.5 }}>
+                              <CalendarClock size={12} color="#8f6922" />
+                              <span>Ends {inst.contract_end_date}</span>
+                              {isExpired && <span style={statusSuspended}>EXPIRED</span>}
+                              {isExpiringSoon && <span style={statusGrace}>{daysLeft}d left</span>}
+                            </div>
+                          )}
+                          {inst.last_paid_date && (
+                            <div style={{ fontSize: 11, color: "#1e5b3f", marginTop: 2 }}>
+                              Last paid: {inst.last_paid_date}
+                            </div>
+                          )}
+                        </td>
+                        <td style={tdStyle}>
+                          <span style={codePill}>
+                            {inst.enabled_modules.length} / {AVAILABLE_MODULES.length}
+                          </span>
                         </td>
                         <td style={tdStyle}>
                           <div style={{ fontWeight: 700, color: "#1e5b3f" }}>
@@ -670,32 +1025,39 @@ export default function PlatformOwnerInstitutionsPage() {
                             {inst.admin_username || "—"}
                           </div>
                           <div style={{ fontSize: 12, fontFamily: "monospace", color: "#735318" }}>
-                            Code: {inst.admin_code || "—"}
+                            {inst.admin_code || "—"}
                           </div>
                         </td>
                         <td style={tdStyle}>
-                          <span style={{ fontSize: 12.5, color: "#6d5c46" }}>
-                            {inst.created_at
-                              ? new Date(inst.created_at).toLocaleDateString("en-PK", {
-                                  dateStyle: "medium",
-                                })
-                              : "—"}
-                          </span>
-                        </td>
-                        <td style={tdStyle}>
-                          <span style={inst.status === "active" ? statusActive : statusSuspended}>
+                          <span
+                            style={
+                              inst.status === "active"
+                                ? statusActive
+                                : inst.status === "grace"
+                                  ? statusGrace
+                                  : statusSuspended
+                            }
+                          >
                             {inst.status.toUpperCase()}
                           </span>
                         </td>
                         <td style={tdStyle}>
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                             <button
                               type="button"
-                              onClick={() => copyCredentials(inst)}
-                              style={iconActionBtn}
-                              title="Copy Admin Credentials"
+                              onClick={() => openAgreementModal(inst)}
+                              style={goldOutlineBtnSmall}
+                              title="Edit Agreement, Modules & Status"
                             >
-                              <Copy size={14} />
+                              Agreement
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => markPaidToday(inst)}
+                              style={greenBtnSmall}
+                              title="Mark paid today & activate"
+                            >
+                              Mark Paid
                             </button>
                             <button
                               type="button"
@@ -703,6 +1065,14 @@ export default function PlatformOwnerInstitutionsPage() {
                               style={goldOutlineBtnSmall}
                             >
                               {inst.status === "active" ? "Suspend" : "Activate"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => copyCredentials(inst)}
+                              style={iconActionBtn}
+                              title="Copy Admin Credentials"
+                            >
+                              <Copy size={14} />
                             </button>
                             <button
                               type="button"
@@ -723,6 +1093,181 @@ export default function PlatformOwnerInstitutionsPage() {
           )}
         </section>
       </div>
+
+      {/* AGREEMENT & MODULES EDIT MODAL */}
+      {editingInst && (
+        <div style={modalBackdrop} role="dialog" aria-modal="true">
+          <div style={modalCard}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 18, color: "#2b2115" }}>
+                  Agreement Settings — {editingInst.name}
+                </h3>
+                <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "#6d5c46" }}>
+                  Update billing terms, contract duration, campus status, and allowed modules.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingInst(null)}
+                style={iconActionBtn}
+                aria-label="Close modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={saveAgreementChanges}>
+              <div style={formGrid}>
+                <label style={labelStyle}>
+                  Campus Status
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as CampusStatus)}
+                    style={inputStyle}
+                  >
+                    <option value="active">Active</option>
+                    <option value="grace">Grace Period</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="expired">Expired</option>
+                  </select>
+                </label>
+
+                <label style={labelStyle}>
+                  Last Paid Date
+                  <input
+                    type="date"
+                    value={editLastPaidDate}
+                    onChange={(e) => setEditLastPaidDate(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Setup Fee (Rs.)
+                  <input
+                    type="number"
+                    min={0}
+                    value={editSetupFee}
+                    onChange={(e) => setEditSetupFee(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Billing Cycle
+                  <select
+                    value={editBillingCycle}
+                    onChange={(e) => setEditBillingCycle(e.target.value as BillingCycle)}
+                    style={inputStyle}
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="yearly">Yearly</option>
+                  </select>
+                </label>
+
+                <label style={labelStyle}>
+                  Plan Fee (Rs.)
+                  <input
+                    type="number"
+                    min={0}
+                    value={editPlanAmount}
+                    onChange={(e) => setEditPlanAmount(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Due Day (of Month)
+                  <input
+                    type="number"
+                    min={1}
+                    max={28}
+                    value={editDueDay}
+                    onChange={(e) => setEditDueDay(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Grace Days
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={editGraceDays}
+                    onChange={(e) => setEditGraceDays(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Contract Start Date
+                  <input
+                    type="date"
+                    value={editStartDate}
+                    onChange={(e) => setEditStartDate(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+
+                <label style={labelStyle}>
+                  Contract End Date
+                  <input
+                    type="date"
+                    value={editEndDate}
+                    onChange={(e) => setEditEndDate(e.target.value)}
+                    style={inputStyle}
+                  />
+                </label>
+              </div>
+
+              <label style={{ ...labelStyle, marginTop: 12 }}>
+                Suspension / Hold Reason (shown if suspended)
+                <input
+                  value={editSuspensionReason}
+                  onChange={(e) => setEditSuspensionReason(e.target.value)}
+                  placeholder="e.g., Monthly fee overdue past 7-day grace period"
+                  style={inputStyle}
+                />
+              </label>
+
+              <div style={{ marginTop: 14 }}>
+                <span style={{ ...labelStyle, marginBottom: 8 }}>Enabled Modules</span>
+                <div style={modulePillWrap}>
+                  {AVAILABLE_MODULES.map((mod) => {
+                    const checked = editModules.includes(mod.key);
+                    return (
+                      <button
+                        key={mod.key}
+                        type="button"
+                        onClick={() => toggleModuleInList(editModules, mod.key, setEditModules)}
+                        style={checked ? modulePillActive : modulePillInactive}
+                      >
+                        {checked ? "✓ " : "+ "}
+                        {mod.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20 }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingInst(null)}
+                  style={backBtn}
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={editSaving} style={goldPrimaryBtn}>
+                  {editSaving ? "Saving..." : "Save Agreement Settings"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -736,7 +1281,7 @@ const pageShell: React.CSSProperties = {
 };
 
 const containerStyle: React.CSSProperties = {
-  maxWidth: 1200,
+  maxWidth: 1280,
   margin: "0 auto",
   display: "grid",
   gap: 18,
@@ -824,6 +1369,42 @@ const cardStyle: React.CSSProperties = {
   boxShadow: "0 8px 24px rgba(84, 63, 30, 0.05)",
 };
 
+const agreementSubBox: React.CSSProperties = {
+  marginTop: 16,
+  padding: "14px 16px",
+  borderRadius: 14,
+  border: "1px solid #eadec6",
+  background: "#fbf6ea",
+};
+
+const modulePillWrap: React.CSSProperties = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: 8,
+};
+
+const modulePillActive: React.CSSProperties = {
+  padding: "6px 12px",
+  borderRadius: 999,
+  border: "1px solid #9f782d",
+  background: "#e7f6ee",
+  color: "#1e5b3f",
+  fontSize: 12,
+  fontWeight: 700,
+  cursor: "pointer",
+};
+
+const modulePillInactive: React.CSSProperties = {
+  padding: "6px 12px",
+  borderRadius: 999,
+  border: "1px solid #dccfb8",
+  background: "#ffffff",
+  color: "#6d5c46",
+  fontSize: 12,
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
 const sectionHeading: React.CSSProperties = {
   margin: "0 0 6px",
   fontSize: 18,
@@ -841,7 +1422,7 @@ const mutedText: React.CSSProperties = {
 
 const formGrid: React.CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
   gap: 12,
 };
 
@@ -895,13 +1476,24 @@ const goldOutlineBtn: React.CSSProperties = {
 };
 
 const goldOutlineBtnSmall: React.CSSProperties = {
-  padding: "5px 10px",
+  padding: "5px 9px",
   borderRadius: 8,
   border: "1px solid #c59b43",
   background: "#fbf6ea",
   color: "#7d5b1b",
   fontWeight: 700,
-  fontSize: 12,
+  fontSize: 11.5,
+  cursor: "pointer",
+};
+
+const greenBtnSmall: React.CSSProperties = {
+  padding: "5px 9px",
+  borderRadius: 8,
+  border: "1px solid #b7dec8",
+  background: "#e7f6ee",
+  color: "#1e5b3f",
+  fontWeight: 700,
+  fontSize: 11.5,
   cursor: "pointer",
 };
 
@@ -917,6 +1509,7 @@ const backBtn: React.CSSProperties = {
   fontWeight: 600,
   fontSize: 13,
   textDecoration: "none",
+  cursor: "pointer",
 };
 
 const logoutBtn: React.CSSProperties = {
@@ -947,7 +1540,7 @@ const noticeBanner: React.CSSProperties = {
 const tableStyle: React.CSSProperties = {
   width: "100%",
   borderCollapse: "collapse",
-  minWidth: 880,
+  minWidth: 1020,
 };
 
 const thStyle: React.CSSProperties = {
@@ -963,6 +1556,7 @@ const tdStyle: React.CSSProperties = {
   padding: "11px 10px",
   fontSize: 13,
   borderBottom: "1px solid #f0e8d8",
+  verticalAlign: "top",
 };
 
 const codePill: React.CSSProperties = {
@@ -974,28 +1568,43 @@ const codePill: React.CSSProperties = {
   color: "#735318",
   fontWeight: 700,
   fontSize: 12,
+  whiteSpace: "nowrap",
 };
 
 const statusActive: React.CSSProperties = {
   display: "inline-block",
-  padding: "4px 10px",
+  padding: "3px 9px",
   borderRadius: 999,
   background: "#e7f6ee",
   border: "1px solid #b7dec8",
   color: "#1e5b3f",
-  fontSize: 11.5,
+  fontSize: 11,
   fontWeight: 700,
+  whiteSpace: "nowrap",
+};
+
+const statusGrace: React.CSSProperties = {
+  display: "inline-block",
+  padding: "3px 9px",
+  borderRadius: 999,
+  background: "#fff7e6",
+  border: "1px solid #f0d394",
+  color: "#9a6309",
+  fontSize: 11,
+  fontWeight: 700,
+  whiteSpace: "nowrap",
 };
 
 const statusSuspended: React.CSSProperties = {
   display: "inline-block",
-  padding: "4px 10px",
+  padding: "3px 9px",
   borderRadius: 999,
   background: "#fff4f4",
   border: "1px solid #f0caca",
   color: "#a82828",
-  fontSize: 11.5,
+  fontSize: 11,
   fontWeight: 700,
+  whiteSpace: "nowrap",
 };
 
 const iconActionBtn: React.CSSProperties = {
@@ -1018,4 +1627,27 @@ const iconDeleteBtn: React.CSSProperties = {
   cursor: "pointer",
   display: "inline-flex",
   alignItems: "center",
+};
+
+const modalBackdrop: React.CSSProperties = {
+  position: "fixed",
+  inset: 0,
+  zIndex: 1000,
+  background: "rgba(43, 33, 21, 0.45)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: 16,
+};
+
+const modalCard: React.CSSProperties = {
+  width: "100%",
+  maxWidth: 720,
+  maxHeight: "90vh",
+  overflowY: "auto",
+  background: "#fffdf9",
+  border: "1px solid #e6dcc8",
+  borderRadius: 18,
+  padding: "22px 20px",
+  boxShadow: "0 20px 50px rgba(43, 33, 21, 0.25)",
 };
