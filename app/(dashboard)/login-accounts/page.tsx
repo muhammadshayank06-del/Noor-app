@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 
@@ -21,6 +21,13 @@ type Person = {
   employee_no?: string;
   has_login: boolean;
   username: string | null;
+};
+
+type CreatedCredentials = {
+  name: string;
+  username: string;
+  password: string;
+  action: "created" | "updated";
 };
 
 const getInitials = (name: string | null) => {
@@ -244,6 +251,7 @@ const ZAMORA_ACCOUNTS_CSS = `
 
   @media (min-width: 640px) {
     .za-stats-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 16px;
     }
   }
@@ -262,6 +270,16 @@ const ZAMORA_ACCOUNTS_CSS = `
     box-shadow: 0 6px 20px rgba(89, 72, 39, 0.05);
   }
 
+  .za-stat-card.span-mobile {
+    grid-column: span 2;
+  }
+
+  @media (min-width: 640px) {
+    .za-stat-card.span-mobile {
+      grid-column: span 1;
+    }
+  }
+
   .za-stat-card::before {
     content: "";
     position: absolute;
@@ -278,6 +296,10 @@ const ZAMORA_ACCOUNTS_CSS = `
 
   .za-stat-card.green::before {
     background: linear-gradient(90deg, #70b99a, #31866a);
+  }
+
+  .za-stat-card.slate::before {
+    background: linear-gradient(90deg, #98a2b3, #475467);
   }
 
   .za-stat-label {
@@ -314,6 +336,70 @@ const ZAMORA_ACCOUNTS_CSS = `
   .za-stat-icon.green {
     background: #dff0e7;
     color: #32866a;
+  }
+
+  .za-stat-icon.slate {
+    background: #eaecf0;
+    color: #475467;
+  }
+
+  /* Credentials Ready Card */
+  .za-creds-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 20px;
+    margin-bottom: 18px;
+    border: 1px solid #b6e0ca;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #f1fbf6, #e6f6ee);
+    color: #205c43;
+  }
+
+  @media (min-width: 640px) {
+    .za-creds-card {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+
+  .za-creds-title {
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .za-creds-detail {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .za-creds-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .za-btn-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid #2b7556;
+    border-radius: 10px;
+    background: #2b7556;
+    color: #ffffff;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .za-btn-copy:hover {
+    background: #215d44;
   }
 
   /* Form Elements */
@@ -410,6 +496,10 @@ const ZAMORA_ACCOUNTS_CSS = `
 
   /* Alerts */
   .za-alert {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
     padding: 13px 16px;
     border-radius: 12px;
     font-size: 13px;
@@ -426,6 +516,16 @@ const ZAMORA_ACCOUNTS_CSS = `
     border: 1px solid #c6e5d5;
     background: #f1fbf6;
     color: #266b4e;
+  }
+
+  .za-alert-close {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1;
   }
 
   /* Buttons */
@@ -486,6 +586,25 @@ const ZAMORA_ACCOUNTS_CSS = `
     cursor: not-allowed;
   }
 
+  .za-btn-edit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    padding: 5px 12px;
+    border: 1px solid #d5d0e8;
+    border-radius: 9px;
+    background: #f3f1fa;
+    color: #4b4376;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .za-btn-edit:hover {
+    background: #e7e3f6;
+  }
+
   /* Existing Accounts List */
   .za-accounts-card {
     overflow: hidden;
@@ -497,15 +616,44 @@ const ZAMORA_ACCOUNTS_CSS = `
   }
 
   .za-accounts-head {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     padding: 20px;
     border-bottom: 1px solid #ebe2d2;
     background: linear-gradient(120deg, #fffdf8, #f8f2e6);
   }
 
+  @media (min-width: 640px) {
+    .za-accounts-head {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+
+  .za-search-input {
+    width: 100%;
+    max-width: 320px;
+    min-height: 40px;
+    padding: 8px 13px;
+    border: 1px solid #dfd2ba;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #30344b;
+    font-size: 13px;
+    outline: none;
+  }
+
+  .za-search-input:focus {
+    border-color: #c5a05d;
+    box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.14);
+  }
+
   .za-account-row {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
     padding: 16px 20px;
     border-bottom: 1px solid #f2ece0;
   }
@@ -514,12 +662,26 @@ const ZAMORA_ACCOUNTS_CSS = `
     border-bottom: 0;
   }
 
+  .za-account-main {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+  }
+
   @media (min-width: 640px) {
-    .za-account-row {
+    .za-account-main {
       flex-direction: row;
       align-items: center;
       justify-content: space-between;
     }
+  }
+
+  .za-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
   }
 
   .za-person-info {
@@ -562,6 +724,17 @@ const ZAMORA_ACCOUNTS_CSS = `
     font-weight: 700;
   }
 
+  .za-id-badge {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: #f5efe3;
+    color: #7c5e2c;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
   .za-status-pill {
     display: inline-flex;
     align-items: center;
@@ -583,6 +756,34 @@ const ZAMORA_ACCOUNTS_CSS = `
     background: #36946d;
   }
 
+  /* Inline Edit Form */
+  .za-edit-box {
+    width: 100%;
+    padding: 14px 16px;
+    border: 1px solid #e3d5ba;
+    border-radius: 12px;
+    background: #fbf8f1;
+  }
+
+  .za-edit-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  @media (min-width: 640px) {
+    .za-edit-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .za-edit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
   .za-empty-msg {
     padding: 24px 20px;
     margin: 0;
@@ -595,9 +796,12 @@ export default function LoginAccountsPage() {
   const router = useRouter();
 
   const [accountType, setAccountType] = useState<AccountType>("student");
-  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(
+    null
+  );
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
-  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [selectedInstitutionId, setSelectedInstitutionId] =
+    useState<string>("");
   const [authorized, setAuthorized] = useState(false);
 
   const [people, setPeople] = useState<Person[]>([]);
@@ -605,6 +809,19 @@ export default function LoginAccountsPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Edit existing login state (works for both students & teachers)
+  const [editingPersonId, setEditingPersonId] = useState<string | null>(null);
+  const [editUsername, setEditUsername] = useState("");
+  const [editPassword, setEditPassword] = useState("");
+  const [showEditPassword, setShowEditPassword] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const [lastCredentials, setLastCredentials] =
+    useState<CreatedCredentials | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -614,21 +831,30 @@ export default function LoginAccountsPage() {
 
   const loadPeople = useCallback(
     async (type: AccountType, targetInstitutionId?: string) => {
+      if (!targetInstitutionId) {
+        setPeople([]);
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       setError("");
       setSelectedId("");
 
       try {
-        const params = new URLSearchParams({ type });
-        if (targetInstitutionId) {
-          params.set("institution_id", targetInstitutionId);
-        }
-
-        const response = await fetch(`/api/login-accounts?${params.toString()}`, {
-          method: "GET",
-          credentials: "same-origin",
-          cache: "no-store",
+        const params = new URLSearchParams({
+          type,
+          institution_id: targetInstitutionId,
         });
+
+        const response = await fetch(
+          `/api/login-accounts?${params.toString()}`,
+          {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+          }
+        );
 
         const data = await response.json();
 
@@ -661,7 +887,8 @@ export default function LoginAccountsPage() {
         return;
       }
 
-      const { data: userData, error: userError } = await supabase.auth.getUser();
+      const { data: userData, error: userError } =
+        await supabase.auth.getUser();
       if (userError || !userData.user) {
         await supabase.auth.signOut();
         router.replace("/login");
@@ -693,7 +920,11 @@ export default function LoginAccountsPage() {
       if (role === "admin") {
         const instId = profile.institution_id || "";
         setSelectedInstitutionId(instId);
-        await loadPeople("student", instId);
+        if (instId) {
+          await loadPeople("student", instId);
+        } else {
+          setError("Your admin account is not linked to an institution.");
+        }
         return;
       }
 
@@ -718,6 +949,10 @@ export default function LoginAccountsPage() {
 
       if (defaultInstId) {
         await loadPeople("student", defaultInstId);
+      } else {
+        setError(
+          "No institutions found yet. Create an institution in the Platform Owner Console first."
+        );
       }
     }
 
@@ -735,6 +970,11 @@ export default function LoginAccountsPage() {
     setUsername("");
     setPassword("");
     setShowPassword(false);
+    setSearchQuery("");
+    setEditingPersonId(null);
+    setEditUsername("");
+    setEditPassword("");
+    setLastCredentials(null);
     await loadPeople(type, selectedInstitutionId);
   }
 
@@ -745,20 +985,36 @@ export default function LoginAccountsPage() {
     setUsername("");
     setPassword("");
     setShowPassword(false);
+    setSearchQuery("");
+    setEditingPersonId(null);
+    setEditUsername("");
+    setEditPassword("");
+    setLastCredentials(null);
     await loadPeople(accountType, newInstitutionId);
   }
 
   async function createAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    if (!selectedInstitutionId) {
+      setError("Please select an institution first.");
+      return;
+    }
+
     if (!selectedId) {
       setError(`Please select a ${accountType}.`);
       return;
     }
 
+    const personName =
+      people.find((p) => p.id === selectedId)?.full_name || accountType;
+    const cleanUsername = username.trim().toLowerCase();
+    const rawPassword = password;
+
     setSaving(true);
     setError("");
     setMessage("");
+    setCopied(false);
 
     try {
       const response = await fetch("/api/login-accounts", {
@@ -769,10 +1025,10 @@ export default function LoginAccountsPage() {
         },
         body: JSON.stringify({
           record_id: selectedId,
-          username: username.trim().toLowerCase(),
-          password,
+          username: cleanUsername,
+          password: rawPassword,
           account_type: accountType,
-          institution_id: selectedInstitutionId || undefined,
+          institution_id: selectedInstitutionId,
         }),
       });
 
@@ -785,6 +1041,12 @@ export default function LoginAccountsPage() {
       setMessage(
         `Login account created successfully. Username: ${data.username}`
       );
+      setLastCredentials({
+        name: personName,
+        username: String(data.username || cleanUsername),
+        password: rawPassword,
+        action: "created",
+      });
 
       setUsername("");
       setPassword("");
@@ -799,11 +1061,139 @@ export default function LoginAccountsPage() {
     }
   }
 
-  const availablePeople = people.filter(
-    (person) => !person.has_login && !person.profile_id
+  function startEditingAccount(person: Person) {
+    setEditingPersonId(person.id);
+    setEditUsername(person.username || "");
+    setEditPassword("");
+    setShowEditPassword(false);
+    setError("");
+    setMessage("");
+  }
+
+  function cancelEditingAccount() {
+    setEditingPersonId(null);
+    setEditUsername("");
+    setEditPassword("");
+    setShowEditPassword(false);
+  }
+
+  async function saveUpdatedCredentials(
+    event: FormEvent<HTMLFormElement>,
+    person: Person
+  ) {
+    event.preventDefault();
+
+    if (!selectedInstitutionId) {
+      setError("Please select an institution first.");
+      return;
+    }
+
+    const cleanUsername = editUsername.trim().toLowerCase();
+    const newPassword = editPassword.trim();
+
+    if (!cleanUsername && !newPassword) {
+      setError("Please enter a new username or a new password/code.");
+      return;
+    }
+
+    if (newPassword && newPassword.length < 8) {
+      setError("New password / code must be at least 8 characters.");
+      return;
+    }
+
+    setUpdatingId(person.id);
+    setError("");
+    setMessage("");
+    setCopied(false);
+
+    try {
+      const response = await fetch("/api/login-accounts", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          record_id: person.id,
+          profile_id: person.profile_id,
+          account_type: accountType,
+          institution_id: selectedInstitutionId,
+          username: cleanUsername || undefined,
+          password: newPassword || undefined,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data?.success) {
+        throw new Error(data?.error || "Unable to update login credentials.");
+      }
+
+      const finalUsername = String(
+        data.username || cleanUsername || person.username || ""
+      );
+
+      setMessage(
+        `Login credentials updated for ${
+          person.full_name || finalUsername
+        }.`
+      );
+      setLastCredentials({
+        name: person.full_name || accountType,
+        username: finalUsername,
+        password: newPassword || "(Unchanged)",
+        action: "updated",
+      });
+
+      cancelEditingAccount();
+      await loadPeople(accountType, selectedInstitutionId);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to update login credentials."
+      );
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function handleCopyCredentials() {
+    if (!lastCredentials) return;
+    const text = `Name: ${lastCredentials.name}\nUsername: ${lastCredentials.username}\nPassword / Code: ${lastCredentials.password}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setError("Could not copy automatically. Please copy manually.");
+    }
+  }
+
+  const availablePeople = useMemo(
+    () => people.filter((person) => !person.has_login && !person.profile_id),
+    [people]
   );
 
-  const accountsCreated = people.filter((person) => person.has_login);
+  const accountsCreated = useMemo(
+    () => people.filter((person) => person.has_login),
+    [people]
+  );
+
+  const filteredAccountsCreated = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return accountsCreated;
+    return accountsCreated.filter((person) => {
+      const name = (person.full_name || "").toLowerCase();
+      const user = (person.username || "").toLowerCase();
+      const idNo = (
+        accountType === "student"
+          ? person.admission_no || ""
+          : person.employee_no || ""
+      ).toLowerCase();
+      return name.includes(q) || user.includes(q) || idNo.includes(q);
+    });
+  }, [accountsCreated, searchQuery, accountType]);
 
   const selectedPerson = people.find((person) => person.id === selectedId);
 
@@ -838,7 +1228,8 @@ export default function LoginAccountsPage() {
           </div>
           <h1 className="za-title">Login Accounts</h1>
           <p className="za-subtitle">
-            Create and manage usernames and passwords for students and teachers.
+            Create, search, and update usernames and passwords for students and
+            teachers.
           </p>
         </div>
       </section>
@@ -956,7 +1347,99 @@ export default function LoginAccountsPage() {
             </svg>
           </div>
         </div>
+
+        <div className="za-stat-card slate span-mobile">
+          <div>
+            <p className="za-stat-label">Pending</p>
+            <p className="za-stat-value">
+              {loading ? "-" : availablePeople.length}
+            </p>
+          </div>
+          <div className="za-stat-icon slate">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <polyline points="12 6 12 12 16 14" />
+            </svg>
+          </div>
+        </div>
       </section>
+
+      {/* CREDENTIALS READY COPY BANNER */}
+      {lastCredentials && (
+        <section className="za-creds-card">
+          <div>
+            <p className="za-creds-title">
+              Credentials {lastCredentials.action === "created" ? "Ready" : "Updated"} — {lastCredentials.name}
+            </p>
+            <p className="za-creds-detail">
+              Username: <strong>{lastCredentials.username}</strong> • Password /
+              Code: <strong>{lastCredentials.password}</strong>
+            </p>
+          </div>
+          <div className="za-creds-actions">
+            <button
+              type="button"
+              onClick={() => void handleCopyCredentials()}
+              className="za-btn-copy"
+            >
+              {copied ? "Copied!" : "Copy Credentials"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLastCredentials(null)}
+              className="za-alert-close"
+              aria-label="Dismiss credentials card"
+            >
+              ×
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* TOP ALERTS */}
+      {error && (
+        <div
+          role="alert"
+          className="za-alert za-alert-error"
+          style={{ marginBottom: 18 }}
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError("")}
+            className="za-alert-close"
+            aria-label="Dismiss error"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {message && !lastCredentials && (
+        <div
+          role="status"
+          className="za-alert za-alert-success"
+          style={{ marginBottom: 18 }}
+        >
+          <span>{message}</span>
+          <button
+            type="button"
+            onClick={() => setMessage("")}
+            className="za-alert-close"
+            aria-label="Dismiss message"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* CREATE LOGIN CREDENTIALS FORM */}
       <form onSubmit={createAccount} className="za-panel">
@@ -972,7 +1455,11 @@ export default function LoginAccountsPage() {
             <select
               value={selectedId}
               onChange={(e) => setSelectedId(e.target.value)}
-              disabled={loading || availablePeople.length === 0}
+              disabled={
+                loading ||
+                !selectedInstitutionId ||
+                availablePeople.length === 0
+              }
               required
               className="za-select"
             >
@@ -993,7 +1480,7 @@ export default function LoginAccountsPage() {
               ))}
             </select>
 
-            {!loading && availablePeople.length === 0 && (
+            {!loading && selectedInstitutionId && availablePeople.length === 0 && (
               <p className="za-hint-warn">
                 No eligible {accountType} records are available for a new login
                 account.
@@ -1034,7 +1521,7 @@ export default function LoginAccountsPage() {
           </div>
 
           <div>
-            <label className="za-label">Password</label>
+            <label className="za-label">Password / Code</label>
 
             <div className="za-password-wrap">
               <input
@@ -1044,7 +1531,7 @@ export default function LoginAccountsPage() {
                 minLength={8}
                 maxLength={100}
                 required
-                placeholder="Create a password"
+                placeholder="Create a password or code"
                 autoComplete="new-password"
                 className="za-input"
               />
@@ -1063,21 +1550,14 @@ export default function LoginAccountsPage() {
             </p>
           </div>
 
-          {error && (
-            <div role="alert" className="za-alert za-alert-error">
-              {error}
-            </div>
-          )}
-
-          {message && (
-            <div role="status" className="za-alert za-alert-success">
-              {message}
-            </div>
-          )}
-
           <button
             type="submit"
-            disabled={saving || loading || availablePeople.length === 0}
+            disabled={
+              saving ||
+              loading ||
+              !selectedInstitutionId ||
+              availablePeople.length === 0
+            }
             className="za-btn-primary"
           >
             <svg
@@ -1097,48 +1577,165 @@ export default function LoginAccountsPage() {
         </div>
       </form>
 
-      {/* EXISTING LOGIN ACCOUNTS */}
+      {/* EXISTING LOGIN ACCOUNTS (WITH SEARCH & EDIT USERNAME/CODE) */}
       <section className="za-accounts-card">
         <div className="za-accounts-head">
-          <h2 className="za-panel-title">
-            Existing {accountType} Login Accounts
-          </h2>
-          <p className="za-panel-subtitle">
-            People who already have login credentials.
-          </p>
+          <div>
+            <h2 className="za-panel-title">
+              Existing {accountType} Login Accounts
+            </h2>
+            <p className="za-panel-subtitle">
+              Search {accountType}s or update their login username and password
+              / code.
+            </p>
+          </div>
+
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={`Search ${accountType} name, username or ${
+              accountType === "student" ? "admission no" : "employee no"
+            }...`}
+            className="za-search-input"
+          />
         </div>
 
         {loading ? (
           <p className="za-empty-msg">Loading accounts...</p>
-        ) : accountsCreated.length === 0 ? (
+        ) : filteredAccountsCreated.length === 0 ? (
           <p className="za-empty-msg">
-            No login accounts have been created for these {accountType}s yet.
+            {searchQuery.trim()
+              ? `No ${accountType} login accounts match "${searchQuery}".`
+              : `No login accounts have been created for these ${accountType}s yet.`}
           </p>
         ) : (
           <div>
-            {accountsCreated.map((person) => (
-              <div key={person.id} className="za-account-row">
-                <div className="za-person-info">
-                  <div className="za-avatar">
-                    {getInitials(person.full_name)}
-                  </div>
-                  <div>
-                    <p className="za-person-name">
-                      {person.full_name || "Unnamed"}
-                    </p>
-                    <p className="za-person-user">
-                      Username:{" "}
-                      <span>{person.username || "Not available"}</span>
-                    </p>
-                  </div>
-                </div>
+            {filteredAccountsCreated.map((person) => {
+              const idLabel =
+                accountType === "student"
+                  ? person.admission_no
+                  : person.employee_no;
+              const isEditing = editingPersonId === person.id;
 
-                <span className="za-status-pill">
-                  <span className="za-status-dot" />
-                  Login Active
-                </span>
-              </div>
-            ))}
+              return (
+                <div key={person.id} className="za-account-row">
+                  <div className="za-account-main">
+                    <div className="za-person-info">
+                      <div className="za-avatar">
+                        {getInitials(person.full_name)}
+                      </div>
+                      <div>
+                        <p className="za-person-name">
+                          {person.full_name || "Unnamed"}
+                          {idLabel && (
+                            <span className="za-id-badge">{idLabel}</span>
+                          )}
+                        </p>
+                        <p className="za-person-user">
+                          Username:{" "}
+                          <span>{person.username || "Not available"}</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="za-row-actions">
+                      <span className="za-status-pill">
+                        <span className="za-status-dot" />
+                        Login Active
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isEditing
+                            ? cancelEditingAccount()
+                            : startEditingAccount(person)
+                        }
+                        className="za-btn-edit"
+                      >
+                        {isEditing ? "Cancel" : "Change Login"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {isEditing && (
+                    <form
+                      onSubmit={(e) => void saveUpdatedCredentials(e, person)}
+                      className="za-edit-box"
+                    >
+                      <div className="za-edit-grid">
+                        <div>
+                          <label className="za-label">New Username</label>
+                          <input
+                            type="text"
+                            value={editUsername}
+                            onChange={(e) =>
+                              setEditUsername(
+                                e.target.value.toLowerCase().replace(/\s/g, "")
+                              )
+                            }
+                            minLength={3}
+                            maxLength={30}
+                            pattern="[a-z0-9][a-z0-9._-]{2,29}"
+                            placeholder="Enter new username"
+                            autoComplete="off"
+                            className="za-input"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="za-label">
+                            New Password / Code (Optional)
+                          </label>
+                          <div className="za-password-wrap">
+                            <input
+                              type={showEditPassword ? "text" : "password"}
+                              value={editPassword}
+                              onChange={(e) => setEditPassword(e.target.value)}
+                              minLength={8}
+                              maxLength={100}
+                              placeholder="Leave blank to keep current"
+                              autoComplete="new-password"
+                              className="za-input"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShowEditPassword((prev) => !prev)
+                              }
+                              className="za-password-toggle"
+                            >
+                              {showEditPassword ? "Hide" : "Show"}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="za-edit-actions">
+                        <button
+                          type="submit"
+                          disabled={updatingId === person.id}
+                          className="za-btn-primary"
+                          style={{ width: "auto", minHeight: 38, fontSize: 13 }}
+                        >
+                          {updatingId === person.id
+                            ? "Updating..."
+                            : "Save New Credentials"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={cancelEditingAccount}
+                          className="za-btn-secondary"
+                          style={{ width: "auto", minHeight: 38, fontSize: 13 }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
@@ -1147,7 +1744,7 @@ export default function LoginAccountsPage() {
       <button
         type="button"
         onClick={() => void loadPeople(accountType, selectedInstitutionId)}
-        disabled={loading || saving}
+        disabled={loading || saving || !selectedInstitutionId}
         className="za-btn-secondary"
       >
         <svg
