@@ -750,6 +750,7 @@ export default function StudentsManagementPage() {
     setPromoteTargetClassId("");
     setShowForm(false);
     setEditingStudentId(null);
+    setViewingStudent(null);
     setNotice(null);
     await loadData(newInstitutionId);
   }
@@ -1392,11 +1393,12 @@ export default function StudentsManagementPage() {
       setNotice({ type: "err", text: error.message });
     } else {
       setSelectedIds((prev) => prev.filter((id) => id !== st.id));
+      if (viewingStudent?.id === st.id) setViewingStudent(null);
+      if (editingStudentId === st.id) resetForm();
       setNotice({
         type: "ok",
         text: `Removed student ${st.full_name || st.admission_no}.`,
       });
-      if (editingStudentId === st.id) resetForm();
       await loadData(activeInstitutionId);
     }
     setDeletingId(null);
@@ -1517,6 +1519,9 @@ export default function StudentsManagementPage() {
       const deletedCount = selectedIds.length;
       if (editingStudentId && selectedIds.includes(editingStudentId)) {
         resetForm();
+      }
+      if (viewingStudent && selectedIds.includes(viewingStudent.id)) {
+        setViewingStudent(null);
       }
       setSelectedIds([]);
       setNotice({
@@ -1915,6 +1920,8 @@ export default function StudentsManagementPage() {
 
       const toInsert: PendingNew[] = [];
       const toUpdate: PendingUpdate[] = [];
+      const seenInsertAdmNos = new Set<string>();
+      const duplicateAdmSkipped: string[] = [];
       const unmatchedClasses = new Set<string>();
       let skippedNoClass = 0;
       let autoAdmOffset = 1;
@@ -1933,7 +1940,9 @@ export default function StudentsManagementPage() {
         const clsText = getVal(idxClass);
         const secText = getVal(idxSection);
         const deptVal = getVal(idxDept);
-        const feeVal = Math.max(0, Number(getVal(idxFee)) || 0);
+        const rawFeeStr = getVal(idxFee);
+        const hasFeeCell = rawFeeStr !== "";
+        const feeVal = hasFeeCell ? Math.max(0, Number(rawFeeStr) || 0) : 0;
         const phoneVal = getVal(idxPhone);
         const cnicVal = getVal(idxCnic);
         const bloodVal = getVal(idxBlood);
@@ -1948,6 +1957,15 @@ export default function StudentsManagementPage() {
         const existing =
           (rowStudentId ? existingById.get(rowStudentId) : undefined) ||
           existingByAdm.get(adm.toLowerCase());
+
+        if (!existing) {
+          const admLower = adm.toLowerCase();
+          if (seenInsertAdmNos.has(admLower)) {
+            duplicateAdmSkipped.push(adm);
+            continue;
+          }
+          seenInsertAdmNos.add(admLower);
+        }
 
         let matchedClass: SchoolClass | null = null;
         if (clsText) {
@@ -1971,6 +1989,10 @@ export default function StudentsManagementPage() {
           ? statusRaw
           : existing?.status || "active";
 
+        const resolvedMonthlyFee = hasFeeCell
+          ? feeVal
+          : existing?.monthly_fee ?? 0;
+
         const recordPayload: Record<string, unknown> = {
           admission_no: adm,
           full_name: sName,
@@ -1991,7 +2013,7 @@ export default function StudentsManagementPage() {
           ["roll_no", rNo || null],
           ["cnic_bform", cnicVal || null],
           ["blood_group", bloodVal || null],
-          ["monthly_fee", feeVal || existing?.monthly_fee || 0],
+          ["monthly_fee", resolvedMonthlyFee],
           ["username", loginUserVal || existing?.username || null],
           ["portal_password", loginPassVal || existing?.portal_password || null],
         ];
@@ -2015,7 +2037,7 @@ export default function StudentsManagementPage() {
             payload: recordPayload,
             loginUserVal,
             loginPassVal,
-            feeVal,
+            feeVal: resolvedMonthlyFee,
             resolvedStatus,
           });
         }
@@ -2026,8 +2048,12 @@ export default function StudentsManagementPage() {
           unmatchedClasses.size > 0
             ? ` Unmatched class name(s): ${Array.from(unmatchedClasses).join(", ")}.`
             : "";
+        const dupList =
+          duplicateAdmSkipped.length > 0
+            ? ` Duplicate Admission No(s) skipped: ${duplicateAdmSkipped.join(", ")}.`
+            : "";
         throw new Error(
-          `No valid student rows were imported.${missingList} Make sure the class names in your CSV match the Classes page.`
+          `No valid student rows were imported.${missingList}${dupList} Make sure the class names in your CSV match the Classes page.`
         );
       }
 
@@ -2164,9 +2190,14 @@ export default function StudentsManagementPage() {
             ).join(", ")})`
           : "";
 
+      const dupMsg =
+        duplicateAdmSkipped.length > 0
+          ? ` (${duplicateAdmSkipped.length} duplicate Admission No(s) skipped in CSV: ${duplicateAdmSkipped.join(", ")})`
+          : "";
+
       setNotice({
         type: feeBillWarning ? "err" : "ok",
-        text: `Imported "${file.name}"! Added ${toInsert.length} new student(s) and updated ${toUpdate.length} existing student(s).${skippedMsg}${feeBillWarning}`,
+        text: `Imported "${file.name}"! Added ${toInsert.length} new student(s) and updated ${toUpdate.length} existing student(s).${skippedMsg}${dupMsg}${feeBillWarning}`,
       });
       await loadData(activeInstitutionId);
     } catch (err: unknown) {
@@ -2187,9 +2218,13 @@ export default function StudentsManagementPage() {
     }
   }
 
-  function exportCanvasesAsMultiPagePdf(
+  /**
+   * Unified multi-page PDF exporter supporting both A4 Landscape and A4 Portrait.
+   */
+  function exportCanvasesAsPdf(
     canvases: HTMLCanvasElement[],
-    filenameBase: string
+    filenameBase: string,
+    orientation: "landscape" | "portrait" = "landscape"
   ) {
     if (canvases.length === 0) return;
 
@@ -2205,9 +2240,9 @@ export default function StudentsManagementPage() {
 
     const pushText = (str: string) => pushBytes(encoder.encode(str));
 
-    // A4 Landscape (842 x 595 points)
-    const pdfW = 842;
-    const pdfH = 595;
+    const pdfW = orientation === "landscape" ? 842 : 595;
+    const pdfH = orientation === "landscape" ? 595 : 842;
+    const jpegQuality = orientation === "landscape" ? 0.9 : 0.92;
 
     const startObj = (objNum: number) => {
       offsets[objNum] = pos;
@@ -2236,116 +2271,7 @@ export default function StudentsManagementPage() {
       const imgObjNum = pageObjNum + 1;
       const contentObjNum = pageObjNum + 2;
 
-      const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.9);
-      const base64 = jpegDataUrl.split(",")[1];
-      if (!base64) continue;
-      const binaryStr = atob(base64);
-      const imgBytes = new Uint8Array(binaryStr.length);
-      for (let j = 0; j < binaryStr.length; j++) {
-        imgBytes[j] = binaryStr.charCodeAt(j);
-      }
-
-      startObj(pageObjNum);
-      pushText(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im${i} ${imgObjNum} 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`
-      );
-
-      startObj(imgObjNum);
-      pushText(
-        `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
-      );
-      pushBytes(imgBytes);
-      pushText("\nendstream\nendobj\n");
-
-      const stream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im${i} Do\nQ\n`;
-      startObj(contentObjNum);
-      pushText(
-        `<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`
-      );
-    }
-
-    const totalObjs = 2 + pageCount * 3 + 1;
-    const xrefStart = pos;
-    const pad = (n: number) => String(n).padStart(10, "0");
-
-    pushText(`xref\n0 ${totalObjs}\n`);
-    pushText(`0000000000 65535 f \n`);
-    for (let i = 1; i < totalObjs; i++) {
-      pushText(`${pad(offsets[i] || 0)} 00000 n \n`);
-    }
-    pushText(
-      `trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
-    );
-
-    const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
-    const pdfBytes = new Uint8Array(totalLen);
-    let offset = 0;
-    for (const part of parts) {
-      pdfBytes.set(part, offset);
-      offset += part.length;
-    }
-
-    const blob = new Blob([pdfBytes], { type: "application/pdf" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${filenameBase}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }
-
-  function exportCanvasesAsMultiPagePortraitPdf(
-    canvases: HTMLCanvasElement[],
-    filenameBase: string
-  ) {
-    if (canvases.length === 0) return;
-
-    const encoder = new TextEncoder();
-    const parts: Uint8Array[] = [];
-    const offsets: number[] = [];
-    let pos = 0;
-
-    const pushBytes = (bytes: Uint8Array) => {
-      parts.push(bytes);
-      pos += bytes.length;
-    };
-
-    const pushText = (str: string) => pushBytes(encoder.encode(str));
-
-    // A4 Portrait (595 x 842 points)
-    const pdfW = 595;
-    const pdfH = 842;
-
-    const startObj = (objNum: number) => {
-      offsets[objNum] = pos;
-      pushText(`${objNum} 0 obj\n`);
-    };
-
-    pushText("%PDF-1.4\n");
-
-    const pageCount = canvases.length;
-    const kidsRefs: string[] = [];
-    for (let i = 0; i < pageCount; i++) {
-      kidsRefs.push(`${3 + i * 3} 0 R`);
-    }
-
-    startObj(1);
-    pushText(`<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
-
-    startObj(2);
-    pushText(
-      `<< /Type /Pages /Kids [${kidsRefs.join(" ")}] /Count ${pageCount} >>\nendobj\n`
-    );
-
-    for (let i = 0; i < pageCount; i++) {
-      const canvas = canvases[i];
-      const pageObjNum = 3 + i * 3;
-      const imgObjNum = pageObjNum + 1;
-      const contentObjNum = pageObjNum + 2;
-
-      const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      const jpegDataUrl = canvas.toDataURL("image/jpeg", jpegQuality);
       const base64 = jpegDataUrl.split(",")[1];
       if (!base64) continue;
       const binaryStr = atob(base64);
@@ -2406,9 +2332,6 @@ export default function StudentsManagementPage() {
   }
 
   // --- CLASS-WISE AWARD LIST (A4 PORTRAIT PDF + DIRECT PRINT) ---
-  // mode: "download" | "print"
-  // variant: "general" (Roll No | Student Name | Father Name | 4 Empty Columns with NO headings/dots)
-  //        | "exam"    (Roll No | Student Name | Father Name | Max Marks | Obtained | Percentage | Grade | Remarks)
   async function handleDownloadAwardListPortraitPdf(
     mode: "download" | "print" = "download",
     variant: "general" | "exam" = "general"
@@ -2461,16 +2384,15 @@ export default function StudentsManagementPage() {
 
     const isExam = variant === "exam";
 
-    // Column definitions
     const colWidths = isExam
       ? [
-          Math.round(tableW * 0.095), // Roll No
-          Math.round(tableW * 0.245), // Student Name
-          Math.round(tableW * 0.215), // Father Name
-          Math.round(tableW * 0.09),  // Max Marks
-          Math.round(tableW * 0.09),  // Obtained
-          Math.round(tableW * 0.09),  // %
-          Math.round(tableW * 0.075), // Grade
+          Math.round(tableW * 0.095),
+          Math.round(tableW * 0.245),
+          Math.round(tableW * 0.215),
+          Math.round(tableW * 0.09),
+          Math.round(tableW * 0.09),
+          Math.round(tableW * 0.09),
+          Math.round(tableW * 0.075),
           tableW -
             (Math.round(tableW * 0.095) +
               Math.round(tableW * 0.245) +
@@ -2478,20 +2400,20 @@ export default function StudentsManagementPage() {
               Math.round(tableW * 0.09) +
               Math.round(tableW * 0.09) +
               Math.round(tableW * 0.09) +
-              Math.round(tableW * 0.075)), // Remarks
+              Math.round(tableW * 0.075)),
         ]
       : [
-          Math.round(tableW * 0.11), // Roll No
-          Math.round(tableW * 0.27), // Student Name
-          Math.round(tableW * 0.24), // Father Name
-          Math.round(tableW * 0.095), // Empty 1
-          Math.round(tableW * 0.095), // Empty 2
-          Math.round(tableW * 0.095), // Empty 3
+          Math.round(tableW * 0.11),
+          Math.round(tableW * 0.27),
+          Math.round(tableW * 0.24),
+          Math.round(tableW * 0.095),
+          Math.round(tableW * 0.095),
+          Math.round(tableW * 0.095),
           tableW -
             (Math.round(tableW * 0.11) +
               Math.round(tableW * 0.27) +
               Math.round(tableW * 0.24) +
-              Math.round(tableW * 0.095) * 3), // Empty 4
+              Math.round(tableW * 0.095) * 3),
         ];
 
     const headers = isExam
@@ -2538,13 +2460,11 @@ export default function StudentsManagementPage() {
 
         drawHeaderLogo(ctx, logoImg, marginX, 42, 96);
 
-        // 1. Institution Name
         ctx.textAlign = "center";
         ctx.fillStyle = "#2b2115";
         ctx.font = "900 38px Georgia, 'Times New Roman', serif";
         ctx.fillText(instName.toUpperCase(), width / 2 + 20, 82);
 
-        // 2. Badge Title
         const badgeW = isExam ? 300 : 240;
         const badgeH = 38;
         const badgeX = width / 2 + 20 - badgeW / 2;
@@ -2559,7 +2479,6 @@ export default function StudentsManagementPage() {
         ctx.font = "800 19px system-ui, -apple-system, sans-serif";
         ctx.fillText(isExam ? "EXAM AWARD LIST" : "AWARD LIST", width / 2 + 20, badgeY + 26);
 
-        // 3. Class Name & Meta
         ctx.fillStyle = "#7d5b1b";
         ctx.font = "800 22px system-ui, -apple-system, sans-serif";
         ctx.fillText(`CLASS: ${group.label.toUpperCase()}`, width / 2 + 20, 172);
@@ -2585,7 +2504,6 @@ export default function StudentsManagementPage() {
           );
         }
 
-        // Divider
         const dividerY = isExam ? 236 : 218;
         ctx.strokeStyle = "#b68d40";
         ctx.lineWidth = 2;
@@ -2594,10 +2512,8 @@ export default function StudentsManagementPage() {
         ctx.lineTo(width - marginX, dividerY);
         ctx.stroke();
 
-        // Subtle watermark
         drawWatermarkLogo(ctx, logoImg, 0, 0, width, height, 420, 0.07);
 
-        // Table Header
         ctx.fillStyle = isExam ? "#eef3fa" : "#f7f2e7";
         ctx.fillRect(marginX, tableTop, tableW, tableHeaderHeight);
         ctx.strokeStyle = "#b68d40";
@@ -2621,7 +2537,6 @@ export default function StudentsManagementPage() {
           }
         }
 
-        // Table Rows
         let y = tableTop + tableHeaderHeight;
         for (let r = 0; r < slice.length; r++) {
           const st = slice[r];
@@ -2642,7 +2557,6 @@ export default function StudentsManagementPage() {
             ctx.stroke();
           }
 
-          // Column 1: ONLY Roll No (blank if missing)
           ctx.fillStyle = "#7d5b1b";
           ctx.textAlign = "center";
           ctx.font = "800 15px system-ui, -apple-system, sans-serif";
@@ -2652,7 +2566,6 @@ export default function StudentsManagementPage() {
             y + 27
           );
 
-          // Column 2: Student Name
           ctx.fillStyle = "#2b2115";
           ctx.textAlign = "left";
           ctx.font = "700 14.5px system-ui, -apple-system, sans-serif";
@@ -2662,7 +2575,6 @@ export default function StudentsManagementPage() {
             y + 27
           );
 
-          // Column 3: Father Name (blank if missing)
           ctx.fillStyle = "#4a3b28";
           ctx.font = "500 14px system-ui, -apple-system, sans-serif";
           ctx.fillText(
@@ -2671,11 +2583,9 @@ export default function StudentsManagementPage() {
             y + 27
           );
 
-          // All remaining columns (General: 4 empty cols; Exam: Total/Obt/%/Grade/Remarks) left 100% blank for handwriting
           y += rowHeight;
         }
 
-        // Footer
         const footerY = height - 86;
         ctx.strokeStyle = "#e6d7b8";
         ctx.lineWidth = 1.5;
@@ -2716,24 +2626,29 @@ export default function StudentsManagementPage() {
 
     if (mode === "print") {
       const printWin = window.open("", "_blank");
-      if (printWin) {
-        const pagesHtml = canvases
-          .map(
-            (c) =>
-              `<div style="page-break-after: always; margin: 0; padding: 0;"><img src="${c.toDataURL(
-                "image/png"
-              )}" style="width: 100%; height: auto; display: block;" /></div>`
-          )
-          .join("");
-        printWin.document.write(
-          `<!doctype html><html><head><title>${cleanFilename}</title><style>@page{size:portrait;margin:0;}body{margin:0;padding:0;}</style></head><body>${pagesHtml}<script>window.onload=function(){window.print();}</script></body></html>`
-        );
-        printWin.document.close();
+      if (!printWin) {
+        setNotice({
+          type: "err",
+          text: "Popup was blocked by your browser. Please allow popups for this site or use the Download PDF option instead.",
+        });
+        return;
       }
+      const pagesHtml = canvases
+        .map(
+          (c) =>
+            `<div style="page-break-after: always; margin: 0; padding: 0;"><img src="${c.toDataURL(
+              "image/png"
+            )}" style="width: 100%; height: auto; display: block;" /></div>`
+        )
+        .join("");
+      printWin.document.write(
+        `<!doctype html><html><head><title>${cleanFilename}</title><style>@page{size:portrait;margin:0;}body{margin:0;padding:0;}</style></head><body>${pagesHtml}<script>window.onload=function(){window.print();}</script></body></html>`
+      );
+      printWin.document.close();
       return;
     }
 
-    exportCanvasesAsMultiPagePortraitPdf(canvases, cleanFilename);
+    exportCanvasesAsPdf(canvases, cleanFilename, "portrait");
 
     setNotice({
       type: "ok",
@@ -3006,7 +2921,7 @@ export default function StudentsManagementPage() {
       canvases.push(canvas);
     }
 
-    exportCanvasesAsMultiPagePdf(canvases, cleanFilename);
+    exportCanvasesAsPdf(canvases, cleanFilename, "landscape");
 
     setNotice({
       type: "ok",
@@ -3201,7 +3116,7 @@ export default function StudentsManagementPage() {
       canvases.push(canvas);
     }
 
-    exportCanvasesAsMultiPagePdf(canvases, cleanFilename);
+    exportCanvasesAsPdf(canvases, cleanFilename, "landscape");
 
     setNotice({
       type: "ok",
@@ -3448,7 +3363,7 @@ export default function StudentsManagementPage() {
       }
     }
 
-    exportCanvasesAsMultiPagePdf(canvases, cleanFilename);
+    exportCanvasesAsPdf(canvases, cleanFilename, "landscape");
 
     setNotice({
       type: "ok",
@@ -3743,7 +3658,7 @@ export default function StudentsManagementPage() {
     const cleanName = `${instName}_Fee_Slips_2Col`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
-    exportCanvasesAsMultiPagePdf(canvases, cleanName);
+    exportCanvasesAsPdf(canvases, cleanName, "landscape");
 
     setNotice({
       type: "ok",
@@ -3795,7 +3710,7 @@ export default function StudentsManagementPage() {
       unpaidMap.get(st.id) || []
     );
 
-    exportCanvasesAsMultiPagePdf([canvas], cleanFilename);
+    exportCanvasesAsPdf([canvas], cleanFilename, "landscape");
 
     setNotice({
       type: "ok",
