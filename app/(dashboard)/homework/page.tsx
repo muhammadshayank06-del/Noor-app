@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 
@@ -10,8 +10,15 @@ type SchoolClass = {
   section: string | null;
 };
 
+type InstitutionOption = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
 type Homework = {
   id: string;
+  institution_id?: string | null;
   title: string;
   description: string | null;
   class_id: string | null;
@@ -143,6 +150,28 @@ const ZAMORA_HOMEWORK_CSS = `
     color: #7d798a;
     font-size: 13px;
     line-height: 1.55;
+  }
+
+  /* Campus Switcher */
+  .zh-campus-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    margin-bottom: 18px;
+    border: 1px solid #e3d5ba;
+    border-radius: 14px;
+    background: #fffdf7;
+  }
+
+  .zh-campus-label {
+    font-size: 12px;
+    font-weight: 800;
+    color: #6b4f26;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
   }
 
   /* Notice Banner */
@@ -393,8 +422,11 @@ const ZAMORA_HOMEWORK_CSS = `
     cursor: not-allowed;
   }
 
-  /* Search Input */
-  .zh-search-wrap {
+  /* Search & Filter Toolbar */
+  .zh-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
     margin-top: 16px;
     margin-bottom: 18px;
   }
@@ -651,6 +683,13 @@ const ZAMORA_HOMEWORK_CSS = `
 export default function HomeworkPage() {
   const router = useRouter();
 
+  const [authorized, setAuthorized] = useState(false);
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(
+    null
+  );
+  const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
+  const [selectedInstitutionId, setSelectedInstitutionId] = useState("");
+
   const [homework, setHomework] = useState<Homework[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -680,75 +719,29 @@ export default function HomeworkPage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
-  const [authorized, setAuthorized] = useState(false);
+  const [classFilter, setClassFilter] = useState("all");
 
-  async function verifyAdmin() {
-    if (!supabase) {
-      setNotice("Supabase is not configured.");
-      return false;
+  const loadData = useCallback(async (targetInstitutionId: string) => {
+    if (!supabase || !targetInstitutionId) {
+      setClasses([]);
+      setHomework([]);
+      setLoading(false);
+      return;
     }
-
-    const { data: authData, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !authData.user) {
-      await supabase.auth.signOut();
-      router.replace("/login");
-      return false;
-    }
-
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", authData.user.id)
-      .maybeSingle();
-
-    if (
-      profileError ||
-      !profile ||
-      !["admin", "platform_owner"].includes(profile.role)
-    ) {
-      await supabase.auth.signOut();
-      router.replace("/login");
-      return false;
-    }
-
-    return true;
-  }
-
-  useEffect(() => {
-    let active = true;
-
-    async function initialize() {
-      const isAdmin = await verifyAdmin();
-
-      if (!active) return;
-
-      if (isAdmin) {
-        setAuthorized(true);
-        await loadData();
-      } else {
-        setLoading(false);
-      }
-    }
-
-    void initialize();
-
-    return () => {
-      active = false;
-    };
-  }, [router]);
-
-  async function loadData() {
-    if (!supabase) return;
 
     setLoading(true);
 
     const [classResult, homeworkResult] = await Promise.all([
-      supabase.from("classes").select("id, name, section").order("name"),
+      supabase
+        .from("classes")
+        .select("id, name, section")
+        .eq("institution_id", targetInstitutionId)
+        .order("name"),
 
       supabase
         .from("homework")
         .select("*")
+        .eq("institution_id", targetInstitutionId)
         .order("created_at", { ascending: false }),
     ]);
 
@@ -767,15 +760,123 @@ export default function HomeworkPage() {
     setClasses((classResult.data || []) as SchoolClass[]);
     setHomework((homeworkResult.data || []) as Homework[]);
     setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function initialize() {
+      if (!supabase) {
+        setNotice("Supabase is not configured.");
+        setLoading(false);
+        return;
+      }
+
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !authData.user) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("role, institution_id")
+        .eq("id", authData.user.id)
+        .maybeSingle();
+
+      if (
+        profileError ||
+        !profile ||
+        !["admin", "platform_owner"].includes(profile.role)
+      ) {
+        await supabase.auth.signOut();
+        router.replace("/login");
+        return;
+      }
+
+      if (!active) return;
+
+      const role = profile.role as "platform_owner" | "admin";
+      setUserRole(role);
+      setAuthorized(true);
+
+      if (role === "admin") {
+        const instId = profile.institution_id
+          ? String(profile.institution_id)
+          : "";
+        if (!instId) {
+          setNotice(
+            "Your admin account is not linked to an institution. Please contact the Platform Owner."
+          );
+          setLoading(false);
+          return;
+        }
+        setSelectedInstitutionId(instId);
+        await loadData(instId);
+        return;
+      }
+
+      // Platform Owner: load all institutions for campus switcher
+      const { data: instList, error: instError } = await supabase
+        .from("institutions")
+        .select("id, name, code")
+        .order("name", { ascending: true });
+
+      if (!active) return;
+
+      if (instError) {
+        setNotice(instError.message);
+        setLoading(false);
+        return;
+      }
+
+      const available = (instList as InstitutionOption[]) || [];
+      setInstitutions(available);
+
+      const defaultInstId = available[0]?.id || "";
+      setSelectedInstitutionId(defaultInstId);
+
+      if (defaultInstId) {
+        await loadData(defaultInstId);
+      } else {
+        setNotice(
+          "No institutions found yet. Create an institution in the Platform Owner Console first."
+        );
+        setLoading(false);
+      }
+    }
+
+    void initialize();
+
+    return () => {
+      active = false;
+    };
+  }, [router, loadData]);
+
+  async function handleInstitutionSwitch(newInstitutionId: string) {
+    setSelectedInstitutionId(newInstitutionId);
+    setClassId("");
+    setClassFilter("all");
+    setSearch("");
+    setEditingId(null);
+    setSelectedHomework(null);
+    setStudents([]);
+    setSubmissions([]);
+    setDrafts({});
+    setNotice("");
+    await loadData(newInstitutionId);
   }
 
   async function addHomework(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    if (!supabase) return;
-
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    if (!supabase || !selectedInstitutionId) {
+      setNotice("Please select an institution first.");
+      return;
+    }
 
     if (!title.trim() || !subject.trim() || !classId) {
       setNotice("Please enter the title, subject and select a class.");
@@ -786,6 +887,7 @@ export default function HomeworkPage() {
     setNotice("");
 
     const { error } = await supabase.from("homework").insert({
+      institution_id: selectedInstitutionId,
       title: title.trim(),
       description: description.trim() || null,
       subject: subject.trim(),
@@ -802,7 +904,7 @@ export default function HomeworkPage() {
       setClassId("");
       setDueDate("");
       setNotice("Homework added successfully!");
-      await loadData();
+      await loadData(selectedInstitutionId);
     }
 
     setSaving(false);
@@ -830,10 +932,7 @@ export default function HomeworkPage() {
   async function saveHomework(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    if (!supabase || !editingId) return;
-
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    if (!supabase || !editingId || !selectedInstitutionId) return;
 
     if (!editTitle.trim() || !editSubject.trim() || !editClassId) {
       setNotice("Please enter the title, subject and select a class.");
@@ -852,21 +951,22 @@ export default function HomeworkPage() {
         due_date: editDueDate || null,
         description: editDescription.trim() || null,
       })
-      .eq("id", editingId);
+      .eq("id", editingId)
+      .eq("institution_id", selectedInstitutionId);
 
     if (error) {
       setNotice(error.message);
     } else {
       setNotice("Homework updated successfully!");
       cancelEditing();
-      await loadData();
+      await loadData(selectedInstitutionId);
     }
 
     setSaving(false);
   }
 
   async function deleteHomework(id: string) {
-    if (!supabase) return;
+    if (!supabase || !selectedInstitutionId) return;
 
     const confirmed = window.confirm(
       "Are you sure you want to delete this homework?"
@@ -874,10 +974,11 @@ export default function HomeworkPage() {
 
     if (!confirmed) return;
 
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
-
-    const { error } = await supabase.from("homework").delete().eq("id", id);
+    const { error } = await supabase
+      .from("homework")
+      .delete()
+      .eq("id", id)
+      .eq("institution_id", selectedInstitutionId);
 
     if (error) {
       setNotice(error.message);
@@ -911,10 +1012,7 @@ export default function HomeworkPage() {
   }
 
   async function openSubmissions(item: Homework) {
-    if (!supabase) return;
-
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    if (!supabase || !selectedInstitutionId) return;
 
     if (!item.class_id) {
       setNotice("This homework does not have a class assigned.");
@@ -932,6 +1030,7 @@ export default function HomeworkPage() {
       .from("students")
       .select("id, full_name, admission_no")
       .eq("class_id", item.class_id)
+      .eq("institution_id", selectedInstitutionId)
       .order("full_name");
 
     if (studentError) {
@@ -1003,10 +1102,7 @@ export default function HomeworkPage() {
   }
 
   async function saveStudentSubmission(student: Student) {
-    if (!supabase || !selectedHomework) return;
-
-    const isAdmin = await verifyAdmin();
-    if (!isAdmin) return;
+    if (!supabase || !selectedHomework || !selectedInstitutionId) return;
 
     const draft = drafts[student.id];
     if (!draft) return;
@@ -1035,6 +1131,9 @@ export default function HomeworkPage() {
           setSavingStudent(null);
           return;
         }
+
+        // Remove from local state without reloading the whole panel
+        setSubmissions((prev) => prev.filter((r) => r.id !== existing.id));
       }
 
       setNotice(
@@ -1042,7 +1141,6 @@ export default function HomeworkPage() {
           student.full_name || student.admission_no
         }.`
       );
-      await openSubmissions(selectedHomework);
       setSavingStudent(null);
       return;
     }
@@ -1058,27 +1156,53 @@ export default function HomeworkPage() {
         draft.status === "reviewed" ? new Date().toISOString() : null,
     };
 
-    const result = existing
-      ? await supabase
-          .from("homework_submissions")
-          .update(submissionData)
-          .eq("id", existing.id)
-      : await supabase.from("homework_submissions").insert(submissionData);
+    if (existing) {
+      const { data, error } = await supabase
+        .from("homework_submissions")
+        .update(submissionData)
+        .eq("id", existing.id)
+        .select("*")
+        .single();
 
-    if (result.error) {
-      setNotice(result.error.message);
+      if (error) {
+        setNotice(error.message);
+      } else {
+        const updated = data as Submission;
+        setSubmissions((prev) =>
+          prev.map((r) => (r.id === updated.id ? updated : r))
+        );
+        setNotice(
+          `Submission updated for ${student.full_name || student.admission_no}.`
+        );
+      }
     } else {
-      setNotice(
-        `Submission saved for ${student.full_name || student.admission_no}.`
-      );
-      await openSubmissions(selectedHomework);
+      const { data, error } = await supabase
+        .from("homework_submissions")
+        .insert(submissionData)
+        .select("*")
+        .single();
+
+      if (error) {
+        setNotice(error.message);
+      } else {
+        const inserted = data as Submission;
+        setSubmissions((prev) => [...prev, inserted]);
+        setNotice(
+          `Submission saved for ${student.full_name || student.admission_no}.`
+        );
+      }
     }
 
     setSavingStudent(null);
   }
 
   const filteredHomework = homework.filter((item) => {
+    if (classFilter !== "all" && item.class_id !== classFilter) {
+      return false;
+    }
+
     const query = search.toLowerCase();
+    if (!query) return true;
 
     return (
       item.title.toLowerCase().includes(query) ||
@@ -1125,6 +1249,26 @@ export default function HomeworkPage() {
           </p>
         </div>
       </section>
+
+      {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
+      {userRole === "platform_owner" && institutions.length > 0 && (
+        <section className="zh-campus-bar">
+          <span className="zh-campus-label">Viewing Institution Campus</span>
+          <select
+            className="zh-select"
+            style={{ width: "auto", minWidth: "240px", fontWeight: 700 }}
+            value={selectedInstitutionId}
+            onChange={(e) => void handleInstitutionSwitch(e.target.value)}
+          >
+            {institutions.map((inst) => (
+              <option key={inst.id} value={inst.id}>
+                {inst.name}
+                {inst.code ? ` (${inst.code})` : ""}
+              </option>
+            ))}
+          </select>
+        </section>
+      )}
 
       {/* NOTICE BANNER */}
       {notice && (
@@ -1303,16 +1447,32 @@ export default function HomeworkPage() {
       <section className="zh-panel">
         <h2 className="zh-panel-title">Assigned Homework</h2>
         <p className="zh-panel-subtitle">
-          Search, edit, or inspect student submissions for any assignment.
+          Search, filter by class, edit, or inspect student submissions for any
+          assignment.
         </p>
 
-        <div className="zh-search-wrap">
+        <div className="zh-toolbar">
           <input
             className="zh-input"
+            style={{ flex: "1 1 240px" }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by title, subject or class..."
           />
+          <select
+            className="zh-select"
+            style={{ width: "auto", minWidth: "200px" }}
+            value={classFilter}
+            onChange={(e) => setClassFilter(e.target.value)}
+          >
+            <option value="all">All Classes</option>
+            {classes.map((schoolClass) => (
+              <option key={schoolClass.id} value={schoolClass.id}>
+                {schoolClass.name}
+                {schoolClass.section ? ` - ${schoolClass.section}` : ""}
+              </option>
+            ))}
+          </select>
         </div>
 
         {loading ? (
