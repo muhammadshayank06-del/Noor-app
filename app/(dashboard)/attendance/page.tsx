@@ -29,7 +29,7 @@ type Student = {
 };
 
 type AttendanceStatus = "present" | "absent" | "late" | "leave";
-type AttendanceFilter = "all" | "present" | "absent" | "leave";
+type AttendanceFilter = "all" | "present" | "absent" | "late" | "leave";
 
 type ReportRow = {
   studentId: string;
@@ -57,6 +57,8 @@ const monthStart = () => {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   return `${year}-${month}-01`;
 };
+
+const UPDATE_BATCH_SIZE = 10;
 
 export default function AttendancePage() {
   const router = useRouter();
@@ -281,16 +283,15 @@ export default function AttendancePage() {
       });
 
       if (studentList.length > 0) {
-        const { data: attendanceData, error: attendanceError } =
-          await client
-            .from("attendance")
-            .select("id, student_id, status")
-            .eq("attendance_date", date)
-            .eq("institution_id", selectedInstitutionId)
-            .in(
-              "student_id",
-              studentList.map((student) => student.id)
-            );
+        const { data: attendanceData, error: attendanceError } = await client
+          .from("attendance")
+          .select("id, student_id, status")
+          .eq("attendance_date", date)
+          .eq("institution_id", selectedInstitutionId)
+          .in(
+            "student_id",
+            studentList.map((student) => student.id)
+          );
 
         if (attendanceError) {
           setNotice(attendanceError.message);
@@ -339,53 +340,97 @@ export default function AttendancePage() {
     }));
   }
 
+  function markAll(status: AttendanceStatus) {
+    setStatuses((previous) => {
+      const updated = { ...previous };
+      departmentFilteredStudents.forEach((student) => {
+        updated[student.id] = status;
+      });
+      return updated;
+    });
+  }
+
   async function saveAttendance() {
     if (!supabase || !classId || departmentFilteredStudents.length === 0) {
       setNotice("Please select a class with students.");
       return;
     }
 
-    const auth = await verifyAdmin();
-    if (!auth) return;
-
-    const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
-    if (!activeInstitutionId) {
+    if (!selectedInstitutionId) {
       setNotice("Please select an institution before saving attendance.");
       return;
     }
 
     const client = supabase;
+    const activeInstitutionId = selectedInstitutionId;
 
     setSaving(true);
     setNotice("");
 
-    const results = await Promise.all(
-      departmentFilteredStudents.map((student) => {
-        const recordId = records[student.id];
+    const toInsert: Array<{
+      student_id: string;
+      attendance_date: string;
+      status: AttendanceStatus;
+      institution_id: string;
+    }> = [];
 
-        const attendanceData = {
-          student_id: student.id,
-          attendance_date: date,
-          status: statuses[student.id] || "present",
-          institution_id: activeInstitutionId,
-        };
+    const toUpdate: Array<{
+      recordId: string;
+      student_id: string;
+      attendance_date: string;
+      status: AttendanceStatus;
+      institution_id: string;
+    }> = [];
 
-        return recordId
-          ? client
+    departmentFilteredStudents.forEach((student) => {
+      const recordId = records[student.id];
+      const payload = {
+        student_id: student.id,
+        attendance_date: date,
+        status: statuses[student.id] || "present",
+        institution_id: activeInstitutionId,
+      };
+
+      if (recordId) {
+        toUpdate.push({ recordId, ...payload });
+      } else {
+        toInsert.push(payload);
+      }
+    });
+
+    let saveError: string | null = null;
+
+    // 1. Single bulk insert for all new attendance rows
+    if (toInsert.length > 0) {
+      const { error } = await client.from("attendance").insert(toInsert);
+      if (error) {
+        saveError = error.message;
+      }
+    }
+
+    // 2. Chunked updates for existing rows (prevents flooding Supabase)
+    if (!saveError && toUpdate.length > 0) {
+      for (let i = 0; i < toUpdate.length; i += UPDATE_BATCH_SIZE) {
+        const chunk = toUpdate.slice(i, i + UPDATE_BATCH_SIZE);
+        const results = await Promise.all(
+          chunk.map(({ recordId, ...data }) =>
+            client
               .from("attendance")
-              .update(attendanceData)
+              .update(data)
               .eq("id", recordId)
               .eq("institution_id", activeInstitutionId)
-          : client.from("attendance").insert(attendanceData);
-      })
-    );
+          )
+        );
+        const failed = results.find((result) => result.error);
+        if (failed?.error) {
+          saveError = failed.error.message;
+          break;
+        }
+      }
+    }
 
-    const failed = results.find((result) => result.error);
-
-    if (failed?.error) {
-      setNotice(failed.error.message);
+    if (saveError) {
+      setNotice(saveError);
     } else {
       const { data, error } = await client
         .from("attendance")
@@ -423,13 +468,7 @@ export default function AttendancePage() {
       return;
     }
 
-    const auth = await verifyAdmin();
-    if (!auth) return;
-
-    const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
-    if (!activeInstitutionId) {
+    if (!selectedInstitutionId) {
       setReportNotice("Please select an institution first.");
       return;
     }
@@ -455,7 +494,7 @@ export default function AttendancePage() {
     const { data, error } = await client
       .from("attendance")
       .select("student_id, status, attendance_date")
-      .eq("institution_id", activeInstitutionId)
+      .eq("institution_id", selectedInstitutionId)
       .in(
         "student_id",
         departmentFilteredStudents.map((student) => student.id)
@@ -539,6 +578,8 @@ export default function AttendancePage() {
     (row) => row.absent > 0
   ).length;
 
+  const reportLateCount = reportRows.filter((row) => row.late > 0).length;
+
   const reportLeaveCount = reportRows.filter(
     (row) => row.leave > 0
   ).length;
@@ -575,6 +616,17 @@ export default function AttendancePage() {
     fontWeight: 600,
     cursor: "pointer",
   });
+
+  const quickMarkButtonStyle = {
+    padding: "8px 14px",
+    borderRadius: "7px",
+    border: "1px solid #d1d5db",
+    background: "#f8fafc",
+    color: "#1e293b",
+    fontWeight: 600,
+    fontSize: "13px",
+    cursor: "pointer",
+  };
 
   if (!authorized) {
     return (
@@ -614,7 +666,12 @@ export default function AttendancePage() {
             VIEWING INSTITUTION CAMPUS
           </strong>
           <select
-            style={{ ...inputStyle, width: "auto", minWidth: "240px", fontWeight: 700 }}
+            style={{
+              ...inputStyle,
+              width: "auto",
+              minWidth: "240px",
+              fontWeight: 700,
+            }}
             value={selectedInstitutionId}
             onChange={(e) => void handleInstitutionSwitch(e.target.value)}
           >
@@ -754,9 +811,38 @@ export default function AttendancePage() {
           marginBottom: "24px",
         }}
       >
-        <h2 style={{ fontSize: "20px", fontWeight: 700 }}>
-          Student Attendance List
-        </h2>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+          }}
+        >
+          <h2 style={{ fontSize: "20px", fontWeight: 700, margin: 0 }}>
+            Student Attendance List
+          </h2>
+
+          {departmentFilteredStudents.length > 0 && (
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => markAll("present")}
+                style={quickMarkButtonStyle}
+              >
+                Mark All Present
+              </button>
+              <button
+                type="button"
+                onClick={() => markAll("absent")}
+                style={quickMarkButtonStyle}
+              >
+                Mark All Absent
+              </button>
+            </div>
+          )}
+        </div>
 
         <div
           style={{
@@ -789,6 +875,14 @@ export default function AttendancePage() {
             style={filterButtonStyle("absent", attendanceFilter)}
           >
             Absent ({absentCount})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAttendanceFilter("late")}
+            style={filterButtonStyle("late", attendanceFilter)}
+          >
+            Late ({lateCount})
           </button>
 
           <button
@@ -998,6 +1092,14 @@ export default function AttendancePage() {
 
               <button
                 type="button"
+                onClick={() => setReportFilter("late")}
+                style={filterButtonStyle("late", reportFilter)}
+              >
+                Late ({reportLateCount})
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setReportFilter("leave")}
                 style={filterButtonStyle("leave", reportFilter)}
               >
@@ -1013,7 +1115,7 @@ export default function AttendancePage() {
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
-                    minWidth: "820px",
+                    minWidth: "900px",
                     textAlign: "left",
                   }}
                 >
@@ -1027,33 +1129,55 @@ export default function AttendancePage() {
                       <th style={{ padding: "12px" }}>Late</th>
                       <th style={{ padding: "12px" }}>Leave</th>
                       <th style={{ padding: "12px" }}>Total</th>
+                      <th style={{ padding: "12px" }}>Attendance %</th>
                     </tr>
                   </thead>
 
                   <tbody>
-                    {filteredReportRows.map((row) => (
-                      <tr
-                        key={row.studentId}
-                        style={{ borderTop: "1px solid #e5e7eb" }}
-                      >
-                        <td style={{ padding: "12px" }}>{row.name}</td>
-                        <td style={{ padding: "12px" }}>{row.admissionNo}</td>
-                        <td style={{ padding: "12px" }}>
-                          {row.department ? (
-                            <span style={deptPillStyle}>{row.department}</span>
-                          ) : (
-                            <span style={{ color: "#94a3b8" }}>—</span>
-                          )}
-                        </td>
-                        <td style={{ padding: "12px" }}>{row.present}</td>
-                        <td style={{ padding: "12px" }}>{row.absent}</td>
-                        <td style={{ padding: "12px" }}>{row.late}</td>
-                        <td style={{ padding: "12px" }}>{row.leave}</td>
-                        <td style={{ padding: "12px", fontWeight: 700 }}>
-                          {row.total}
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredReportRows.map((row) => {
+                      const attendancePct =
+                        row.total > 0
+                          ? (((row.present + row.late) / row.total) * 100).toFixed(1)
+                          : null;
+
+                      return (
+                        <tr
+                          key={row.studentId}
+                          style={{ borderTop: "1px solid #e5e7eb" }}
+                        >
+                          <td style={{ padding: "12px" }}>{row.name}</td>
+                          <td style={{ padding: "12px" }}>{row.admissionNo}</td>
+                          <td style={{ padding: "12px" }}>
+                            {row.department ? (
+                              <span style={deptPillStyle}>{row.department}</span>
+                            ) : (
+                              <span style={{ color: "#94a3b8" }}>—</span>
+                            )}
+                          </td>
+                          <td style={{ padding: "12px" }}>{row.present}</td>
+                          <td style={{ padding: "12px" }}>{row.absent}</td>
+                          <td style={{ padding: "12px" }}>{row.late}</td>
+                          <td style={{ padding: "12px" }}>{row.leave}</td>
+                          <td style={{ padding: "12px", fontWeight: 700 }}>
+                            {row.total}
+                          </td>
+                          <td
+                            style={{
+                              padding: "12px",
+                              fontWeight: 700,
+                              color:
+                                attendancePct === null
+                                  ? "#94a3b8"
+                                  : Number(attendancePct) < 75
+                                  ? "#b91c1c"
+                                  : "#0f766e",
+                            }}
+                          >
+                            {attendancePct === null ? "—" : `${attendancePct}%`}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
