@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRight,
   Building2,
   Calendar,
   Check,
@@ -107,9 +108,19 @@ const ALL_STANDARD_SUBJECTS = [
   "Arabic",
 ];
 
+function getDefaultAcademicYear(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  return now.getMonth() >= 3 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+}
+
 export default function ResultsPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastContextRef = useRef<{ studentId: string; examId: string }>({
+    studentId: "",
+    examId: "",
+  });
 
   const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
@@ -138,7 +149,7 @@ export default function ResultsPage() {
   const [customSubjectInput, setCustomSubjectInput] = useState("");
   const [customSubjectsList, setCustomSubjectsList] = useState<string[]>([]);
 
-  // Multi-Subject Entry State (for adding/updating all selected subjects at once)
+  // Multi-Subject Entry State
   const [formExamId, setFormExamId] = useState("");
   const [formStudentId, setFormStudentId] = useState("");
   const [subjectDrafts, setSubjectDrafts] = useState<Record<string, SubjectMarksDraft>>({});
@@ -302,15 +313,24 @@ export default function ResultsPage() {
       setResults(loadedResults);
 
       if (!preserveSelections) {
-        const firstExamId = loadedExams[0]?.id || "";
-        setSelectedExamId(firstExamId);
-        setFormExamId(firstExamId);
+        // Read ?exam=<id> from URL when arriving from Examinations page
+        const urlExamId =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("exam")
+            : null;
+        const matchedUrlExam = urlExamId
+          ? loadedExams.find((e) => e.id === urlExamId)
+          : undefined;
+
+        const initialExamId = matchedUrlExam?.id || loadedExams[0]?.id || "";
+        setSelectedExamId(initialExamId);
+        setFormExamId(initialExamId);
         setSelectedClassId("");
         setSelectedDepartment("");
         setFormStudentId("");
 
         const scheduledForExam = loadedSchedules
-          .filter((s) => s.examination_id === firstExamId)
+          .filter((s) => s.examination_id === initialExamId)
           .map((s) => s.subject_name.trim())
           .filter(Boolean);
 
@@ -374,7 +394,6 @@ export default function ResultsPage() {
         return;
       }
 
-      // Platform Owner: load institutions for campus switcher
       const { data: instList, error: instError } = await supabase
         .from("institutions")
         .select("id, name, code")
@@ -424,7 +443,6 @@ export default function ResultsPage() {
     await loadData(newInstitutionId, false);
   }
 
-  // Helper to ensure an Examination ID exists within the active institution
   async function ensureActiveExamId(
     preferredId: string,
     activeInstitutionId: string
@@ -437,7 +455,7 @@ export default function ResultsPage() {
       .from("examinations")
       .insert({
         name: "Annual Examination",
-        academic_year: "2026-2027",
+        academic_year: getDefaultAcademicYear(),
         institution_id: activeInstitutionId,
       })
       .select("id, name, class_id, academic_year, institution_id")
@@ -455,36 +473,54 @@ export default function ResultsPage() {
     return data.id;
   }
 
-  const departmentOptions = Array.from(
-    new Set(
-      students
-        .map((s) => (s.department || "").trim())
-        .filter((d) => d.length > 0)
-    )
-  ).sort((a, b) => a.localeCompare(b));
+  const departmentOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          students
+            .map((s) => (s.department || "").trim())
+            .filter((d) => d.length > 0)
+        )
+      ).sort((a, b) => a.localeCompare(b)),
+    [students]
+  );
 
   const selectedExam = examinations.find((e) => e.id === selectedExamId) || null;
   const selectedClassObj = classes.find((c) => c.id === selectedClassId) || null;
 
-  const suggestedScheduleItems = schedules.filter((s) => {
-    if (selectedExamId && s.examination_id !== selectedExamId) return false;
-    if (selectedClassId && s.class_id && s.class_id !== selectedClassId) return false;
-    return true;
-  });
+  const suggestedScheduleItems = useMemo(
+    () =>
+      schedules.filter((s) => {
+        if (selectedExamId && s.examination_id !== selectedExamId) return false;
+        if (selectedClassId && s.class_id && s.class_id !== selectedClassId) return false;
+        return true;
+      }),
+    [schedules, selectedExamId, selectedClassId]
+  );
 
-  const allAvailableSubjects = Array.from(
-    new Set([
-      ...suggestedScheduleItems.map((s) => s.subject_name.trim()),
-      ...results
-        .filter((r) => !selectedExamId || r.examination_id === selectedExamId)
-        .map((r) => r.subject.trim()),
-      ...customSubjectsList,
-      ...selectedSubjects,
-      ...ALL_STANDARD_SUBJECTS,
-    ])
-  ).filter(Boolean);
+  const allAvailableSubjects = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...suggestedScheduleItems.map((s) => s.subject_name.trim()),
+          ...results
+            .filter((r) => !selectedExamId || r.examination_id === selectedExamId)
+            .map((r) => r.subject.trim()),
+          ...customSubjectsList,
+          ...selectedSubjects,
+          ...ALL_STANDARD_SUBJECTS,
+        ])
+      ).filter(Boolean),
+    [suggestedScheduleItems, results, selectedExamId, customSubjectsList, selectedSubjects]
+  );
 
+  // Sync subjectDrafts cleanly — reset unsaved marks whenever student or exam changes
   useEffect(() => {
+    const contextChanged =
+      lastContextRef.current.studentId !== formStudentId ||
+      lastContextRef.current.examId !== formExamId;
+    lastContextRef.current = { studentId: formStudentId, examId: formExamId };
+
     setSubjectDrafts((prev) => {
       const next: Record<string, SubjectMarksDraft> = {};
       for (const subj of selectedSubjects) {
@@ -515,7 +551,8 @@ export default function ResultsPage() {
             obtained: String(existingRecord.obtained_marks),
             total: String(existingRecord.total_marks),
           };
-        } else if (prev[subj]) {
+        } else if (!contextChanged && prev[subj]) {
+          // Only preserve unsaved draft when staying on the same student & exam
           next[subj] = prev[subj];
         } else {
           next[subj] = {
@@ -528,8 +565,7 @@ export default function ResultsPage() {
       }
       return next;
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedSubjects, formStudentId, formExamId, results]);
+  }, [selectedSubjects, formStudentId, formExamId, results, suggestedScheduleItems]);
 
   function toggleSubjectSelection(subjName: string) {
     setSelectedSubjects((prev) => {
@@ -660,7 +696,6 @@ export default function ResultsPage() {
 
     const activeInstitutionId =
       auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
     if (!activeInstitutionId) {
       setNotice({ type: "err", text: "Please select an institution first." });
       return;
@@ -689,7 +724,7 @@ export default function ResultsPage() {
       ) {
         setNotice({
           type: "err",
-          text: "Invalid marks. Obtained marks must be between 0 and Total Marks.",
+          text: "Invalid marks. Obtained marks must be between 0 and Total Marks (Total > 0).",
         });
         return;
       }
@@ -735,10 +770,7 @@ export default function ResultsPage() {
     }
 
     if (!formStudentId) {
-      setNotice({
-        type: "err",
-        text: "Please select a Student first.",
-      });
+      setNotice({ type: "err", text: "Please select a Student first." });
       return;
     }
 
@@ -765,7 +797,7 @@ export default function ResultsPage() {
         continue;
       }
 
-      const total = Number(d.total) || 100;
+      const total = Number(d.total);
       const mcqs = d.mcqs.trim() === "" ? 0 : Number(d.mcqs);
       const theory = d.theory.trim() === "" ? 0 : Number(d.theory);
       const obtained = d.obtained.trim() !== "" ? Number(d.obtained) : mcqs + theory;
@@ -856,7 +888,7 @@ export default function ResultsPage() {
 
       setNotice({
         type: "ok",
-        text: `Saved ${entriesToSave.length} subject result(s) at once for ${studentName(formStudentId)}!`,
+        text: `Saved ${entriesToSave.length} subject result(s) for ${studentName(formStudentId)}!`,
       });
       await loadData(activeInstitutionId, true);
     } catch (err: unknown) {
@@ -867,6 +899,17 @@ export default function ResultsPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleNextStudent() {
+    if (formAvailableStudents.length === 0) return;
+    if (!formStudentId) {
+      setFormStudentId(formAvailableStudents[0].id);
+      return;
+    }
+    const idx = formAvailableStudents.findIndex((s) => s.id === formStudentId);
+    const nextIdx = (idx + 1) % formAvailableStudents.length;
+    setFormStudentId(formAvailableStudents[nextIdx].id);
   }
 
   async function handleDeleteResult(row: ExamResult) {
@@ -881,7 +924,6 @@ export default function ResultsPage() {
 
     const activeInstitutionId =
       auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
     if (!activeInstitutionId) return;
 
     setDeletingId(row.id);
@@ -903,7 +945,7 @@ export default function ResultsPage() {
     setDeletingId(null);
   }
 
-  // --- OFFLINE EXCEL / CSV TEMPLATE DOWNLOAD ---
+  // --- EXCEL / CSV TEMPLATE DOWNLOAD ---
   function handleDownloadExcelSheet() {
     const activeExam = selectedExam || examinations[0] || null;
     const cleanInstPrefix = institutionName.replace(/[^a-zA-Z0-9_-]+/g, "_");
@@ -1011,11 +1053,11 @@ export default function ResultsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded Excel Result Sheet for ${subjectsList.length} subject(s) (${classLabel}${selectedDepartment ? ` • ${selectedDepartment}` : ""}). Fill marks offline on your laptop, save, and click "Choose File & Upload"!`,
+      text: `Downloaded Excel Result Sheet for ${subjectsList.length} subject(s) (${classLabel}${selectedDepartment ? ` • ${selectedDepartment}` : ""}).`,
     });
   }
 
-  // --- OFFLINE EXCEL / CSV FILE UPLOAD & AUTO-SYNC ---
+  // --- EXCEL / CSV UPLOAD ---
   function parseCsvLine(line: string): string[] {
     const result: string[] = [];
     let current = "";
@@ -1052,7 +1094,6 @@ export default function ResultsPage() {
 
     const activeInstitutionId =
       auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
     if (!activeInstitutionId) {
       setNotice({ type: "err", text: "Please select an institution first." });
       e.target.value = "";
@@ -1091,6 +1132,7 @@ export default function ResultsPage() {
       const dataLines = lines.slice(1);
       let processedCount = 0;
       let skippedBlankMarks = 0;
+      let invalidMarksCount = 0;
       const unmatchedStudents: string[] = [];
 
       for (const line of dataLines) {
@@ -1118,9 +1160,9 @@ export default function ResultsPage() {
 
           mcqs = rawMcqs === "" ? 0 : Number(rawMcqs);
           theory = rawTheory === "" ? 0 : Number(rawTheory);
-          total = Number(rawTotal) || 100;
-          obtained =
-            rawObtained !== "" ? Number(rawObtained) : mcqs + theory;
+          const parsedTotal = Number(rawTotal);
+          total = Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : -1;
+          obtained = rawObtained !== "" ? Number(rawObtained) : mcqs + theory;
         } else {
           const rawTotal = (cols[3 + offset] || "").trim();
           const rawObtained = (cols[4 + offset] || "").trim();
@@ -1128,13 +1170,20 @@ export default function ResultsPage() {
             skippedBlankMarks++;
             continue;
           }
-          total = Number(rawTotal) || 100;
+          const parsedTotal = Number(rawTotal);
+          total = Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : -1;
           obtained = Number(rawObtained);
           theory = obtained;
         }
 
-        if (!subj || obtained === null) continue;
+        if (!subj || obtained === null) {
+          invalidMarksCount++;
+          continue;
+        }
+
         if (
+          !Number.isFinite(total) ||
+          total <= 0 ||
           !Number.isFinite(mcqs) ||
           !Number.isFinite(theory) ||
           !Number.isFinite(obtained) ||
@@ -1143,6 +1192,7 @@ export default function ResultsPage() {
           obtained < 0 ||
           obtained > total
         ) {
+          invalidMarksCount++;
           continue;
         }
 
@@ -1209,23 +1259,24 @@ export default function ResultsPage() {
         throw new Error(
           unmatchedStudents.length > 0
             ? `Could not match student(s): ${unmatchedStudents.slice(0, 4).join(", ")}. Check Admission_No in Column A.`
+            : invalidMarksCount > 0
+            ? `${invalidMarksCount} row(s) had invalid marks (Total must be > 0 and Obtained must be between 0 and Total).`
             : "No valid filled marks rows found. Fill MCQs_Marks / Theory_Marks or Obtained_Marks."
         );
       }
 
-      const extraInfo = [
-        skippedBlankMarks > 0 ? `${skippedBlankMarks} blank row(s) skipped` : "",
-        unmatchedStudents.length > 0
-          ? `${unmatchedStudents.length} unmatched student(s)`
-          : "",
+      const details = [
+        skippedBlankMarks > 0 ? `${skippedBlankMarks} blank skipped` : "",
+        invalidMarksCount > 0 ? `${invalidMarksCount} invalid skipped` : "",
+        unmatchedStudents.length > 0 ? `${unmatchedStudents.length} unmatched student(s)` : "",
       ]
         .filter(Boolean)
         .join(" • ");
 
       setNotice({
         type: "ok",
-        text: `Successfully uploaded & updated ${processedCount} student result(s) across all subjects from "${file.name}"!${
-          extraInfo ? ` (${extraInfo})` : ""
+        text: `Uploaded & saved ${processedCount} result(s) from "${file.name}"!${
+          details ? ` (${details})` : ""
         }`,
       });
 
@@ -1241,7 +1292,7 @@ export default function ResultsPage() {
     }
   }
 
-  // --- LANDSCAPE EXACT-BORDER RESULT GAZETTE PDF DOWNLOAD ---
+  // --- LANDSCAPE RESULT GAZETTE PDF ---
   function handleDownloadLandscapeResultPdf() {
     const classLabel = selectedClassObj
       ? `${selectedClassObj.name}${selectedClassObj.section ? ` (${selectedClassObj.section})` : ""}`
@@ -1250,7 +1301,7 @@ export default function ResultsPage() {
     const examTitle = selectedExam
       ? `${selectedExam.name.toUpperCase()} — RESULT GAZETTE`
       : "OFFICIAL EXAMINATION RESULT GAZETTE";
-    const academicSession = selectedExam?.academic_year || "2026-2027";
+    const academicSession = selectedExam?.academic_year || getDefaultAcademicYear();
     const cleanFilename = `${selectedExam ? selectedExam.name : "Examination"}_${classLabel}${selectedDepartment ? `_${selectedDepartment}` : ""}_Results_Landscape`
       .replace(/[^a-zA-Z0-9_-]+/g, "_")
       .replace(/^_+|_+$/g, "");
@@ -1260,9 +1311,14 @@ export default function ResultsPage() {
     const headerBlockHeight = 148;
     const tableHeaderHeight = 34;
     const bodyRowsCount = Math.max(rowsToRender.length, 1);
+    const summaryRowHeight = rowsToRender.length > 0 ? 34 : 0;
     const footerBlockHeight = 76;
     const contentHeight =
-      headerBlockHeight + tableHeaderHeight + bodyRowsCount * rowHeight + footerBlockHeight;
+      headerBlockHeight +
+      tableHeaderHeight +
+      bodyRowsCount * rowHeight +
+      summaryRowHeight +
+      footerBlockHeight;
     const width = Math.max(1220, Math.round(contentHeight * 1.44));
     const height = contentHeight;
 
@@ -1386,6 +1442,22 @@ export default function ResultsPage() {
 
         y += rowHeight;
       });
+
+      // Summary Row
+      ctx.fillStyle = "#faf6ed";
+      ctx.fillRect(32, y, innerWidth, summaryRowHeight);
+      ctx.strokeStyle = "#e4d7be";
+      ctx.strokeRect(32, y, innerWidth, summaryRowHeight);
+
+      ctx.fillStyle = "#2b2115";
+      ctx.font = "800 12.5px system-ui, -apple-system, sans-serif";
+      ctx.fillText(
+        `Summary: ${rowsToRender.length} Entries  |  Passed: ${passFailStats.passed}  |  Failed: ${passFailStats.failed}`,
+        cols[0].x,
+        y + 21
+      );
+      ctx.fillText(`Avg: ${averagePercentage}%`, cols[7].x, y + 21);
+      y += summaryRowHeight;
     }
 
     const footerY = y + 18;
@@ -1420,27 +1492,23 @@ export default function ResultsPage() {
       imgBytes[i] = binaryStr.charCodeAt(i);
     }
 
-    const pdfW = width;
-    const pdfH = height;
     const encoder = new TextEncoder();
-
     const obj1 = encoder.encode("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
     const obj2 = encoder.encode("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
     const obj3 = encoder.encode(
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
     );
     const obj4Header = encoder.encode(
       `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`
     );
     const obj4Footer = encoder.encode("\nendstream\nendobj\n");
-    const contentStream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im0 Do\nQ\n`;
+    const contentStream = `q\n${width} 0 0 ${height} 0 0 cm\n/Im0 Do\nQ\n`;
     const obj5 = encoder.encode(
       `5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
     );
 
     const header = encoder.encode("%PDF-1.4\n");
     const parts: Uint8Array[] = [header, obj1, obj2, obj3, obj4Header, imgBytes, obj4Footer, obj5];
-
     const offsets: number[] = [];
     let pos = header.length;
     offsets[1] = pos;
@@ -1481,7 +1549,7 @@ export default function ResultsPage() {
 
     setNotice({
       type: "ok",
-      text: `Downloaded "${cleanFilename}.pdf" in Landscape orientation cropped strictly to the exact Result Sheet border!`,
+      text: `Downloaded "${cleanFilename}.pdf" in Landscape orientation!`,
     });
   }
 
@@ -1550,6 +1618,31 @@ export default function ResultsPage() {
     return true;
   });
 
+  // Live Grand Total across entered subject drafts
+  const draftSummary = useMemo(() => {
+    let obtainedSum = 0;
+    let totalSum = 0;
+    let enteredCount = 0;
+    for (const subj of selectedSubjects) {
+      const d = subjectDrafts[subj];
+      if (!d) continue;
+      if (d.mcqs.trim() === "" && d.theory.trim() === "" && d.obtained.trim() === "") {
+        continue;
+      }
+      const mcqs = d.mcqs.trim() === "" ? 0 : Number(d.mcqs);
+      const theory = d.theory.trim() === "" ? 0 : Number(d.theory);
+      const obtained = d.obtained.trim() !== "" ? Number(d.obtained) : mcqs + theory;
+      const total = Number(d.total) || 100;
+      if (Number.isFinite(obtained) && Number.isFinite(total) && total > 0) {
+        obtainedSum += obtained;
+        totalSum += total;
+        enteredCount++;
+      }
+    }
+    const pct = totalSum > 0 ? (obtainedSum / totalSum) * 100 : 0;
+    return { obtainedSum, totalSum, enteredCount, pct };
+  }, [selectedSubjects, subjectDrafts]);
+
   const filteredResults = results.filter((r) => {
     if (selectedExamId && r.examination_id !== selectedExamId) return false;
     const st = students.find((s) => s.id === r.student_id);
@@ -1577,6 +1670,17 @@ export default function ResultsPage() {
     return true;
   });
 
+  const passFailStats = useMemo(() => {
+    let passed = 0;
+    let failed = 0;
+    for (const r of filteredResults) {
+      const pct = (Number(r.obtained_marks) / (Number(r.total_marks) || 1)) * 100;
+      if (pct >= 50) passed++;
+      else failed++;
+    }
+    return { passed, failed };
+  }, [filteredResults]);
+
   const averagePercentage =
     filteredResults.length > 0
       ? (
@@ -1598,9 +1702,7 @@ export default function ResultsPage() {
   return (
     <div style={pageShell} className="zres-shell">
       <style>{`
-        .zres-shell, .zres-shell * {
-          box-sizing: border-box;
-        }
+        .zres-shell, .zres-shell * { box-sizing: border-box; }
         .zres-kpi-grid {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1646,14 +1748,10 @@ export default function ResultsPage() {
           gap: 12px;
         }
         @media (min-width: 640px) {
-          .zres-edit-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
+          .zres-edit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @media (min-width: 1024px) {
-          .zres-edit-grid {
-            grid-template-columns: repeat(5, minmax(0, 1fr));
-          }
+          .zres-edit-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
         }
         .zres-btn-group {
           display: flex;
@@ -1662,17 +1760,10 @@ export default function ResultsPage() {
           width: 100%;
         }
         @media (min-width: 640px) {
-          .zres-btn-group {
-            width: auto;
-          }
+          .zres-btn-group { width: auto; }
         }
-        .zres-desktop-table {
-          display: none;
-        }
-        .zres-mobile-cards {
-          display: grid;
-          gap: 10px;
-        }
+        .zres-desktop-table { display: none; }
+        .zres-mobile-cards { display: grid; gap: 10px; }
         @media (min-width: 768px) {
           .zres-desktop-table {
             display: block;
@@ -1680,50 +1771,31 @@ export default function ResultsPage() {
             overflow-x: auto;
             -webkit-overflow-scrolling: touch;
           }
-          .zres-mobile-cards {
-            display: none;
-          }
+          .zres-mobile-cards { display: none; }
         }
         @media print {
-          @page {
-            size: landscape;
-            margin: 0;
-          }
+          @page { size: landscape; margin: 0; }
           html, body {
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
           }
-          .zamora-global-back-bar,
-          .no-print {
-            display: none !important;
-          }
-          .zres-shell {
-            padding: 0 !important;
-            background: #ffffff !important;
-          }
+          .zamora-global-back-bar, .no-print { display: none !important; }
+          .zres-shell { padding: 0 !important; background: #ffffff !important; }
           #printable-results-card {
             border: 2px solid #b68d40 !important;
             border-radius: 0 !important;
             box-shadow: none !important;
             padding: 16px !important;
           }
-          .zres-desktop-table {
-            display: block !important;
-            overflow: visible !important;
-          }
-          .zres-mobile-cards {
-            display: none !important;
-          }
-          #printable-results-card table {
-            min-width: 0 !important;
-            width: 100% !important;
-          }
+          .zres-desktop-table { display: block !important; overflow: visible !important; }
+          .zres-mobile-cards { display: none !important; }
+          #printable-results-card table { min-width: 0 !important; width: 100% !important; }
         }
       `}</style>
 
       <div style={containerStyle}>
-        {/* LUXURY HERO HEADER */}
+        {/* HERO HEADER */}
         <header style={headerCard} className="no-print">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
@@ -1745,7 +1817,6 @@ export default function ResultsPage() {
             </div>
           </div>
 
-          {/* PLATFORM OWNER INSTITUTION CAMPUS SELECTOR */}
           {userRole === "platform_owner" && institutions.length > 0 && (
             <div
               style={{
@@ -1789,7 +1860,6 @@ export default function ResultsPage() {
             </div>
           )}
 
-          {/* KPI Strip */}
           <div className="zres-kpi-grid">
             <div style={kpiBox}>
               <span style={kpiLabel}>Selected Subjects</span>
@@ -1834,7 +1904,7 @@ export default function ResultsPage() {
           </div>
         )}
 
-        {/* SECTION 1: MULTI-SUBJECT SELECTOR & OFFLINE EXCEL SYNC */}
+        {/* SECTION 1: MULTI-SUBJECT SELECTOR & EXCEL SYNC */}
         <section style={cardStyle} className="no-print">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 14, marginBottom: 16 }}>
             <div style={{ minWidth: 0, flex: "1 1 260px" }}>
@@ -1843,19 +1913,14 @@ export default function ResultsPage() {
                 <span>Step 1: Multi-Subject Selector & Offline Excel Sync</span>
               </h2>
               <p style={mutedText}>
-                Click multiple subjects below (or add custom subjects). Both the <strong>Offline Excel Template</strong> and the <strong>All-Subjects Marks Sheet</strong> below will include all selected subjects at once!
+                Click multiple subjects below (or add custom subjects). Both the <strong>Offline Excel Template</strong> and the <strong>All-Subjects Marks Sheet</strong> below will include all selected subjects at once.
               </p>
             </div>
 
             <div className="zres-btn-group">
-              <button
-                type="button"
-                onClick={handleDownloadExcelSheet}
-                style={excelBtn}
-              >
+              <button type="button" onClick={handleDownloadExcelSheet} style={excelBtn}>
                 <Download size={16} /> Download Excel ({selectedSubjects.length} Subj)
               </button>
-
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -1928,32 +1993,19 @@ export default function ResultsPage() {
             </label>
           </div>
 
-          {/* MULTI-SUBJECT SELECTION BOX */}
           <div style={multiSelectBox}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: "#2b2115" }}>
                 Select Multiple Subjects ({selectedSubjects.length} selected):
               </span>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                <button
-                  type="button"
-                  onClick={handleSelectAllScheduled}
-                  style={miniGoldBtn}
-                >
+                <button type="button" onClick={handleSelectAllScheduled} style={miniGoldBtn}>
                   Select All Scheduled
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSubjects(allAvailableSubjects)}
-                  style={miniOutlineBtn}
-                >
+                <button type="button" onClick={() => setSelectedSubjects(allAvailableSubjects)} style={miniOutlineBtn}>
                   Select All ({allAvailableSubjects.length})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSubjects([])}
-                  style={miniOutlineBtn}
-                >
+                <button type="button" onClick={() => setSelectedSubjects([])} style={miniOutlineBtn}>
                   Clear Selection
                 </button>
               </div>
@@ -1978,7 +2030,6 @@ export default function ResultsPage() {
               })}
             </div>
 
-            {/* ADD CUSTOM SUBJECT MANUALLY */}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12, paddingTop: 10, borderTop: "1px dashed #e2cfa4" }}>
               <input
                 type="text"
@@ -1993,18 +2044,14 @@ export default function ResultsPage() {
                 placeholder="Type any new/custom subject name to add..."
                 style={{ ...inputStyle, marginTop: 0, flex: "1 1 220px" }}
               />
-              <button
-                type="button"
-                onClick={handleAddCustomSubject}
-                style={goldOutlineBtn}
-              >
+              <button type="button" onClick={handleAddCustomSubject} style={goldOutlineBtn}>
                 <Plus size={15} /> Add Subject to Selection
               </button>
             </div>
           </div>
         </section>
 
-        {/* SECTION 2: ALL-SUBJECTS MANUAL RESULT ENTRY (OR SINGLE-ROW EDIT) */}
+        {/* SECTION 2: MANUAL RESULT ENTRY */}
         <section style={cardStyle} className="no-print">
           <div style={{ marginBottom: 14 }}>
             <h2 style={sectionHeading}>
@@ -2015,7 +2062,7 @@ export default function ResultsPage() {
             <p style={mutedText}>
               {editingResultId
                 ? "Modify MCQs, Theory, Obtained, or Total marks for this record."
-                : "Select a Student and fill MCQs, Theory, Obtained, and Total marks across all selected subjects below, then save everything at once."}
+                : "Select a Student and fill marks across all selected subjects below, then save everything at once."}
             </p>
           </div>
 
@@ -2060,58 +2107,23 @@ export default function ResultsPage() {
               <div className="zres-edit-grid">
                 <label style={labelStyle}>
                   Subject
-                  <input
-                    required
-                    value={editSubject}
-                    onChange={(e) => setEditSubject(e.target.value)}
-                    style={inputStyle}
-                  />
+                  <input required value={editSubject} onChange={(e) => setEditSubject(e.target.value)} style={inputStyle} />
                 </label>
                 <label style={labelStyle}>
                   MCQs Marks
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={editMcqs}
-                    onChange={(e) => handleEditMcqsChange(e.target.value)}
-                    style={inputStyle}
-                  />
+                  <input type="number" min="0" step="any" value={editMcqs} onChange={(e) => handleEditMcqsChange(e.target.value)} style={inputStyle} />
                 </label>
                 <label style={labelStyle}>
                   Theory Marks
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={editTheory}
-                    onChange={(e) => handleEditTheoryChange(e.target.value)}
-                    style={inputStyle}
-                  />
+                  <input type="number" min="0" step="any" value={editTheory} onChange={(e) => handleEditTheoryChange(e.target.value)} style={inputStyle} />
                 </label>
                 <label style={labelStyle}>
                   Obtained Marks
-                  <input
-                    required
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={editObtained}
-                    onChange={(e) => setEditObtained(e.target.value)}
-                    style={inputStyle}
-                  />
+                  <input required type="number" min="0" step="any" value={editObtained} onChange={(e) => setEditObtained(e.target.value)} style={inputStyle} />
                 </label>
                 <label style={labelStyle}>
                   Total Marks
-                  <input
-                    required
-                    type="number"
-                    min="1"
-                    step="any"
-                    value={editTotal}
-                    onChange={(e) => setEditTotal(e.target.value)}
-                    style={inputStyle}
-                  />
+                  <input required type="number" min="1" step="any" value={editTotal} onChange={(e) => setEditTotal(e.target.value)} style={inputStyle} />
                 </label>
               </div>
             ) : selectedSubjects.length === 0 ? (
@@ -2119,91 +2131,129 @@ export default function ResultsPage() {
                 Select one or more subjects in <strong>Step 1</strong> above to display their marks entry rows here.
               </div>
             ) : (
-              <div style={{ width: "100%", overflowX: "auto", border: "1px solid #eadec6", borderRadius: 12 }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 640 }}>
-                  <thead>
-                    <tr style={{ background: "#f7f2e7" }}>
-                      <th style={thStyle}>Subject</th>
-                      <th style={thStyle}>MCQs Marks</th>
-                      <th style={thStyle}>Theory Marks</th>
-                      <th style={thStyle}>Obtained Marks</th>
-                      <th style={thStyle}>Total Marks</th>
-                      <th style={thStyle}>Remove</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selectedSubjects.map((subj) => {
-                      const d = subjectDrafts[subj] || {
-                        mcqs: "",
-                        theory: "",
-                        obtained: "",
-                        total: "100",
-                      };
-                      return (
-                        <tr key={subj}>
-                          <td style={tdStyle}>
-                            <span style={subjectPill}>{subj}</span>
-                          </td>
-                          <td style={tdStyle}>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={d.mcqs}
-                              onChange={(e) => updateDraftField(subj, "mcqs", e.target.value)}
-                              placeholder="MCQs"
-                              style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
-                            />
-                          </td>
-                          <td style={tdStyle}>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={d.theory}
-                              onChange={(e) => updateDraftField(subj, "theory", e.target.value)}
-                              placeholder="Theory"
-                              style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
-                            />
-                          </td>
-                          <td style={tdStyle}>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={d.obtained}
-                              onChange={(e) => updateDraftField(subj, "obtained", e.target.value)}
-                              placeholder="Auto / Manual"
-                              style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px", fontWeight: 700 }}
-                            />
-                          </td>
-                          <td style={tdStyle}>
-                            <input
-                              type="number"
-                              min="1"
-                              step="any"
-                              value={d.total}
-                              onChange={(e) => updateDraftField(subj, "total", e.target.value)}
-                              placeholder="100"
-                              style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
-                            />
-                          </td>
-                          <td style={tdStyle}>
-                            <button
-                              type="button"
-                              onClick={() => toggleSubjectSelection(subj)}
-                              style={iconDeleteBtn}
-                              title={`Remove ${subj} from selection`}
-                            >
-                              <X size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div style={{ width: "100%", overflowX: "auto", border: "1px solid #eadec6", borderRadius: 12 }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 640 }}>
+                    <thead>
+                      <tr style={{ background: "#f7f2e7" }}>
+                        <th style={thStyle}>Subject</th>
+                        <th style={thStyle}>MCQs Marks</th>
+                        <th style={thStyle}>Theory Marks</th>
+                        <th style={thStyle}>Obtained Marks</th>
+                        <th style={thStyle}>Total Marks</th>
+                        <th style={thStyle}>Remove</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedSubjects.map((subj) => {
+                        const d = subjectDrafts[subj] || {
+                          mcqs: "",
+                          theory: "",
+                          obtained: "",
+                          total: "100",
+                        };
+                        return (
+                          <tr key={subj}>
+                            <td style={tdStyle}>
+                              <span style={subjectPill}>{subj}</span>
+                            </td>
+                            <td style={tdStyle}>
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={d.mcqs}
+                                onChange={(e) => updateDraftField(subj, "mcqs", e.target.value)}
+                                placeholder="MCQs"
+                                style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
+                              />
+                            </td>
+                            <td style={tdStyle}>
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={d.theory}
+                                onChange={(e) => updateDraftField(subj, "theory", e.target.value)}
+                                placeholder="Theory"
+                                style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
+                              />
+                            </td>
+                            <td style={tdStyle}>
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={d.obtained}
+                                onChange={(e) => updateDraftField(subj, "obtained", e.target.value)}
+                                placeholder="Auto / Manual"
+                                style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px", fontWeight: 700 }}
+                              />
+                            </td>
+                            <td style={tdStyle}>
+                              <input
+                                type="number"
+                                min="1"
+                                step="any"
+                                value={d.total}
+                                onChange={(e) => updateDraftField(subj, "total", e.target.value)}
+                                placeholder="100"
+                                style={{ ...inputStyle, marginTop: 0, minHeight: 36, padding: "6px 10px" }}
+                              />
+                            </td>
+                            <td style={tdStyle}>
+                              <button
+                                type="button"
+                                onClick={() => toggleSubjectSelection(subj)}
+                                style={iconDeleteBtn}
+                                title={`Remove ${subj} from selection`}
+                              >
+                                <X size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Live Grand Total & Overall Percentage Bar */}
+                {draftSummary.enteredCount > 0 && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      background: "#faf6ed",
+                      border: "1px solid #eadec6",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      fontSize: 13.5,
+                    }}
+                  >
+                    <span>
+                      <strong>Live Preview ({draftSummary.enteredCount} subjects):</strong>{" "}
+                      {draftSummary.obtainedSum} / {draftSummary.totalSum} Marks
+                    </span>
+                    <span
+                      style={{
+                        ...pctBadge,
+                        ...(draftSummary.pct >= 75
+                          ? pctHigh
+                          : draftSummary.pct >= 50
+                          ? pctMid
+                          : pctLow),
+                      }}
+                    >
+                      {draftSummary.pct.toFixed(1)}% ({letterGrade(draftSummary.pct)})
+                    </span>
+                  </div>
+                )}
+              </>
             )}
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
@@ -2215,6 +2265,11 @@ export default function ResultsPage() {
                   ? "Update Student Result"
                   : `Save All ${selectedSubjects.length} Subject Results`}
               </button>
+              {!editingResultId && formAvailableStudents.length > 1 && (
+                <button type="button" onClick={handleNextStudent} style={goldOutlineBtn}>
+                  Next Student <ArrowRight size={15} />
+                </button>
+              )}
               {editingResultId && (
                 <button type="button" onClick={cancelSingleEdit} style={backBtn}>
                   Cancel Edit
@@ -2224,7 +2279,7 @@ export default function ResultsPage() {
           </form>
         </section>
 
-        {/* SECTION 3: RECORDED RESULTS TABLE & LANDSCAPE EXPORT */}
+        {/* SECTION 3: RECORDED RESULTS TABLE */}
         <section style={cardStyle} id="printable-results-card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
             <div>
@@ -2256,19 +2311,10 @@ export default function ResultsPage() {
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={handleDownloadLandscapeResultPdf}
-                style={pdfBtn}
-              >
-                <FileDown size={16} /> Download Landscape PDF
+              <button type="button" onClick={handleDownloadLandscapeResultPdf} style={pdfBtn}>
+                <FileDown size={16} /> Landscape PDF
               </button>
-
-              <button
-                type="button"
-                onClick={handlePrintLandscapeResults}
-                style={goldOutlineBtn}
-              >
+              <button type="button" onClick={handlePrintLandscapeResults} style={goldOutlineBtn}>
                 <Printer size={16} /> Print Landscape
               </button>
             </div>
@@ -2286,7 +2332,6 @@ export default function ResultsPage() {
             </div>
           ) : (
             <>
-              {/* DESKTOP TABLE */}
               <div className="zres-desktop-table">
                 <table style={tableStyle}>
                   <thead>
@@ -2337,11 +2382,7 @@ export default function ResultsPage() {
                             <span
                               style={{
                                 ...pctBadge,
-                                ...(tone === "high"
-                                  ? pctHigh
-                                  : tone === "mid"
-                                  ? pctMid
-                                  : pctLow),
+                                ...(tone === "high" ? pctHigh : tone === "mid" ? pctMid : pctLow),
                               }}
                             >
                               {pct.toFixed(1)}% ({letterGrade(pct)})
@@ -2372,10 +2413,20 @@ export default function ResultsPage() {
                       );
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr style={{ background: "#faf6ed" }}>
+                      <td colSpan={8} style={{ ...tdStyle, fontWeight: 700, borderBottom: "none" }}>
+                        Summary: {filteredResults.length} Entries • Passed: {passFailStats.passed} • Failed: {passFailStats.failed}
+                      </td>
+                      <td style={{ ...tdStyle, fontWeight: 800, borderBottom: "none" }}>
+                        Avg: {averagePercentage}%
+                      </td>
+                      <td className="no-print" style={{ borderBottom: "none" }} />
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
 
-              {/* MOBILE CARDS */}
               <div className="zres-mobile-cards no-print">
                 {filteredResults.map((row) => {
                   const pct =
@@ -2403,11 +2454,7 @@ export default function ResultsPage() {
                         <span
                           style={{
                             ...pctBadge,
-                            ...(tone === "high"
-                              ? pctHigh
-                              : tone === "mid"
-                              ? pctMid
-                              : pctLow),
+                            ...(tone === "high" ? pctHigh : tone === "mid" ? pctMid : pctLow),
                           }}
                         >
                           {pct.toFixed(1)}% ({letterGrade(pct)})
@@ -2440,23 +2487,11 @@ export default function ResultsPage() {
                             {examName(row.examination_id)}
                           </span>
                         </div>
-
                         <div style={{ display: "flex", gap: 6 }}>
-                          <button
-                            type="button"
-                            onClick={() => startSingleEdit(row)}
-                            style={iconActionBtn}
-                            title="Edit result"
-                          >
+                          <button type="button" onClick={() => startSingleEdit(row)} style={iconActionBtn} title="Edit result">
                             <Edit3 size={14} />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteResult(row)}
-                            disabled={deletingId === row.id}
-                            style={iconDeleteBtn}
-                            title="Delete result"
-                          >
+                          <button type="button" onClick={() => void handleDeleteResult(row)} disabled={deletingId === row.id} style={iconDeleteBtn} title="Delete result">
                             <Trash2 size={14} />
                           </button>
                         </div>
@@ -2473,7 +2508,7 @@ export default function ResultsPage() {
   );
 }
 
-// --- ZAMORA PEARL & GOLD LUXURY STYLES ---
+// --- STYLES ---
 const pageShell: React.CSSProperties = {
   minHeight: "100vh",
   width: "100%",
