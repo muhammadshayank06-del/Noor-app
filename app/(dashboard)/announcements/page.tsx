@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 
@@ -25,6 +25,11 @@ type Announcement = {
   created_at: string;
   institution_id?: string | null;
 };
+
+type NoticeState = {
+  type: "success" | "error";
+  text: string;
+} | null;
 
 const ZAMORA_ANNOUNCEMENTS_CSS = `
   .zamora-announcements-page {
@@ -148,18 +153,27 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     gap: 12px;
     padding: 13px 16px;
     margin-bottom: 18px;
-    border: 1px solid #dfc99f;
     border-radius: 14px;
-    background: #fdf8ee;
-    color: #6b4f26;
     font-size: 13px;
     font-weight: 600;
+  }
+
+  .za-notice.success {
+    border: 1px solid #dfc99f;
+    background: #fdf8ee;
+    color: #6b4f26;
+  }
+
+  .za-notice.error {
+    border: 1px solid #f4c7cb;
+    background: #fff1f2;
+    color: #b42318;
   }
 
   .za-notice-close {
     border: 0;
     background: transparent;
-    color: #8c682b;
+    color: inherit;
     font-size: 18px;
     font-weight: 700;
     cursor: pointer;
@@ -268,7 +282,7 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     color: #ba642d;
   }
 
-  /* Create Announcement Card */
+  /* Create / Edit Announcement Card */
   .za-form-card {
     padding: 20px;
     margin-bottom: 20px;
@@ -282,6 +296,27 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     .za-form-card {
       padding: 24px 26px;
     }
+  }
+
+  .za-form-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .za-editing-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 11px;
+    border: 1px solid #dfc99f;
+    border-radius: 999px;
+    background: #fdf6e7;
+    color: #8c682b;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
   }
 
   .za-panel-title {
@@ -359,12 +394,25 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     box-shadow: 0 0 0 3px rgba(197, 160, 93, 0.16);
   }
 
+  .za-form-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  @media (min-width: 640px) {
+    .za-form-actions {
+      flex-direction: row;
+      align-items: center;
+    }
+  }
+
   .za-btn-primary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    width: 100%;
+    flex: 1;
     min-height: 46px;
     padding: 0 22px;
     border: 1px solid #b9985d;
@@ -388,6 +436,35 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     cursor: not-allowed;
   }
 
+  .za-btn-green {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex: 1;
+    min-height: 46px;
+    padding: 0 22px;
+    border: 1px solid #276e56;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #3f9678, #2d7c61);
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(45, 124, 97, 0.24);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .za-btn-green:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(45, 124, 97, 0.34);
+  }
+
+  .za-btn-green:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
   /* Announcement List Container */
   .za-list-card {
     overflow: hidden;
@@ -401,6 +478,37 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     padding: 20px 22px;
     border-bottom: 1px solid #ebe2d2;
     background: linear-gradient(120deg, #fffdf8, #f8f2e6);
+  }
+
+  .za-list-head-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .za-filter-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  @media (min-width: 640px) {
+    .za-filter-grid {
+      grid-template-columns: 2fr 1fr 1fr;
+    }
+  }
+
+  .za-reset-link {
+    border: 0;
+    background: transparent;
+    color: #9e7b42;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   .za-cards-stack {
@@ -513,6 +621,12 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     text-transform: capitalize;
   }
 
+  .za-item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .za-btn-publish {
     display: inline-flex;
     align-items: center;
@@ -553,6 +667,46 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
     background: #fff9ec;
   }
 
+  .za-btn-edit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 7px 14px;
+    border: 1px solid #d5d0e8;
+    border-radius: 10px;
+    background: #f3f1fa;
+    color: #4b4376;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .za-btn-edit:hover {
+    background: #e7e3f6;
+  }
+
+  .za-btn-delete {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 7px 14px;
+    border: 1px solid #f4c7cb;
+    border-radius: 10px;
+    background: #fff1f2;
+    color: #b42318;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .za-btn-delete:hover {
+    background: #ffe4e6;
+  }
+
   .za-empty-msg {
     padding: 26px 22px;
     margin: 0;
@@ -564,23 +718,36 @@ const ZAMORA_ANNOUNCEMENTS_CSS = `
 export default function AnnouncementsPage() {
   const router = useRouter();
 
-  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string>("");
+  const [userRole, setUserRole] = useState<"platform_owner" | "admin" | null>(
+    null
+  );
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
-  const [selectedInstitutionId, setSelectedInstitutionId] = useState<string>("");
+  const [selectedInstitutionId, setSelectedInstitutionId] =
+    useState<string>("");
   const [institutionName, setInstitutionName] = useState<string>("ZAMORA");
 
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [audience, setAudience] = useState("all");
-  const [notice, setNotice] = useState("");
+
+  // Search & Filter state
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "published" | "draft"
+  >("all");
+  const [audienceFilter, setAudienceFilter] = useState("all");
+
+  const [notice, setNotice] = useState<NoticeState>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [authorized, setAuthorized] = useState(false);
 
-  async function verifyAdmin(): Promise<AuthContext | null> {
+  const verifyAdmin = useCallback(async (): Promise<AuthContext | null> => {
     if (!supabase) {
-      setNotice("Supabase is not configured.");
+      setNotice({ type: "error", text: "Supabase is not configured." });
       return null;
     }
 
@@ -609,6 +776,7 @@ export default function AnnouncementsPage() {
     }
 
     const role = profile.role as "platform_owner" | "admin";
+    setCurrentUserId(userData.user.id);
     setUserRole(role);
     setAuthorized(true);
 
@@ -617,9 +785,9 @@ export default function AnnouncementsPage() {
       role,
       institutionId: profile.institution_id ?? null,
     };
-  }
+  }, [router]);
 
-  async function loadAnnouncements(targetInstitutionId: string) {
+  const loadAnnouncements = useCallback(async (targetInstitutionId: string) => {
     if (!supabase || !targetInstitutionId) {
       setAnnouncements([]);
       setLoading(false);
@@ -635,13 +803,13 @@ export default function AnnouncementsPage() {
       .order("created_at", { ascending: false });
 
     if (error) {
-      setNotice(error.message);
+      setNotice({ type: "error", text: error.message });
     } else {
       setAnnouncements((data as Announcement[]) || []);
     }
 
     setLoading(false);
-  }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -649,13 +817,16 @@ export default function AnnouncementsPage() {
     async function initialize() {
       const auth = await verifyAdmin();
       if (!active || !auth || !supabase) {
-        setLoading(false);
+        if (active) setLoading(false);
         return;
       }
 
       if (auth.role === "admin") {
         if (!auth.institutionId) {
-          setNotice("Your administrator account has no institution assigned.");
+          setNotice({
+            type: "error",
+            text: "Your administrator account has no institution assigned.",
+          });
           setLoading(false);
           return;
         }
@@ -683,7 +854,7 @@ export default function AnnouncementsPage() {
       if (!active) return;
 
       if (instError) {
-        setNotice(instError.message);
+        setNotice({ type: "error", text: instError.message });
         setLoading(false);
         return;
       }
@@ -697,9 +868,10 @@ export default function AnnouncementsPage() {
         setInstitutionName(defaultInst.name);
         await loadAnnouncements(defaultInst.id);
       } else {
-        setNotice(
-          "No institutions registered yet. Create an institution in the Platform Owner Console first."
-        );
+        setNotice({
+          type: "error",
+          text: "No institutions registered yet. Create an institution in the Platform Owner Console first.",
+        });
         setLoading(false);
       }
     }
@@ -708,98 +880,178 @@ export default function AnnouncementsPage() {
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [verifyAdmin, loadAnnouncements]);
 
   async function handleInstitutionSwitch(newInstitutionId: string) {
     setSelectedInstitutionId(newInstitutionId);
     const chosen = institutions.find((i) => i.id === newInstitutionId);
     setInstitutionName(chosen?.name || "ZAMORA");
-    setNotice("");
+    resetForm();
+    setNotice(null);
     await loadAnnouncements(newInstitutionId);
   }
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function resetForm() {
+    setEditingId(null);
+    setTitle("");
+    setBody("");
+    setAudience("all");
+  }
 
+  function startEdit(item: Announcement) {
+    setEditingId(item.id);
+    setTitle(item.title);
+    setBody(item.body);
+    setAudience(item.audience || "all");
+    setNotice(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function saveAnnouncement(publishImmediately: boolean) {
     if (!supabase || !title.trim() || !body.trim()) {
-      setNotice("Please enter an announcement title and message.");
+      setNotice({
+        type: "error",
+        text: "Please enter an announcement title and message.",
+      });
+      return;
+    }
+
+    if (!selectedInstitutionId || !currentUserId) {
+      setNotice({
+        type: "error",
+        text: "Please select an institution first.",
+      });
       return;
     }
 
     setSaving(true);
-    setNotice("");
+    setNotice(null);
 
-    const auth = await verifyAdmin();
+    if (editingId) {
+      const { error } = await supabase
+        .from("announcements")
+        .update({
+          title: title.trim(),
+          body: body.trim(),
+          audience,
+          ...(publishImmediately ? { published: true } : {}),
+        })
+        .eq("id", editingId)
+        .eq("institution_id", selectedInstitutionId);
 
-    if (!auth) {
-      setSaving(false);
-      return;
-    }
-
-    const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
-    if (!activeInstitutionId) {
-      setNotice("Please select an institution first.");
-      setSaving(false);
-      return;
-    }
-
-    const { error } = await supabase.from("announcements").insert({
-      title: title.trim(),
-      body: body.trim(),
-      audience,
-      published: false,
-      created_by: auth.userId,
-      institution_id: activeInstitutionId,
-    });
-
-    if (error) {
-      setNotice(error.message);
+      if (error) {
+        setNotice({ type: "error", text: error.message });
+      } else {
+        setNotice({
+          type: "success",
+          text: publishImmediately
+            ? "Announcement updated and published."
+            : "Announcement updated successfully.",
+        });
+        resetForm();
+        await loadAnnouncements(selectedInstitutionId);
+      }
     } else {
-      setNotice("Announcement saved as a draft.");
-      setTitle("");
-      setBody("");
-      setAudience("all");
-      await loadAnnouncements(activeInstitutionId);
+      const { error } = await supabase.from("announcements").insert({
+        title: title.trim(),
+        body: body.trim(),
+        audience,
+        published: publishImmediately,
+        created_by: currentUserId,
+        institution_id: selectedInstitutionId,
+      });
+
+      if (error) {
+        setNotice({ type: "error", text: error.message });
+      } else {
+        setNotice({
+          type: "success",
+          text: publishImmediately
+            ? "Announcement published immediately."
+            : "Announcement saved as a draft.",
+        });
+        resetForm();
+        await loadAnnouncements(selectedInstitutionId);
+      }
     }
 
     setSaving(false);
   }
 
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await saveAnnouncement(false);
+  }
+
   async function togglePublished(item: Announcement) {
-    if (!supabase) return;
-
-    const auth = await verifyAdmin();
-
-    if (!auth) return;
-
-    const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
-    if (!activeInstitutionId) return;
+    if (!supabase || !selectedInstitutionId) return;
 
     const { error } = await supabase
       .from("announcements")
       .update({ published: !item.published })
       .eq("id", item.id)
-      .eq("institution_id", activeInstitutionId);
+      .eq("institution_id", selectedInstitutionId);
 
     if (error) {
-      setNotice(error.message);
+      setNotice({ type: "error", text: error.message });
     } else {
-      setNotice(
-        item.published
+      setNotice({
+        type: "success",
+        text: item.published
           ? "Announcement moved to draft."
-          : "Announcement published."
-      );
-      await loadAnnouncements(activeInstitutionId);
+          : "Announcement published.",
+      });
+      await loadAnnouncements(selectedInstitutionId);
+    }
+  }
+
+  async function handleDelete(item: Announcement) {
+    if (!supabase || !selectedInstitutionId) return;
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${item.title}"? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    const { error } = await supabase
+      .from("announcements")
+      .delete()
+      .eq("id", item.id)
+      .eq("institution_id", selectedInstitutionId);
+
+    if (error) {
+      setNotice({ type: "error", text: error.message });
+    } else {
+      if (editingId === item.id) resetForm();
+      setNotice({ type: "success", text: "Announcement deleted." });
+      await loadAnnouncements(selectedInstitutionId);
     }
   }
 
   const publishedCount = announcements.filter((a) => a.published).length;
   const draftCount = announcements.filter((a) => !a.published).length;
+
+  const hasActiveFilters = Boolean(
+    search.trim() || statusFilter !== "all" || audienceFilter !== "all"
+  );
+
+  const filteredAnnouncements = useMemo(() => {
+    const term = search.trim().toLowerCase();
+
+    return announcements.filter((item) => {
+      if (statusFilter === "published" && !item.published) return false;
+      if (statusFilter === "draft" && item.published) return false;
+      if (audienceFilter !== "all" && item.audience !== audienceFilter) {
+        return false;
+      }
+      if (!term) return true;
+      return (
+        item.title.toLowerCase().includes(term) ||
+        item.body.toLowerCase().includes(term) ||
+        item.audience.toLowerCase().includes(term)
+      );
+    });
+  }, [announcements, search, statusFilter, audienceFilter]);
 
   const formatAudienceLabel = (aud: string) => {
     if (aud === "all") return "Everyone";
@@ -839,8 +1091,8 @@ export default function AnnouncementsPage() {
           </div>
           <h1 className="za-title">Announcements</h1>
           <p className="za-subtitle">
-            Draft, publish, and broadcast official college notices to students,
-            teachers, and parents.
+            Draft, publish, edit, and broadcast official college notices to
+            students, teachers, and parents.
           </p>
         </div>
 
@@ -868,11 +1120,14 @@ export default function AnnouncementsPage() {
 
       {/* NOTICE BANNER */}
       {notice && (
-        <div role="status" className="za-notice">
-          <span>{notice}</span>
+        <div
+          role={notice.type === "error" ? "alert" : "status"}
+          className={`za-notice ${notice.type}`}
+        >
+          <span>{notice.text}</span>
           <button
             type="button"
-            onClick={() => setNotice("")}
+            onClick={() => setNotice(null)}
             className="za-notice-close"
             aria-label="Dismiss notice"
           >
@@ -948,13 +1203,24 @@ export default function AnnouncementsPage() {
         </div>
       </section>
 
-      {/* CREATE ANNOUNCEMENT CARD */}
+      {/* CREATE / EDIT ANNOUNCEMENT CARD */}
       <section className="za-form-card">
-        <h2 className="za-panel-title">Create Announcement</h2>
-        <p className="za-panel-subtitle">
-          Compose a new college announcement and save it as a draft before
-          publishing.
-        </p>
+        <div className="za-form-head">
+          <div>
+            <h2 className="za-panel-title">
+              {editingId ? "Edit Announcement" : "Create Announcement"}
+            </h2>
+            <p className="za-panel-subtitle">
+              {editingId
+                ? "Update the notice details below and save your changes."
+                : "Compose a new college announcement to save as a draft or publish immediately."}
+            </p>
+          </div>
+
+          {editingId && (
+            <span className="za-editing-badge">EDITING NOTICE</span>
+          )}
+        </div>
 
         <form onSubmit={handleSubmit} className="za-form-grid">
           <div>
@@ -994,26 +1260,43 @@ export default function AnnouncementsPage() {
             />
           </div>
 
-          <div className="za-full-span">
+          <div className="za-full-span za-form-actions">
             <button
               type="submit"
               disabled={saving || !selectedInstitutionId}
               className="za-btn-primary"
             >
-              <svg
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.3"
-                aria-hidden="true"
-              >
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-              {saving ? "Saving..." : "Save Announcement as Draft"}
+              {saving
+                ? "Saving..."
+                : editingId
+                  ? "Save Changes"
+                  : "Save as Draft"}
             </button>
+
+            <button
+              type="button"
+              disabled={saving || !selectedInstitutionId}
+              onClick={() => void saveAnnouncement(true)}
+              className="za-btn-green"
+            >
+              {saving
+                ? "Saving..."
+                : editingId
+                  ? "Save & Publish"
+                  : "Publish Immediately"}
+            </button>
+
+            {editingId && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={resetForm}
+                className="za-btn-draft"
+                style={{ minHeight: 46, padding: "0 20px" }}
+              >
+                Cancel Edit
+              </button>
+            )}
           </div>
         </form>
       </section>
@@ -1021,19 +1304,79 @@ export default function AnnouncementsPage() {
       {/* ANNOUNCEMENT LIST CARD */}
       <section className="za-list-card">
         <div className="za-list-head">
-          <h2 className="za-panel-title">Announcement List</h2>
-          <p className="za-panel-subtitle">
-            All drafted and published announcements in {institutionName}.
-          </p>
+          <div className="za-list-head-top">
+            <div>
+              <h2 className="za-panel-title">Announcement List</h2>
+              <p className="za-panel-subtitle">
+                Showing {filteredAnnouncements.length} of {announcements.length}{" "}
+                announcements in {institutionName}.
+              </p>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setStatusFilter("all");
+                  setAudienceFilter("all");
+                }}
+                className="za-reset-link"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
+
+          <div className="za-filter-grid">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search title or message..."
+              className="za-input"
+            />
+
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(
+                  e.target.value as "all" | "published" | "draft"
+                )
+              }
+              className="za-select"
+              aria-label="Filter by status"
+            >
+              <option value="all">All Statuses</option>
+              <option value="published">Published Only</option>
+              <option value="draft">Drafts Only</option>
+            </select>
+
+            <select
+              value={audienceFilter}
+              onChange={(e) => setAudienceFilter(e.target.value)}
+              className="za-select"
+              aria-label="Filter by audience"
+            >
+              <option value="all">All Audiences</option>
+              <option value="students">Students</option>
+              <option value="teachers">Teachers</option>
+              <option value="parents">Parents</option>
+            </select>
+          </div>
         </div>
 
         {loading ? (
           <p className="za-empty-msg">Loading announcements...</p>
-        ) : announcements.length === 0 ? (
-          <p className="za-empty-msg">No announcements created yet.</p>
+        ) : filteredAnnouncements.length === 0 ? (
+          <p className="za-empty-msg">
+            {hasActiveFilters
+              ? "No announcements match your search or filters."
+              : "No announcements created yet."}
+          </p>
         ) : (
           <div className="za-cards-stack">
-            {announcements.map((item) => (
+            {filteredAnnouncements.map((item) => (
               <article key={item.id} className="za-item">
                 <div className="za-item-top">
                   <h3 className="za-item-title">{item.title}</h3>
@@ -1059,15 +1402,33 @@ export default function AnnouncementsPage() {
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    className={
-                      item.published ? "za-btn-draft" : "za-btn-publish"
-                    }
-                    onClick={() => void togglePublished(item)}
-                  >
-                    {item.published ? "Move to Draft" : "Publish"}
-                  </button>
+                  <div className="za-item-actions">
+                    <button
+                      type="button"
+                      className={
+                        item.published ? "za-btn-draft" : "za-btn-publish"
+                      }
+                      onClick={() => void togglePublished(item)}
+                    >
+                      {item.published ? "Move to Draft" : "Publish"}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="za-btn-edit"
+                      onClick={() => startEdit(item)}
+                    >
+                      Edit
+                    </button>
+
+                    <button
+                      type="button"
+                      className="za-btn-delete"
+                      onClick={() => void handleDelete(item)}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}
