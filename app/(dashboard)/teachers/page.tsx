@@ -102,15 +102,27 @@ const formatSalary = (salary: number | null) =>
     ? `Rs. ${salary.toLocaleString("en-PK")}`
     : "-";
 
+// Parse YYYY-MM-DD in local time to prevent UTC timezone day-shift bugs
 const formatJoiningDate = (value: string | null) => {
   if (!value) return "-";
-  const parsed = new Date(value);
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim());
+  const parsed = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
   return parsed.toLocaleDateString("en-PK", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
+};
+
+const escapeCsvCell = (value: string | number | null | undefined) => {
+  const str = value === null || value === undefined ? "" : String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
 };
 
 const getNextMonthLabel = () => {
@@ -349,6 +361,11 @@ const ZAMORA_TEACHERS_CSS = `
   .zt-btn-secondary:hover:not(:disabled) {
     border-color: #c5a05d;
     background: #fff9ec;
+  }
+
+  .zt-btn-secondary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
   .zt-btn-gold-outline {
@@ -641,12 +658,26 @@ const ZAMORA_TEACHERS_CSS = `
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 10px;
     margin-top: 11px;
     padding-top: 11px;
     border-top: 1px solid #f0e9dc;
     color: #85899b;
     font-size: 12px;
+  }
+
+  .zt-toolbar-meta-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .zt-toolbar-meta-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
   }
 
   .zt-status {
@@ -1268,6 +1299,11 @@ export default function TeachersPage() {
 
   async function handleInstitutionSwitch(newInstitutionId: string) {
     setSelectedInstitutionId(newInstitutionId);
+    setModalOpen(false);
+    setSalaryModalOpen(false);
+    setEditingTeacher(null);
+    setForm(EMPTY_FORM);
+    setSalaryModalError(null);
     setSuccess(null);
     setError(null);
     await fetchTeachersForInstitution(newInstitutionId);
@@ -1404,6 +1440,59 @@ export default function TeachersPage() {
       ),
     [eligibleSalaryTeachers]
   );
+
+  const handleExportCsv = () => {
+    if (filteredTeachers.length === 0) return;
+
+    const headers = [
+      "Employee No",
+      "Full Name",
+      "Username",
+      "Designation",
+      "Qualification",
+      "Gender",
+      "Phone",
+      "Email",
+      "Joining Date",
+      "Salary (PKR)",
+      "Status",
+      "Address",
+    ];
+
+    const rows = filteredTeachers.map((t) =>
+      [
+        t.employee_no,
+        t.full_name,
+        t.username ?? "",
+        t.designation ?? "",
+        t.qualification ?? "",
+        t.gender ?? "",
+        t.phone ?? "",
+        t.email ?? "",
+        t.joining_date ?? "",
+        t.salary ?? "",
+        t.status ?? "",
+        t.address ?? "",
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    );
+
+    const csvContent = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+
+    const now = new Date();
+    const dateStamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `teachers-directory-${dateStamp}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   const openGenerateSalariesModal = () => {
     setSalaryMonthLabel(getNextMonthLabel());
@@ -1596,24 +1685,13 @@ export default function TeachersPage() {
     setError(null);
     setSuccess(null);
 
-    const client = supabase;
-
-    if (!client) {
+    if (!supabase) {
       setError(SUPABASE_UNAVAILABLE_ERROR);
       setSaving(false);
       return;
     }
 
-    const auth = await verifyAdmin();
-    if (!auth) {
-      setSaving(false);
-      return;
-    }
-
-    const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
-    if (!activeInstitutionId) {
+    if (!selectedInstitutionId) {
       setError("Please select an institution before saving a teacher.");
       setSaving(false);
       return;
@@ -1664,7 +1742,7 @@ export default function TeachersPage() {
       salary: nullableNumber(form.salary),
       status: nullableText(form.status) ?? "active",
       photo_url: form.photo_url || null,
-      institution_id: activeInstitutionId,
+      institution_id: selectedInstitutionId,
     };
 
     if (!payload.employee_no || !payload.full_name) {
@@ -1763,7 +1841,7 @@ export default function TeachersPage() {
     setEditingTeacher(null);
     setForm(EMPTY_FORM);
 
-    await fetchTeachersForInstitution(activeInstitutionId);
+    await fetchTeachersForInstitution(selectedInstitutionId);
   };
 
   const handleDelete = async (teacher: Teacher) => {
@@ -1776,29 +1854,21 @@ export default function TeachersPage() {
     setError(null);
     setSuccess(null);
 
-    const client = supabase;
-
-    if (!client) {
+    if (!supabase) {
       setError(SUPABASE_UNAVAILABLE_ERROR);
       return;
     }
 
-    const auth = await verifyAdmin();
-    if (!auth) return;
-
-    const activeInstitutionId =
-      auth.role === "admin" ? auth.institutionId : selectedInstitutionId;
-
-    if (!activeInstitutionId) {
+    if (!selectedInstitutionId) {
       setError("Institution context missing.");
       return;
     }
 
-    const { error: deleteError } = await client
+    const { error: deleteError } = await supabase
       .from("teachers")
       .delete()
       .eq("id", teacher.id)
-      .eq("institution_id", activeInstitutionId);
+      .eq("institution_id", selectedInstitutionId);
 
     if (deleteError) {
       setError(deleteError.message);
@@ -1806,7 +1876,7 @@ export default function TeachersPage() {
     }
 
     setSuccess(`Deleted ${teacher.full_name} from records.`);
-    await fetchTeachersForInstitution(activeInstitutionId);
+    await fetchTeachersForInstitution(selectedInstitutionId);
   };
 
   const renderStatus = (status: string | null) => {
@@ -2060,23 +2130,45 @@ export default function TeachersPage() {
         </div>
 
         <div className="zt-toolbar-meta">
-          <span>
-            Showing <strong>{loading ? "-" : filteredTeachers.length}</strong>{" "}
-            of <strong>{loading ? "-" : teachers.length}</strong> teachers
-          </span>
+          <div className="zt-toolbar-meta-left">
+            <span>
+              Showing <strong>{loading ? "-" : filteredTeachers.length}</strong>{" "}
+              of <strong>{loading ? "-" : teachers.length}</strong> teachers
+            </span>
+            {!loading && eligibleSalaryTotal > 0 && (
+              <span>
+                Active Monthly Payroll:{" "}
+                <strong>
+                  Rs. {eligibleSalaryTotal.toLocaleString("en-PK")}
+                </strong>
+              </span>
+            )}
+          </div>
 
-          {(search || statusFilter !== "all") && (
+          <div className="zt-toolbar-meta-right">
+            {(search || statusFilter !== "all") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setStatusFilter("all");
+                }}
+                className="zt-alert-dismiss"
+              >
+                Reset filters
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => {
-                setSearch("");
-                setStatusFilter("all");
-              }}
-              className="zt-alert-dismiss"
+              onClick={handleExportCsv}
+              disabled={loading || filteredTeachers.length === 0}
+              className="zt-btn-secondary"
+              style={{ minHeight: 34, padding: "0 12px", fontSize: 12 }}
             >
-              Reset filters
+              Export CSV
             </button>
-          )}
+          </div>
         </div>
       </section>
 
