@@ -23,35 +23,47 @@ import {
   UserCog,
   FileCheck2,
   Receipt,
+  ShieldAlert,
+  LogOut,
 } from "lucide-react";
+
+type ModuleKey =
+  | "admissions"
+  | "fees"
+  | "attendance"
+  | "exams"
+  | "payroll"
+  | "messaging";
 
 type NavItem = {
   label: string;
   icon: typeof LayoutDashboard;
   href: string;
+  moduleKey?: ModuleKey;
 };
 
 const nav: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard, href: "/" },
-  { label: "Students", icon: GraduationCap, href: "/students" },
+  { label: "Students", icon: GraduationCap, href: "/students", moduleKey: "admissions" },
   {
     label: "Student Applications",
     icon: FileCheck2,
     href: "/admin/applications",
+    moduleKey: "admissions",
   },
-  { label: "Teachers", icon: Users, href: "/teachers" },
+  { label: "Teachers", icon: Users, href: "/teachers", moduleKey: "payroll" },
   { label: "Login Accounts", icon: UserCog, href: "/login-accounts" },
   { label: "Classes & Subjects", icon: BookOpen, href: "/classes" },
-  { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
-  { label: "Fees", icon: Wallet, href: "/fees" },
-  { label: "Fee Reports", icon: FileText, href: "/fees/reports" },
-  { label: "Expenses", icon: Receipt, href: "/expenses" },
-  { label: "Examinations", icon: ClipboardList, href: "/examinations" },
-  { label: "Exam Results", icon: ClipboardList, href: "/results" },
+  { label: "Attendance", icon: CalendarCheck, href: "/attendance", moduleKey: "attendance" },
+  { label: "Fees", icon: Wallet, href: "/fees", moduleKey: "fees" },
+  { label: "Fee Reports", icon: FileText, href: "/fees/reports", moduleKey: "fees" },
+  { label: "Expenses", icon: Receipt, href: "/expenses", moduleKey: "fees" },
+  { label: "Examinations", icon: ClipboardList, href: "/examinations", moduleKey: "exams" },
+  { label: "Exam Results", icon: ClipboardList, href: "/results", moduleKey: "exams" },
   { label: "Announcements", icon: Bell, href: "/announcements" },
   { label: "Homework", icon: FileText, href: "/homework" },
   { label: "Timetable", icon: CalendarCheck, href: "/timetable" },
-  { label: "Messages", icon: MessageSquare, href: "/messages" },
+  { label: "Messages", icon: MessageSquare, href: "/messages", moduleKey: "messaging" },
 ];
 
 const SIDEBAR_CSS = `
@@ -199,7 +211,7 @@ const SIDEBAR_CSS = `
     align-items: center;
     gap: 10px;
     padding: 10px 12px;
-    margin-bottom: 16px;
+    margin-bottom: 12px;
     border: 1px solid #e6dccb;
     border-radius: 14px;
     background: #ffffff;
@@ -242,6 +254,18 @@ const SIDEBAR_CSS = `
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .zamora-grace-pill {
+    margin-bottom: 12px;
+    padding: 8px 10px;
+    border: 1px solid #f0d394;
+    border-radius: 10px;
+    background: #fff7e6;
+    color: #8c5a08;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.4;
   }
 
   .zamora-global-sidebar .nav-caption {
@@ -401,49 +425,106 @@ const SIDEBAR_CSS = `
     font-size: 11px;
   }
 
+  /* SUSPENDED / EXPIRED CAMPUS OVERLAY */
+  .zamora-suspended-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: linear-gradient(180deg, rgba(43, 33, 21, 0.92), rgba(43, 33, 21, 0.97));
+    backdrop-filter: blur(6px);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  .zamora-suspended-card {
+    width: 100%;
+    max-width: 460px;
+    padding: 32px 26px;
+    border: 1px solid #e6dccb;
+    border-radius: 20px;
+    background: #fffdf9;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  }
+
   @media print {
     .zamora-global-sidebar,
     .zamora-global-scrim,
-    .zamora-mobile-fab {
+    .zamora-mobile-fab,
+    .zamora-suspended-overlay {
       display: none !important;
     }
   }
 `;
+
+const ALL_MODULE_KEYS: ModuleKey[] = [
+  "admissions",
+  "fees",
+  "attendance",
+  "exams",
+  "payroll",
+  "messaging",
+];
+
+function getDaysUntil(dateStr: string | null): number | null {
+  if (!dateStr) return null;
+  const end = new Date(dateStr);
+  if (Number.isNaN(end.getTime())) return null;
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  end.setHours(0, 0, 0, 0);
+  return Math.ceil((end.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+}
 
 export default function Sidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userName, setUserName] = useState("ZAMORA Admin");
+  const [userRole, setUserRole] = useState<string>("admin");
   const [institutionName, setInstitutionName] = useState("ZAMORA Workspace");
   const [institutionSubtitle, setInstitutionSubtitle] = useState("Institution Portal");
   const [institutionLogoUrl, setInstitutionLogoUrl] = useState<string | null>(null);
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [pendingApplications, setPendingApplications] = useState(0);
 
+  // Agreement enforcement state
+  const [enabledModules, setEnabledModules] = useState<string[]>(ALL_MODULE_KEYS);
+  const [campusStatus, setCampusStatus] = useState<string>("active");
+  const [suspensionReason, setSuspensionReason] = useState<string | null>(null);
+  const [contractEndDate, setContractEndDate] = useState<string | null>(null);
+
   useEffect(() => {
     let active = true;
 
     async function loadMeta() {
       if (!supabase) return;
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (!user || !active) return;
 
       const { data: profile } = await supabase
         .from("profiles")
-        .select("full_name, institution_id")
+        .select("full_name, role, institution_id")
         .eq("id", user.id)
         .maybeSingle();
 
       if (!profile || !active) return;
       setUserName(profile.full_name || "Institution Admin");
+      setUserRole(profile.role || "admin");
 
       if (profile.institution_id) {
         const [{ data: inst }, { count: unread }, { count: pending }] =
           await Promise.all([
             supabase
               .from("institutions")
-              .select("name, code, logo_url")
+              .select(
+                "name, code, logo_url, status, enabled_modules, suspension_reason, contract_end_date"
+              )
               .eq("id", profile.institution_id)
               .maybeSingle(),
             supabase
@@ -463,23 +544,121 @@ export default function Sidebar() {
           setInstitutionName(inst.name || "ZAMORA Institution");
           setInstitutionSubtitle(inst.code || "School Management");
           setInstitutionLogoUrl(inst.logo_url || null);
+          setCampusStatus(inst.status || "active");
+          setSuspensionReason(inst.suspension_reason || null);
+          setContractEndDate(inst.contract_end_date || null);
+          if (Array.isArray(inst.enabled_modules)) {
+            setEnabledModules(inst.enabled_modules.map((m: unknown) => String(m)));
+          }
         }
         setUnreadMessages(unread ?? 0);
         setPendingApplications(pending ?? 0);
       }
     }
 
-    loadMeta();
+    void loadMeta();
     return () => {
       active = false;
     };
   }, []);
 
+  async function handleSignOut() {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    router.replace("/login");
+  }
+
   const firstName = userName.trim().split(/\s+/)[0] || "Admin";
+  const isBlocked =
+    userRole !== "platform_owner" &&
+    (campusStatus === "suspended" || campusStatus === "expired");
+  const isGrace = userRole !== "platform_owner" && campusStatus === "grace";
+  const daysLeft = getDaysUntil(contractEndDate);
+  const expiringSoon =
+    userRole !== "platform_owner" &&
+    daysLeft !== null &&
+    daysLeft >= 0 &&
+    daysLeft <= 30;
+
+  const visibleNav = nav.filter((item) => {
+    if (userRole === "platform_owner") return true;
+    if (!item.moduleKey) return true;
+    return enabledModules.includes(item.moduleKey);
+  });
 
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: SIDEBAR_CSS }} />
+
+      {isBlocked && (
+        <div className="zamora-suspended-overlay" role="alertdialog" aria-modal="true">
+          <div className="zamora-suspended-card">
+            <div
+              style={{
+                width: 56,
+                height: 56,
+                margin: "0 auto 14px",
+                borderRadius: 16,
+                background: "#fff1f2",
+                border: "1px solid #f4c7cb",
+                color: "#b42318",
+                display: "grid",
+                placeItems: "center",
+              }}
+            >
+              <ShieldAlert size={28} />
+            </div>
+            <h2 style={{ margin: "0 0 8px", fontSize: 22, fontWeight: 800, color: "#2b2115" }}>
+              {campusStatus === "expired"
+                ? "Agreement Expired"
+                : "Account Suspended"}
+            </h2>
+            <p style={{ margin: "0 0 12px", fontSize: 13.5, color: "#6d5c46", lineHeight: 1.55 }}>
+              {suspensionReason ||
+                "Access to this campus portal is temporarily paused due to pending dues or agreement renewal."}
+            </p>
+            <p style={{ margin: "0 0 20px", fontSize: 12.5, color: "#8f6d34", fontWeight: 700 }}>
+              Support: Mon–Sat, 9:00 AM – 5:00 PM
+            </p>
+            <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+              <a
+                href="mailto:muhammadshayank06@gmail.com"
+                style={{
+                  padding: "10px 18px",
+                  borderRadius: 10,
+                  background: "linear-gradient(135deg, #c59b43 0%, #9f782d 100%)",
+                  color: "#ffffff",
+                  fontSize: 13,
+                  fontWeight: 700,
+                  textDecoration: "none",
+                }}
+              >
+                Contact Support
+              </a>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "10px 16px",
+                  borderRadius: 10,
+                  border: "1px solid #dccfb8",
+                  background: "#faf6ed",
+                  color: "#4a3b28",
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <LogOut size={15} /> Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <button
         className="zamora-mobile-fab"
@@ -535,10 +714,16 @@ export default function Sidebar() {
           <ChevronDown size={16} />
         </div>
 
+        {isGrace && (
+          <div className="zamora-grace-pill">
+            Payment due reminder: Please clear dues to avoid service interruption.
+          </div>
+        )}
+
         <p className="nav-caption">MAIN WORKSPACE</p>
 
         <nav>
-          {nav.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const isSelected =
               pathname === item.href ||
@@ -584,7 +769,10 @@ export default function Sidebar() {
               <Bell size={17} />
             </div>
             <b>Need help?</b>
-            <p>Contact your ZAMORA administrator for support.</p>
+            <p>
+              Support: Mon–Sat, 9:00 AM – 5:00 PM
+              {expiringSoon ? ` • Agreement renews in ${daysLeft}d` : ""}
+            </p>
             <a href="mailto:muhammadshayank06@gmail.com">Get support ↗</a>
           </div>
 
@@ -594,7 +782,9 @@ export default function Sidebar() {
             </div>
             <div className="profile-copy">
               <b>{userName}</b>
-              <small>Administrator</small>
+              <small>
+                {userRole === "platform_owner" ? "Platform Owner" : "Administrator"}
+              </small>
             </div>
             <MoreHorizontal size={19} />
           </div>
