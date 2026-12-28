@@ -44,10 +44,28 @@ import {
   TrendingUp,
 } from "lucide-react";
 
+type ModuleKey =
+  | "students"
+  | "applications"
+  | "teachers"
+  | "login_accounts"
+  | "classes"
+  | "attendance"
+  | "fees"
+  | "fee_reports"
+  | "expenses"
+  | "examinations"
+  | "results"
+  | "announcements"
+  | "homework"
+  | "timetable"
+  | "messages";
+
 type NavItem = {
   label: string;
   icon: typeof LayoutDashboard;
   href?: string;
+  moduleKey?: ModuleKey;
 };
 
 type AttendanceDay = {
@@ -68,25 +86,26 @@ type RecentActivity = {
 
 const nav: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard },
-  { label: "Students", icon: GraduationCap, href: "/students" },
+  { label: "Students", icon: GraduationCap, href: "/students", moduleKey: "students" },
   {
     label: "Student Applications",
     icon: FileCheck2,
     href: "/admin/applications",
+    moduleKey: "applications",
   },
-  { label: "Teachers", icon: Users, href: "/teachers" },
-  { label: "Login Accounts", icon: UserCog, href: "/login-accounts" },
-  { label: "Classes & Subjects", icon: BookOpen, href: "/classes" },
-  { label: "Attendance", icon: CalendarCheck, href: "/attendance" },
-  { label: "Fees", icon: Wallet, href: "/fees" },
-  { label: "Fee Reports", icon: FileText, href: "/fees/reports" },
-  { label: "Expenses", icon: Receipt, href: "/expenses" },
-  { label: "Examinations", icon: ClipboardList, href: "/examinations" },
-  { label: "Exam Results", icon: ClipboardList, href: "/results" },
-  { label: "Announcements", icon: Bell, href: "/announcements" },
-  { label: "Homework", icon: FileText, href: "/homework" },
-  { label: "Timetable", icon: CalendarCheck, href: "/timetable" },
-  { label: "Messages", icon: MessageSquare, href: "/messages" },
+  { label: "Teachers", icon: Users, href: "/teachers", moduleKey: "teachers" },
+  { label: "Login Accounts", icon: UserCog, href: "/login-accounts", moduleKey: "login_accounts" },
+  { label: "Classes & Subjects", icon: BookOpen, href: "/classes", moduleKey: "classes" },
+  { label: "Attendance", icon: CalendarCheck, href: "/attendance", moduleKey: "attendance" },
+  { label: "Fees", icon: Wallet, href: "/fees", moduleKey: "fees" },
+  { label: "Fee Reports", icon: FileText, href: "/fees/reports", moduleKey: "fee_reports" },
+  { label: "Expenses", icon: Receipt, href: "/expenses", moduleKey: "expenses" },
+  { label: "Examinations", icon: ClipboardList, href: "/examinations", moduleKey: "examinations" },
+  { label: "Exam Results", icon: ClipboardList, href: "/results", moduleKey: "results" },
+  { label: "Announcements", icon: Bell, href: "/announcements", moduleKey: "announcements" },
+  { label: "Homework", icon: FileText, href: "/homework", moduleKey: "homework" },
+  { label: "Timetable", icon: CalendarCheck, href: "/timetable", moduleKey: "timetable" },
+  { label: "Messages", icon: MessageSquare, href: "/messages", moduleKey: "messages" },
 ];
 
 const ZAMORA_DASHBOARD_CSS = `
@@ -1821,6 +1840,8 @@ export default function Home() {
   const [institutionLogoUrl, setInstitutionLogoUrl] = useState<string | null>(
     null
   );
+  const [enabledModules, setEnabledModules] = useState<string[]>([]);
+  const [modulesLoaded, setModulesLoaded] = useState(false);
 
   // Universal Student & Teacher Search Directory & Selected Master Modals
   const [allStudents, setAllStudents] = useState<MasterStudentProfile[]>([]);
@@ -1976,7 +1997,7 @@ export default function Home() {
         ] = await Promise.all([
           supabase
             .from("institutions")
-            .select("name, code, status, logo_url")
+            .select("name, code, status, logo_url, enabled_modules")
             .eq("id", scopedInstitutionId)
             .maybeSingle(),
           supabase
@@ -2071,6 +2092,14 @@ export default function Home() {
           setInstitutionName(instRes.data.name || "ZAMORA Institution");
           setInstitutionSubtitle(instRes.data.code || "School Management");
           setInstitutionLogoUrl(instRes.data.logo_url || null);
+          if (Array.isArray(instRes.data.enabled_modules)) {
+            setEnabledModules(
+              instRes.data.enabled_modules.map((m: unknown) => String(m))
+            );
+          } else {
+            setEnabledModules([]);
+          }
+          setModulesLoaded(true);
         }
 
         let anyQueryError = false;
@@ -2680,6 +2709,12 @@ export default function Home() {
     unreadMessages > 0 ||
     attendanceToday === "No data";
 
+  const visibleNav = nav.filter((item) => {
+    if (!item.moduleKey) return true;
+    if (!modulesLoaded) return false;
+    return enabledModules.includes(item.moduleKey);
+  });
+
   return (
     <main className="shell zamora-shell">
       <style dangerouslySetInnerHTML={{ __html: ZAMORA_DASHBOARD_CSS }} />
@@ -2733,7 +2768,7 @@ export default function Home() {
         <p className="nav-caption">MAIN WORKSPACE</p>
 
         <nav>
-          {nav.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
 
             return (
