@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import ZamoraLogo from "../components/ZamoraLogo";
@@ -49,6 +49,8 @@ const DEFAULT_DEV_CONTACT: DeveloperContactInfo = {
   whatsappNumber: "923000000000",
   email: "developer@zamora.edu.pk",
 };
+
+const DEV_CONTACT_CACHE_KEY = "zamora_dev_contact_cache";
 
 type PortalChoice = "admin" | "teacher" | "student";
 type AccountRole = "owner" | "admin" | "teacher" | "student";
@@ -345,7 +347,19 @@ export default function ZamoraLoginPage() {
     useState<DeveloperContactInfo>(DEFAULT_DEV_CONTACT);
 
   const fetchPlatformContact = useCallback(async () => {
+    // 1. Hydrate from cache instantly if available
+    try {
+      const cached = localStorage.getItem(DEV_CONTACT_CACHE_KEY);
+      if (cached) {
+        setDevContact(JSON.parse(cached) as DeveloperContactInfo);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
     if (!supabase) return;
+
+    // 2. Refresh in background only when modal is opened
     const { data, error } = await supabase
       .from("platform_settings")
       .select(
@@ -366,7 +380,7 @@ export default function ZamoraLoginPage() {
         data.dev_whatsapp || phoneDisplay.replace(/[^0-9]/g, "")
       ).replace(/[^0-9]/g, "");
 
-      setDevContact({
+      const fresh: DeveloperContactInfo = {
         badge: data.dev_badge || DEFAULT_DEV_CONTACT.badge,
         title: data.dev_title || DEFAULT_DEV_CONTACT.title,
         name: data.dev_name || DEFAULT_DEV_CONTACT.name,
@@ -375,17 +389,32 @@ export default function ZamoraLoginPage() {
         phoneRaw,
         whatsappNumber,
         email: data.dev_email || DEFAULT_DEV_CONTACT.email,
-      });
+      };
+
+      setDevContact(fresh);
+      try {
+        localStorage.setItem(DEV_CONTACT_CACHE_KEY, JSON.stringify(fresh));
+      } catch {
+        // Ignore storage errors
+      }
     }
   }, []);
 
-  useEffect(() => {
-    router.prefetch("/");
-    router.prefetch("/owner");
-    router.prefetch("/teacher-dashboard");
-    router.prefetch("/student-dashboard");
-    void fetchPlatformContact();
-  }, [fetchPlatformContact, router]);
+  const handleSelectPortal = (portalId: PortalChoice) => {
+    setSelectedPortal(portalId);
+    setIdentifier("");
+    setPassword("");
+    setErrorMsg(null);
+
+    // Prefetch ONLY the route the user actually chose
+    if (portalId === "admin") {
+      router.prefetch("/");
+    } else if (portalId === "teacher") {
+      router.prefetch("/teacher-dashboard");
+    } else {
+      router.prefetch("/student-dashboard");
+    }
+  };
 
   const activePortal = selectedPortal
     ? PORTAL_CARDS.find((p) => p.id === selectedPortal)!
@@ -442,6 +471,7 @@ export default function ZamoraLoginPage() {
       }
     }
 
+    // Only fetch profiles when we genuinely don't have the institution_id or role yet
     if (authUserId && supabase && (!resolvedInstId || targetRole === "owner")) {
       const { data: prof } = await supabase
         .from("profiles")
@@ -464,12 +494,11 @@ export default function ZamoraLoginPage() {
 
     const targetRoute = getDashboardRoute(resolvedRole);
     router.replace(targetRoute);
-    router.refresh();
   }
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedPortal) return;
+    if (!selectedPortal || loading) return;
     setErrorMsg(null);
 
     const cleanId = identifier.trim();
@@ -584,7 +613,6 @@ export default function ZamoraLoginPage() {
           ? err.message
           : "Sign-in failed. Please verify your credentials.";
       setErrorMsg(msg);
-    } finally {
       setLoading(false);
     }
   }
@@ -911,12 +939,7 @@ export default function ZamoraLoginPage() {
                     key={portal.id}
                     type="button"
                     className="zamora-portal-btn"
-                    onClick={() => {
-                      setSelectedPortal(portal.id);
-                      setIdentifier("");
-                      setPassword("");
-                      setErrorMsg(null);
-                    }}
+                    onClick={() => handleSelectPortal(portal.id)}
                     style={{
                       width: "100%",
                       display: "flex",
