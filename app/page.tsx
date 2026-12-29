@@ -84,6 +84,45 @@ type RecentActivity = {
   createdAt: string;
 };
 
+type DashboardCache = {
+  userName: string;
+  institutionId: string;
+  institutionName: string;
+  institutionSubtitle: string;
+  institutionLogoUrl: string | null;
+  enabledModules: string[];
+};
+
+const DASHBOARD_CACHE_KEY = "zamora_dashboard_cache_v1";
+
+function readDashboardCache(): DashboardCache | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(DASHBOARD_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as DashboardCache) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDashboardCache(cache: DashboardCache) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DASHBOARD_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearDashboardCache() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(DASHBOARD_CACHE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 const nav: NavItem[] = [
   { label: "Overview", icon: LayoutDashboard },
   { label: "Students", icon: GraduationCap, href: "/students", moduleKey: "students" },
@@ -1878,6 +1917,20 @@ export default function Home() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string>("");
 
+  // Instant cache hydration (0ms) so Sidebar & Branding never wait on network
+  useEffect(() => {
+    const cached = readDashboardCache();
+    if (cached) {
+      setUserName(cached.userName);
+      setInstitutionId(cached.institutionId);
+      setInstitutionName(cached.institutionName);
+      setInstitutionSubtitle(cached.institutionSubtitle);
+      setInstitutionLogoUrl(cached.institutionLogoUrl);
+      setEnabledModules(cached.enabledModules);
+      setModulesLoaded(true);
+    }
+  }, []);
+
   const loadDashboardData = useCallback(
     async (isManualRefresh = false) => {
       if (!supabase) {
@@ -1890,18 +1943,11 @@ export default function Home() {
       }
 
       try {
-        // 1. Instant local session check (with one brief retry while login syncs)
-        let {
+        // 1. Instant local session check (no artificial sleep delay)
+        const {
           data: { session },
           error: authError,
         } = await supabase.auth.getSession();
-
-        if (!session?.user) {
-          await new Promise((r) => setTimeout(r, 250));
-          const retry = await supabase.auth.getSession();
-          session = retry.data.session;
-          authError = retry.error;
-        }
 
         const user = session?.user;
         if (authError || !user) {
@@ -1918,6 +1964,7 @@ export default function Home() {
 
         if (profileError || !profile) {
           await supabase.auth.signOut();
+          clearDashboardCache();
           router.replace("/login");
           return;
         }
@@ -1948,6 +1995,7 @@ export default function Home() {
 
         if (profile.role !== "admin" || !profile.institution_id) {
           await supabase.auth.signOut();
+          clearDashboardCache();
           router.replace("/login");
           return;
         }
@@ -1958,7 +2006,8 @@ export default function Home() {
           window.localStorage.setItem("zamora_role", "admin");
         }
 
-        setUserName(profile.full_name || "Institution Admin");
+        const resolvedUserName = profile.full_name || "Institution Admin";
+        setUserName(resolvedUserName);
         setInstitutionId(scopedInstitutionId);
 
         const today = new Date();
@@ -2084,22 +2133,33 @@ export default function Home() {
 
         if (instRes.data?.status === "suspended") {
           await supabase.auth.signOut();
+          clearDashboardCache();
           router.replace("/login");
           return;
         }
 
         if (instRes.data) {
-          setInstitutionName(instRes.data.name || "ZAMORA Institution");
-          setInstitutionSubtitle(instRes.data.code || "School Management");
-          setInstitutionLogoUrl(instRes.data.logo_url || null);
-          if (Array.isArray(instRes.data.enabled_modules)) {
-            setEnabledModules(
-              instRes.data.enabled_modules.map((m: unknown) => String(m))
-            );
-          } else {
-            setEnabledModules([]);
-          }
+          const freshName = instRes.data.name || "ZAMORA Institution";
+          const freshSubtitle = instRes.data.code || "School Management";
+          const freshLogo = instRes.data.logo_url || null;
+          const freshModules = Array.isArray(instRes.data.enabled_modules)
+            ? instRes.data.enabled_modules.map((m: unknown) => String(m))
+            : [];
+
+          setInstitutionName(freshName);
+          setInstitutionSubtitle(freshSubtitle);
+          setInstitutionLogoUrl(freshLogo);
+          setEnabledModules(freshModules);
           setModulesLoaded(true);
+
+          writeDashboardCache({
+            userName: resolvedUserName,
+            institutionId: scopedInstitutionId,
+            institutionName: freshName,
+            institutionSubtitle: freshSubtitle,
+            institutionLogoUrl: freshLogo,
+            enabledModules: freshModules,
+          });
         }
 
         let anyQueryError = false;
@@ -2562,6 +2622,7 @@ export default function Home() {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("zamora_role");
     }
+    clearDashboardCache();
 
     const { error } = await supabase.auth.signOut();
 
