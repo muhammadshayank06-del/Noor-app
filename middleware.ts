@@ -58,16 +58,29 @@ export async function middleware(request: NextRequest) {
     }
   );
 
+  // Use getSession() for fast local JWT check instead of a blocking network call on every route change
   const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    data: { session },
+  } = await supabase.auth.getSession();
 
-  if (!user && pathname !== "/login") {
+  if (!session && pathname !== "/login") {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  if (user && pathname === "/login") {
-    return NextResponse.redirect(new URL("/", request.url));
+  // If already logged in and visiting /login, redirect to the right dashboard
+  if (session && pathname === "/login") {
+    const role = (
+      session.user?.user_metadata?.role ||
+      session.user?.app_metadata?.role ||
+      ""
+    ).toLowerCase();
+
+    let target = "/";
+    if (role === "owner" || role === "platform_owner") target = "/owner";
+    else if (role === "teacher") target = "/teacher-dashboard";
+    else if (role === "student") target = "/student-dashboard";
+
+    return NextResponse.redirect(new URL(target, request.url));
   }
 
   return response;
