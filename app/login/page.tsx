@@ -51,9 +51,32 @@ const DEFAULT_DEV_CONTACT: DeveloperContactInfo = {
 };
 
 const DEV_CONTACT_CACHE_KEY = "zamora_dev_contact_cache";
+const USERNAME_EMAIL_CACHE_KEY = "zamora_username_email_map_v1";
 
 type PortalChoice = "admin" | "teacher" | "student";
 type AccountRole = "owner" | "admin" | "teacher" | "student";
+
+function getCachedAuthEmail(role: string, username: string): string | null {
+  try {
+    const raw = localStorage.getItem(USERNAME_EMAIL_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, string>;
+    return map[`${role}:${username.toLowerCase()}`] || null;
+  } catch {
+    return null;
+  }
+}
+
+function setCachedAuthEmail(role: string, username: string, email: string) {
+  try {
+    const raw = localStorage.getItem(USERNAME_EMAIL_CACHE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    map[`${role}:${username.toLowerCase()}`] = email;
+    localStorage.setItem(USERNAME_EMAIL_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 const PORTAL_CARDS: {
   id: PortalChoice;
@@ -347,7 +370,6 @@ export default function ZamoraLoginPage() {
     useState<DeveloperContactInfo>(DEFAULT_DEV_CONTACT);
 
   const fetchPlatformContact = useCallback(async () => {
-    // 1. Hydrate from cache instantly if available
     try {
       const cached = localStorage.getItem(DEV_CONTACT_CACHE_KEY);
       if (cached) {
@@ -359,7 +381,6 @@ export default function ZamoraLoginPage() {
 
     if (!supabase) return;
 
-    // 2. Refresh in background only when modal is opened
     const { data, error } = await supabase
       .from("platform_settings")
       .select(
@@ -424,14 +445,10 @@ export default function ZamoraLoginPage() {
     "Hello! I visited the ZAMORA ERP login portal and would like to inquire about Sponsorship / Advertisement."
   )}`;
 
-  async function saveSessionAndGo(
+  function saveSessionAndGoFast(
     targetRole: AccountRole,
-    record?: Record<string, unknown> | null,
-    authUserId?: string | null
+    record?: Record<string, unknown> | null
   ) {
-    let resolvedRole: string = targetRole;
-    let resolvedInstId: string | null = null;
-
     if (record) {
       localStorage.setItem("zamora_user", JSON.stringify(record));
 
@@ -441,7 +458,7 @@ export default function ZamoraLoginPage() {
           : record.institution_id;
 
       if (instId) {
-        resolvedInstId = String(instId);
+        const resolvedInstId = String(instId);
         localStorage.setItem("zamora_institution_id", resolvedInstId);
         localStorage.setItem("institution_id", resolvedInstId);
       }
@@ -471,29 +488,10 @@ export default function ZamoraLoginPage() {
       }
     }
 
-    // Only fetch profiles when we genuinely don't have the institution_id or role yet
-    if (authUserId && supabase && (!resolvedInstId || targetRole === "owner")) {
-      const { data: prof } = await supabase
-        .from("profiles")
-        .select("institution_id, role")
-        .eq("id", authUserId)
-        .maybeSingle();
+    localStorage.setItem("zamora_role", targetRole);
+    localStorage.setItem("role", targetRole);
 
-      if (prof?.institution_id) {
-        localStorage.setItem("zamora_institution_id", prof.institution_id);
-        localStorage.setItem("institution_id", prof.institution_id);
-      }
-
-      if (prof?.role) {
-        resolvedRole = prof.role;
-      }
-    }
-
-    localStorage.setItem("zamora_role", resolvedRole);
-    localStorage.setItem("role", resolvedRole);
-
-    const targetRoute = getDashboardRoute(resolvedRole);
-    router.replace(targetRoute);
+    router.replace(getDashboardRoute(targetRole));
   }
 
   async function handleSignIn(e: React.FormEvent) {
@@ -523,6 +521,7 @@ export default function ZamoraLoginPage() {
     setLoading(true);
 
     try {
+      // FAST PATH 1: Direct Owner email login (1 single request!)
       if (selectedPortal === "admin" && cleanId.includes("@")) {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanId,
@@ -533,16 +532,35 @@ export default function ZamoraLoginPage() {
           throw new Error(error?.message || "Invalid Owner email or password.");
         }
 
-        await saveSessionAndGo(
-          "owner",
-          { id: data.user.id, email: data.user.email },
-          data.user.id
-        );
+        saveSessionAndGoFast("owner", {
+          id: data.user.id,
+          email: data.user.email,
+        });
         return;
       }
 
       const targetRole: AccountRole = selectedPortal;
 
+      // FAST PATH 2: Cached username -> email (skips RPC completely = 1 single request!)
+      const cachedEmail = getCachedAuthEmail(targetRole, cleanId);
+      if (cachedEmail) {
+        const { data: authData, error: authErr } =
+          await supabase.auth.signInWithPassword({
+            email: cachedEmail,
+            password: cleanPass,
+          });
+
+        if (!authErr && authData.user) {
+          saveSessionAndGoFast(targetRole, {
+            id: authData.user.id,
+            email: authData.user.email,
+            username: cleanId,
+          });
+          return;
+        }
+      }
+
+      // FALLBACK: First-time login on this device -> call RPC once and cache the email
       const { data: rpcRes, error: rpcErr } = await supabase.rpc(
         "zamora_portal_login",
         {
@@ -557,9 +575,10 @@ export default function ZamoraLoginPage() {
       }
 
       if (rpcRes && rpcRes.try_auth_email) {
+        const resolvedEmail = String(rpcRes.try_auth_email);
         const { data: authData, error: authErr } =
           await supabase.auth.signInWithPassword({
-            email: String(rpcRes.try_auth_email),
+            email: resolvedEmail,
             password: cleanPass,
           });
 
@@ -575,25 +594,23 @@ export default function ZamoraLoginPage() {
           );
         }
 
+        // Cache for instant <1s future logins on this device
+        setCachedAuthEmail(targetRole, cleanId, resolvedEmail);
+
         const rec = (rpcRes.record as Record<string, unknown>) || {};
-        await saveSessionAndGo(
-          targetRole,
-          {
-            ...rec,
-            id: authData.user.id,
-            email: authData.user.email,
-            username: cleanId,
-          },
-          authData.user.id
-        );
+        saveSessionAndGoFast(targetRole, {
+          ...rec,
+          id: authData.user.id,
+          email: authData.user.email,
+          username: cleanId,
+        });
         return;
       }
 
       if (rpcRes && rpcRes.ok) {
-        await saveSessionAndGo(
+        saveSessionAndGoFast(
           targetRole,
-          rpcRes.record as Record<string, unknown>,
-          null
+          rpcRes.record as Record<string, unknown>
         );
         return;
       }
@@ -666,7 +683,6 @@ export default function ZamoraLoginPage() {
             overflow: "hidden",
           }}
         >
-          {/* Decorative Luxury Rings */}
           <div
             style={{
               position: "absolute",
