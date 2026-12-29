@@ -56,22 +56,40 @@ const USERNAME_EMAIL_CACHE_KEY = "zamora_username_email_map_v1";
 type PortalChoice = "admin" | "teacher" | "student";
 type AccountRole = "owner" | "admin" | "teacher" | "student";
 
-function getCachedAuthEmail(role: string, username: string): string | null {
+type CachedLoginEntry = {
+  email: string;
+  record?: Record<string, unknown>;
+};
+
+function getCachedLoginEntry(
+  role: string,
+  username: string
+): CachedLoginEntry | null {
   try {
     const raw = localStorage.getItem(USERNAME_EMAIL_CACHE_KEY);
     if (!raw) return null;
-    const map = JSON.parse(raw) as Record<string, string>;
-    return map[`${role}:${username.toLowerCase()}`] || null;
+    const map = JSON.parse(raw) as Record<string, string | CachedLoginEntry>;
+    const val = map[`${role}:${username.toLowerCase()}`];
+    if (!val) return null;
+    if (typeof val === "string") return { email: val };
+    return val;
   } catch {
     return null;
   }
 }
 
-function setCachedAuthEmail(role: string, username: string, email: string) {
+function setCachedLoginEntry(
+  role: string,
+  username: string,
+  email: string,
+  record?: Record<string, unknown>
+) {
   try {
     const raw = localStorage.getItem(USERNAME_EMAIL_CACHE_KEY);
-    const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    map[`${role}:${username.toLowerCase()}`] = email;
+    const map = raw
+      ? (JSON.parse(raw) as Record<string, string | CachedLoginEntry>)
+      : {};
+    map[`${role}:${username.toLowerCase()}`] = { email, record };
     localStorage.setItem(USERNAME_EMAIL_CACHE_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage errors
@@ -491,7 +509,8 @@ export default function ZamoraLoginPage() {
     localStorage.setItem("zamora_role", targetRole);
     localStorage.setItem("role", targetRole);
 
-    router.replace(getDashboardRoute(targetRole));
+    // Immediate hard navigation prevents Next.js client-router/middleware stall on first login
+    window.location.replace(getDashboardRoute(targetRole));
   }
 
   async function handleSignIn(e: React.FormEvent) {
@@ -541,17 +560,18 @@ export default function ZamoraLoginPage() {
 
       const targetRole: AccountRole = selectedPortal;
 
-      // FAST PATH 2: Cached username -> email (skips RPC completely = 1 single request!)
-      const cachedEmail = getCachedAuthEmail(targetRole, cleanId);
-      if (cachedEmail) {
+      // FAST PATH 2: Cached username -> email + record (skips RPC completely = 1 single request!)
+      const cachedEntry = getCachedLoginEntry(targetRole, cleanId);
+      if (cachedEntry?.email) {
         const { data: authData, error: authErr } =
           await supabase.auth.signInWithPassword({
-            email: cachedEmail,
+            email: cachedEntry.email,
             password: cleanPass,
           });
 
         if (!authErr && authData.user) {
           saveSessionAndGoFast(targetRole, {
+            ...(cachedEntry.record || {}),
             id: authData.user.id,
             email: authData.user.email,
             username: cleanId,
@@ -560,7 +580,7 @@ export default function ZamoraLoginPage() {
         }
       }
 
-      // FALLBACK: First-time login on this device -> call RPC once and cache the email
+      // FALLBACK: First-time login on this device -> call RPC once and cache email + record
       const { data: rpcRes, error: rpcErr } = await supabase.rpc(
         "zamora_portal_login",
         {
@@ -576,6 +596,8 @@ export default function ZamoraLoginPage() {
 
       if (rpcRes && rpcRes.try_auth_email) {
         const resolvedEmail = String(rpcRes.try_auth_email);
+        const rec = (rpcRes.record as Record<string, unknown>) || {};
+
         const { data: authData, error: authErr } =
           await supabase.auth.signInWithPassword({
             email: resolvedEmail,
@@ -594,10 +616,9 @@ export default function ZamoraLoginPage() {
           );
         }
 
-        // Cache for instant <1s future logins on this device
-        setCachedAuthEmail(targetRole, cleanId, resolvedEmail);
+        // Cache email + record for instant <1s future logins on this device
+        setCachedLoginEntry(targetRole, cleanId, resolvedEmail, rec);
 
-        const rec = (rpcRes.record as Record<string, unknown>) || {};
         saveSessionAndGoFast(targetRole, {
           ...rec,
           id: authData.user.id,
