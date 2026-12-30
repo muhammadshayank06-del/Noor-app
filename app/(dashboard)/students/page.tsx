@@ -448,6 +448,9 @@ export default function StudentsManagementPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [downloadingPhotoId, setDownloadingPhotoId] = useState<string | null>(null);
 
+  // Password is kept only in this screen's memory, for one-time sharing
+  const [newLogin, setNewLogin] = useState<{ student: Student; password: string } | null>(null);
+
   // Student Quick-View Modal
   const [viewingStudent, setViewingStudent] = useState<Student | null>(null);
 
@@ -662,14 +665,7 @@ export default function StudentsManagementPage() {
               : row.login_username != null && String(row.login_username).trim()
               ? String(row.login_username).trim()
               : profUsername || null,
-          portal_password:
-            row.portal_password != null && String(row.portal_password).trim()
-              ? String(row.portal_password).trim()
-              : row.initial_password != null && String(row.initial_password).trim()
-              ? String(row.initial_password).trim()
-              : row.password != null && String(row.password).trim()
-              ? String(row.password).trim()
-              : null,
+          portal_password: null,
           cnic_bform:
             row.cnic_bform != null
               ? String(row.cnic_bform)
@@ -793,6 +789,7 @@ export default function StudentsManagementPage() {
     setEditingStudentId(null);
     setViewingStudent(null);
     setNotice(null);
+    setNewLogin(null);
     await loadData(newInstitutionId);
   }
 
@@ -857,14 +854,14 @@ export default function StudentsManagementPage() {
     if (st.portal_password && st.portal_password.trim()) {
       return st.portal_password.trim();
     }
-    return "Not saved (Edit to set)";
+    return "Hidden (reset in Edit)";
   }
 
-  function handleSendWelcomeWhatsApp(st: Student) {
+  function handleSendWelcomeWhatsApp(st: Student, newPassword?: string) {
     const phone = normalizeWhatsappPhone(st.guardian_phone || st.phone);
     const instName = activeInstitutionName();
     const uName = resolveStudentLoginUsername(st);
-    const uPass = st.portal_password?.trim() || "(Set by Admin / Contact Office)";
+    const uPass = newPassword || "(Contact the school office to reset)";
     const clsName = classLabel(st.class_id);
     const feeLine =
       st.monthly_fee > 0
@@ -1151,7 +1148,6 @@ export default function StudentsManagementPage() {
       ["department", department.trim() || null],
       ["roll_no", rollNo.trim() || null],
       ["username", username.trim().toLowerCase() || null],
-      ["portal_password", portalPassword.trim() || null],
       ["cnic_bform", cnicBform.trim() || null],
       ["blood_group", bloodGroup || null],
       ["monthly_fee", parsedFee],
@@ -1233,8 +1229,17 @@ export default function StudentsManagementPage() {
       return;
     }
 
+    const newPass = portalPassword.trim();
+    const existingStudent = students.find((s) => s.id === editingStudentId);
+    if (existingStudent?.profile_id && newPass && newPass.length < 8) {
+      setNotice({ type: "err", text: "The new password must contain at least 8 characters." });
+      return;
+    }
+
     setSaving(true);
     setNotice(null);
+    setNewLogin(null);
+    let shareLogin: { student: Student; password: string } | null = null;
 
     try {
       const payload = buildSafeStudentPayload(activeInstitutionId);
@@ -1279,7 +1284,7 @@ export default function StudentsManagementPage() {
           /^[a-z0-9._-]{3,30}$/.test(cleanUsername) &&
           portalPassword.trim().length >= 8
         ) {
-          await fetch("/api/login-accounts", {
+          const created = await fetch("/api/login-accounts", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1289,7 +1294,29 @@ export default function StudentsManagementPage() {
               account_type: "student",
               institution_id: activeInstitutionId,
             }),
-          }).catch(() => null);
+          });
+          const createdResult = await created.json();
+          if (!created.ok) {
+            throw new Error(createdResult.error || "Login account creation failed.");
+          }
+          shareLogin = {
+            student: { ...editedStudentObj, username: cleanUsername },
+            password: newPass,
+          };
+        } else if (editedStudentObj?.profile_id && newPass) {
+          const reset = await fetch("/api/login-accounts", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              user_id: editedStudentObj.profile_id,
+              password: newPass,
+            }),
+          });
+          const resetResult = await reset.json();
+          if (!reset.ok) {
+            throw new Error(resetResult.error || "Password reset failed.");
+          }
+          shareLogin = { student: editedStudentObj, password: newPass };
         }
 
         setNotice({
@@ -1364,6 +1391,24 @@ export default function StudentsManagementPage() {
           }
         }
 
+        if (insertedStudentId && cleanUsername && newPass.length >= 8) {
+          shareLogin = {
+            student: {
+              id: insertedStudentId,
+              full_name: fullName.trim(),
+              admission_no: admissionNo.trim(),
+              class_id: classId || null,
+              department: department || null,
+              guardian_phone: guardianPhone.trim() || null,
+              phone: null,
+              monthly_fee: parsedFee,
+              username: cleanUsername,
+              email: null,
+            } as Student,
+            password: newPass,
+          };
+        }
+
         let firstBillReceipt: string | null = null;
         if (
           insertedStudentId &&
@@ -1393,6 +1438,7 @@ export default function StudentsManagementPage() {
       }
 
       resetForm();
+      setNewLogin(shareLogin);
       await loadData(activeInstitutionId);
     } catch (err: unknown) {
       setNotice({
@@ -2072,7 +2118,6 @@ export default function StudentsManagementPage() {
           ["blood_group", bloodVal || null],
           ["monthly_fee", resolvedMonthlyFee],
           ["username", loginUserVal || existing?.username || null],
-          ["portal_password", loginPassVal || existing?.portal_password || null],
         ];
 
         for (const [k, v] of extras) {
@@ -3382,7 +3427,7 @@ export default function StudentsManagementPage() {
             2,
             144,
             "PORTAL USERNAME / INITIAL PASS",
-            `${resolveStudentLoginUsername(st)}  /  ${st.portal_password || "Not set"}`,
+            `${resolveStudentLoginUsername(st)}  /  ${st.portal_password || "Hidden"}`,
             "#1e5b3f"
           );
           drawField(3, 144, "RESIDENTIAL ADDRESS", st.address || "—");
@@ -4165,6 +4210,20 @@ export default function StudentsManagementPage() {
           </div>
         )}
 
+        {newLogin && (
+          <div className="no-print" style={{ ...noticeBanner, background: "#faf6ed", borderColor: "#c59b43", flexWrap: "wrap" }}>
+            <span style={{ flex: 1, minWidth: 200 }}>
+              Send {newLogin.student.full_name}&apos;s login now. The password cannot be viewed later.
+            </span>
+            <button type="button" style={whatsappPrimaryBtn} onClick={() => handleSendWelcomeWhatsApp(newLogin.student, newLogin.password)}>
+              <MessageCircle size={15} /> Send on WhatsApp
+            </button>
+            <button type="button" style={backBtn} onClick={() => setNewLogin(null)}>
+              Done
+            </button>
+          </div>
+        )}
+
         {/* CLASS-WISE AWARD LIST PANEL */}
         {showAwardList && selectedInstitutionId && (
           <div id="student-award-list-panel">
@@ -4492,11 +4551,11 @@ export default function StudentsManagementPage() {
                     minLength={editingStudentId ? undefined : 8}
                     value={portalPassword}
                     onChange={(e) => setPortalPassword(e.target.value)}
-                    placeholder="Minimum 8 characters"
+                    placeholder={editingStudentId ? "Leave blank to keep current" : "Minimum 8 characters"}
                     style={inputStyle}
                   />
                   <span style={{ display: "block", marginTop: 3, fontSize: 11, color: "#7a6850" }}>
-                    Saved for initial handout (may differ if student changes it).
+                    Not stored. Share it right after saving.
                   </span>
                 </label>
 
