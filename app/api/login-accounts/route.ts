@@ -66,6 +66,40 @@ async function authorize() {
   return { user, profile };
 }
 
+// Readable copy of an Institution Admin password, visible to the Platform Owner only
+async function saveAdminPassword(institutionId: string, password: string) {
+  const { error } = await adminClient
+    .from("institution_admin_passwords")
+    .upsert({
+      institution_id: institutionId,
+      password,
+      updated_at: new Date().toISOString(),
+    });
+
+  if (error) {
+    console.error("Failed to save admin password for owner:", error.message);
+  }
+}
+
+// Teacher / student password, readable by their institution admin and the owner
+async function savePortalPassword(
+  userId: string,
+  institutionId: string | null,
+  password: string
+) {
+  if (!institutionId) return;
+  const { error } = await adminClient.from("portal_passwords").upsert({
+    user_id: userId,
+    institution_id: institutionId,
+    password,
+    updated_at: new Date().toISOString(),
+  });
+
+  if (error) {
+    console.error("Failed to save portal password:", error.message);
+  }
+}
+
 function validAccountType(value: unknown): value is AccountType {
   return value === "admin" || value === "teacher" || value === "student";
 }
@@ -131,6 +165,7 @@ export async function GET(request: NextRequest) {
       user_id: string;
       username: string;
       role: string;
+      login_password: string | null;
     }[] = [];
 
     if (profileIds.length > 0) {
@@ -147,7 +182,26 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      accounts = data || [];
+      const { data: saved, error: savedError } = await adminClient
+        .from("portal_passwords")
+        .select("user_id, password")
+        .in("user_id", profileIds);
+
+      if (savedError) {
+        return NextResponse.json(
+          { error: savedError.message },
+          { status: 500 }
+        );
+      }
+
+      const passwords = new Map(
+        (saved || []).map((row) => [row.user_id, row.password])
+      );
+
+      accounts = (data || []).map((item) => ({
+        ...item,
+        login_password: passwords.get(item.user_id) || null,
+      }));
     }
 
     const people = filteredRecords.map((record) => {
@@ -159,6 +213,7 @@ export async function GET(request: NextRequest) {
         ...record,
         has_login: Boolean(account),
         username: account?.username || null,
+        login_password: account?.login_password || null,
       };
     });
 
@@ -397,6 +452,8 @@ export async function POST(request: NextRequest) {
       }
 
       createdAccount = true;
+
+      await saveAdminPassword(inst.id, password);
 
       // Sync admin username & password to institutions table for Owner Dashboard
       const { error: instSyncError } = await adminClient
@@ -648,6 +705,8 @@ export async function POST(request: NextRequest) {
 
     linkedRecord = true;
 
+    await savePortalPassword(createdUserId, person.institution_id, password);
+
     return NextResponse.json({
       success: true,
       message: "Login account created successfully.",
@@ -815,6 +874,22 @@ export async function PATCH(request: NextRequest) {
           { status: 500 }
         );
       }
+    }
+
+    if (
+      newPassword &&
+      targetProfile.role === "admin" &&
+      targetProfile.institution_id
+    ) {
+      await saveAdminPassword(targetProfile.institution_id, newPassword);
+    }
+
+    if (newPassword && ["teacher", "student"].includes(targetProfile.role)) {
+      await savePortalPassword(
+        targetUserId,
+        targetProfile.institution_id,
+        newPassword
+      );
     }
 
     // 3. If username changed, keep profiles.email in sync
