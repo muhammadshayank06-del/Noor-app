@@ -131,13 +131,12 @@ export async function GET(request: NextRequest) {
       user_id: string;
       username: string;
       role: string;
-      login_password: string | null;
     }[] = [];
 
     if (profileIds.length > 0) {
       const { data, error } = await adminClient
         .from("user_login_accounts")
-        .select("user_id, username, role, login_password")
+        .select("user_id, username, role")
         .in("user_id", profileIds)
         .eq("role", type);
 
@@ -160,7 +159,6 @@ export async function GET(request: NextRequest) {
         ...record,
         has_login: Boolean(account),
         username: account?.username || null,
-        login_password: account?.login_password || null,
       };
     });
 
@@ -392,7 +390,6 @@ export async function POST(request: NextRequest) {
           username,
           role: "admin",
           institution_id: inst.id,
-          login_password: password,
         });
 
       if (accountError) {
@@ -406,7 +403,6 @@ export async function POST(request: NextRequest) {
         .from("institutions")
         .update({
           admin_username: username,
-          admin_code: password,
         })
         .eq("id", inst.id);
 
@@ -632,7 +628,6 @@ export async function POST(request: NextRequest) {
         username,
         role: accountType,
         institution_id: person.institution_id || null,
-        login_password: password,
       });
 
     if (accountError) {
@@ -737,9 +732,9 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    if (newPassword && newPassword.length < 6) {
+    if (newPassword && newPassword.length < 8) {
       return NextResponse.json(
-        { error: "Password must be at least 6 characters." },
+        { error: "Password must be at least 8 characters." },
         { status: 400 }
       );
     }
@@ -807,25 +802,19 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    // 2. Sync to user_login_accounts so Admin always sees the updated password/username
-    const accountUpdates: {
-      login_password?: string;
-      username?: string;
-    } = {};
+    // 2. Keep the username in sync (passwords are never stored by the app)
+    if (newUsername) {
+      const { error: accountUpdateErr } = await adminClient
+        .from("user_login_accounts")
+        .update({ username: newUsername })
+        .eq("user_id", targetUserId);
 
-    if (newPassword) accountUpdates.login_password = newPassword;
-    if (newUsername) accountUpdates.username = newUsername;
-
-    const { error: accountUpdateErr } = await adminClient
-      .from("user_login_accounts")
-      .update(accountUpdates)
-      .eq("user_id", targetUserId);
-
-    if (accountUpdateErr) {
-      return NextResponse.json(
-        { error: accountUpdateErr.message },
-        { status: 500 }
-      );
+      if (accountUpdateErr) {
+        return NextResponse.json(
+          { error: accountUpdateErr.message },
+          { status: 500 }
+        );
+      }
     }
 
     // 3. If username changed, keep profiles.email in sync
@@ -836,19 +825,15 @@ export async function PATCH(request: NextRequest) {
         .eq("id", targetUserId);
     }
 
-    // 4. If target user is an Institution Admin, sync to institutions table for Owner Dashboard
-    if (targetProfile.role === "admin" && targetProfile.institution_id) {
-      const instUpdates: {
-        admin_code?: string;
-        admin_username?: string;
-      } = {};
-
-      if (newPassword) instUpdates.admin_code = newPassword;
-      if (newUsername) instUpdates.admin_username = newUsername;
-
+    // 4. Keep an Institution Admin's username in sync for the Owner Dashboard
+    if (
+      newUsername &&
+      targetProfile.role === "admin" &&
+      targetProfile.institution_id
+    ) {
       const { error: instUpdateErr } = await adminClient
         .from("institutions")
-        .update(instUpdates)
+        .update({ admin_username: newUsername })
         .eq("id", targetProfile.institution_id);
 
       if (instUpdateErr) {
