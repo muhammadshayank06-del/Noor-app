@@ -547,7 +547,7 @@ export default function StudentsManagementPage() {
 
     setLoading(true);
 
-    const [classRes, studentRes, profilesRes] = await Promise.all([
+    const [classRes, studentRes, profilesRes, passwordRes] = await Promise.all([
       supabase
         .from("classes")
         .select("*")
@@ -563,7 +563,17 @@ export default function StudentsManagementPage() {
         .select("id, username, email")
         .eq("role", "student")
         .eq("institution_id", targetInstitutionId),
+      supabase
+        .from("portal_passwords")
+        .select("user_id, password")
+        .eq("institution_id", targetInstitutionId),
     ]);
+
+    const passwordMap = new Map<string, string>(
+      ((passwordRes.data || []) as Array<{ user_id: string; password: string }>).map(
+        (p) => [p.user_id, p.password]
+      )
+    );
 
     if (classRes.error || studentRes.error) {
       setNotice({
@@ -665,7 +675,7 @@ export default function StudentsManagementPage() {
               : row.login_username != null && String(row.login_username).trim()
               ? String(row.login_username).trim()
               : profUsername || null,
-          portal_password: null,
+          portal_password: (profId && passwordMap.get(profId)) || null,
           cnic_bform:
             row.cnic_bform != null
               ? String(row.cnic_bform)
@@ -854,14 +864,14 @@ export default function StudentsManagementPage() {
     if (st.portal_password && st.portal_password.trim()) {
       return st.portal_password.trim();
     }
-    return "Hidden (reset in Edit)";
+    return "Not saved (reset in Edit)";
   }
 
   function handleSendWelcomeWhatsApp(st: Student, newPassword?: string) {
     const phone = normalizeWhatsappPhone(st.guardian_phone || st.phone);
     const instName = activeInstitutionName();
     const uName = resolveStudentLoginUsername(st);
-    const uPass = newPassword || "(Contact the school office to reset)";
+    const uPass = newPassword || st.portal_password || "(Contact the school office to reset)";
     const clsName = classLabel(st.class_id);
     const feeLine =
       st.monthly_fee > 0
@@ -1231,7 +1241,7 @@ export default function StudentsManagementPage() {
 
     const newPass = portalPassword.trim();
     const existingStudent = students.find((s) => s.id === editingStudentId);
-    if (existingStudent?.profile_id && newPass && newPass.length < 8) {
+    if (existingStudent?.profile_id && newPass && newPass !== existingStudent.portal_password && newPass.length < 8) {
       setNotice({ type: "err", text: "The new password must contain at least 8 characters." });
       return;
     }
@@ -1303,7 +1313,7 @@ export default function StudentsManagementPage() {
             student: { ...editedStudentObj, username: cleanUsername },
             password: newPass,
           };
-        } else if (editedStudentObj?.profile_id && newPass) {
+        } else if (editedStudentObj?.profile_id && newPass && newPass !== editedStudentObj.portal_password) {
           const reset = await fetch("/api/login-accounts", {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -3427,7 +3437,7 @@ export default function StudentsManagementPage() {
             2,
             144,
             "PORTAL USERNAME / INITIAL PASS",
-            `${resolveStudentLoginUsername(st)}  /  ${st.portal_password || "Hidden"}`,
+            `${resolveStudentLoginUsername(st)}  /  ${st.portal_password || "Not saved"}`,
             "#1e5b3f"
           );
           drawField(3, 144, "RESIDENTIAL ADDRESS", st.address || "—");
@@ -4213,7 +4223,7 @@ export default function StudentsManagementPage() {
         {newLogin && (
           <div className="no-print" style={{ ...noticeBanner, background: "#faf6ed", borderColor: "#c59b43", flexWrap: "wrap" }}>
             <span style={{ flex: 1, minWidth: 200 }}>
-              Send {newLogin.student.full_name}&apos;s login now. The password cannot be viewed later.
+              Send {newLogin.student.full_name}&apos;s login details.
             </span>
             <button type="button" style={whatsappPrimaryBtn} onClick={() => handleSendWelcomeWhatsApp(newLogin.student, newLogin.password)}>
               <MessageCircle size={15} /> Send on WhatsApp
@@ -4555,7 +4565,7 @@ export default function StudentsManagementPage() {
                     style={inputStyle}
                   />
                   <span style={{ display: "block", marginTop: 3, fontSize: 11, color: "#7a6850" }}>
-                    Not stored. Share it right after saving.
+                    Visible to your institution admin. Change it here to reset.
                   </span>
                 </label>
 
