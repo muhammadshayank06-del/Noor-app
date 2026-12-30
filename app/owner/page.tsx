@@ -197,9 +197,18 @@ export default function PlatformOwnerInstitutionsPage() {
     const instRes = await supabase
       .from("institutions")
       .select(
-        "id, name, code, city, phone, email, admin_username, admin_code, status, created_at, setup_fee, billing_cycle, plan_amount, due_day, grace_days, last_paid_date, contract_start_date, contract_end_date, enabled_modules, suspension_reason"
+        "id, name, code, city, phone, email, admin_username, status, created_at, setup_fee, billing_cycle, plan_amount, due_day, grace_days, last_paid_date, contract_start_date, contract_end_date, enabled_modules, suspension_reason"
       )
       .order("created_at", { ascending: false });
+
+    const passwordRes = await supabase
+      .from("institution_admin_passwords")
+      .select("institution_id, password");
+    const passwords = new Map<string, string>(
+      (
+        (passwordRes.data || []) as Array<{ institution_id: string; password: string }>
+      ).map((p) => [p.institution_id, p.password])
+    );
 
     if (instRes.error) {
       setNotice({ type: "err", text: instRes.error.message });
@@ -214,7 +223,7 @@ export default function PlatformOwnerInstitutionsPage() {
         phone: row.phone != null ? String(row.phone) : null,
         email: row.email != null ? String(row.email) : null,
         admin_username: row.admin_username != null ? String(row.admin_username) : null,
-        admin_code: row.admin_code != null ? String(row.admin_code) : null,
+        admin_code: passwords.get(String(row.id)) || null,
         status: (row.status != null ? String(row.status) : "active") as CampusStatus,
         created_at: row.created_at != null ? String(row.created_at) : null,
         setup_fee: Number(row.setup_fee ?? 0),
@@ -578,6 +587,55 @@ export default function PlatformOwnerInstitutionsPage() {
     setInstitutions((prev) => prev.filter((item) => item.id !== inst.id));
     setNotice({ type: "ok", text: `Deleted institution "${inst.name}".` });
     await loadInstitutions();
+  }
+
+  async function resetAdminPassword(inst: Institution) {
+    if (!supabase) return;
+
+    const newPassword = window
+      .prompt(`New admin password for "${inst.name}" (at least 8 characters):`)
+      ?.trim();
+    if (!newPassword) return;
+    if (newPassword.length < 8) {
+      setNotice({ type: "err", text: "Password must be at least 8 characters." });
+      return;
+    }
+
+    setNotice(null);
+
+    const { data: admins, error } = await supabase
+      .from("profiles")
+      .select("id, email")
+      .eq("institution_id", inst.id)
+      .eq("role", "admin");
+
+    const loginEmail = `${inst.admin_username}@zamora-login.example.com`;
+    const admin =
+      admins?.find((a) => a.email === loginEmail) ??
+      (admins?.length === 1 ? admins[0] : null);
+
+    if (error || !admin) {
+      setNotice({
+        type: "err",
+        text: error?.message || "Could not find this institution's admin account.",
+      });
+      return;
+    }
+
+    const response = await fetch("/api/login-accounts", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: admin.id, password: newPassword }),
+    });
+    const result = await response.json();
+
+    if (!response.ok) {
+      setNotice({ type: "err", text: result.error || "Password reset failed." });
+      return;
+    }
+
+    await loadInstitutions();
+    setNotice({ type: "ok", text: `Admin password updated for "${inst.name}".` });
   }
 
   function copyCredentials(inst: Institution) {
@@ -1054,8 +1112,15 @@ export default function PlatformOwnerInstitutionsPage() {
                             {inst.admin_username || "—"}
                           </div>
                           <div style={{ fontSize: 12, fontFamily: "monospace", color: "#735318" }}>
-                            {inst.admin_code || "—"}
+                            {inst.admin_code || "Not saved"}
                           </div>
+                          <button
+                            type="button"
+                            onClick={() => void resetAdminPassword(inst)}
+                            style={{ ...goldOutlineBtnSmall, marginTop: 6 }}
+                          >
+                            Reset password
+                          </button>
                         </td>
                         <td style={tdStyle}>
                           <span
