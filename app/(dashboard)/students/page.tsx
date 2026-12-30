@@ -343,6 +343,47 @@ async function fetchUnpaidBalancesMap(
   return map;
 }
 
+async function removeStudentPhotos(
+  rows: Array<{ admission_no: string | null; photo_url: string | null }>,
+  institutionId: string
+): Promise<boolean> {
+  if (!supabase) return false;
+  const bucket = supabase.storage.from(PHOTO_BUCKET);
+  const paths = new Set<string>();
+  let ok = true;
+
+  for (const row of rows) {
+    // Current photo (thumbnail + HD)
+    const raw = row.photo_url?.split(`/${PHOTO_BUCKET}/`)[1]?.split("?")[0];
+    if (raw) {
+      const path = decodeURIComponent(raw);
+      if (path.startsWith(`${institutionId}/`)) {
+        paths.add(path);
+        paths.add(getHdPhotoUrl(path));
+      }
+    }
+
+    // Older photos of the same student
+    const adm = (row.admission_no || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-");
+    if (!adm) continue;
+    const { data, error } = await bucket.list(institutionId, { search: adm });
+    if (error) ok = false;
+    const exact = new RegExp(`^${adm}-\\d+-(thumb|hd)\\.webp$`);
+    data?.forEach((f) => {
+      if (exact.test(f.name)) paths.add(`${institutionId}/${f.name}`);
+    });
+  }
+
+  if (paths.size > 0) {
+    const { error } = await bucket.remove(Array.from(paths));
+    if (error) ok = false;
+  }
+  return ok;
+}
+
 export default function StudentsManagementPage() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1383,21 +1424,28 @@ export default function StudentsManagementPage() {
     setDeletingId(st.id);
     setNotice(null);
 
-    const { error } = await supabase
+    const { data: deleted, error } = await supabase
       .from("students")
       .delete()
       .eq("id", st.id)
-      .eq("institution_id", activeInstitutionId);
+      .eq("institution_id", activeInstitutionId)
+      .select("admission_no, photo_url");
 
-    if (error) {
-      setNotice({ type: "err", text: error.message });
+    if (error || !deleted?.length) {
+      setNotice({
+        type: "err",
+        text: error?.message || "Student was not deleted.",
+      });
     } else {
+      const photosOk = await removeStudentPhotos(deleted, activeInstitutionId);
       setSelectedIds((prev) => prev.filter((id) => id !== st.id));
       if (viewingStudent?.id === st.id) setViewingStudent(null);
       if (editingStudentId === st.id) resetForm();
       setNotice({
-        type: "ok",
-        text: `Removed student ${st.full_name || st.admission_no}.`,
+        type: photosOk ? "ok" : "err",
+        text: `Removed student ${st.full_name || st.admission_no}.${
+          photosOk ? "" : " The photo could not be removed."
+        }`,
       });
       await loadData(activeInstitutionId);
     }
@@ -1505,18 +1553,25 @@ export default function StudentsManagementPage() {
 
     try {
       const CHUNK_SIZE = 100;
+      let deletedCount = 0;
+      let photosOk = true;
+
       for (let i = 0; i < selectedIds.length; i += CHUNK_SIZE) {
         const chunk = selectedIds.slice(i, i + CHUNK_SIZE);
-        const { error } = await sb
+        const { data: deleted, error } = await sb
           .from("students")
           .delete()
           .in("id", chunk)
-          .eq("institution_id", activeInstitutionId);
+          .eq("institution_id", activeInstitutionId)
+          .select("admission_no, photo_url");
 
         if (error) throw error;
+        deletedCount += deleted?.length ?? 0;
+        if (!(await removeStudentPhotos(deleted ?? [], activeInstitutionId))) {
+          photosOk = false;
+        }
       }
 
-      const deletedCount = selectedIds.length;
       if (editingStudentId && selectedIds.includes(editingStudentId)) {
         resetForm();
       }
@@ -1525,8 +1580,10 @@ export default function StudentsManagementPage() {
       }
       setSelectedIds([]);
       setNotice({
-        type: "ok",
-        text: `Successfully deleted ${deletedCount} student(s).`,
+        type: photosOk ? "ok" : "err",
+        text: `Deleted ${deletedCount} student(s).${
+          photosOk ? "" : " Some photos could not be removed."
+        }`,
       });
       await loadData(activeInstitutionId);
     } catch (err: unknown) {
