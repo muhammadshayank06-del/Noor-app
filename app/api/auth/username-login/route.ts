@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -49,14 +48,14 @@ export async function POST(request: NextRequest) {
     }
 
     const username =
-      typeof body.username === "string"
+      typeof body?.username === "string"
         ? body.username.trim().toLowerCase()
         : "";
 
     const password =
-      typeof body.password === "string" ? body.password : "";
+      typeof body?.password === "string" ? body.password : "";
 
-    const role = body.role;
+    const role = body?.role;
 
     if (!username || !password || !role) {
       return NextResponse.json(
@@ -82,7 +81,8 @@ export async function POST(request: NextRequest) {
     const { data: account, error: accountError } = await adminClient
       .from("user_login_accounts")
       .select("user_id, username, role")
-      .ilike("username", username)
+      // "_" is a wildcard in ilike, so escape it
+      .ilike("username", username.replace(/_/g, "\\_"))
       .eq("role", role)
       .maybeSingle();
 
