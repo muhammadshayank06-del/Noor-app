@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createClient as createServerSupabase } from "../../../lib/supabase/server";
 
 type CreateTeacherBody = {
@@ -22,7 +22,6 @@ type CreateTeacherBody = {
 
 type UpdateTeacherBody = CreateTeacherBody & {
   id?: string;
-  profile_id?: string | null;
 };
 
 const ADMIN_ROLES = new Set(["admin", "platform_owner"]);
@@ -40,6 +39,30 @@ function normalizeNumber(value: unknown): number | null {
 
   const result = Number(value);
   return Number.isFinite(result) ? result : null;
+}
+
+// "_" is a wildcard in ilike, so escape it
+function escapeLike(value: string): string {
+  return value.replace(/_/g, "\\_");
+}
+
+// Teacher password, readable by their institution admin and the owner
+async function savePortalPassword(
+  client: SupabaseClient,
+  userId: string,
+  institutionId: string,
+  password: string
+) {
+  const { error } = await client.from("portal_passwords").upsert({
+    user_id: userId,
+    institution_id: institutionId,
+    password,
+    updated_at: new Date().toISOString(),
+  });
+
+  if (error) {
+    console.error("Failed to save teacher password:", error.message);
+  }
 }
 
 function getServiceRoleClient() {
@@ -164,7 +187,7 @@ export async function POST(request: NextRequest) {
     const employeeNo = normalizeString(body.employee_no);
     const fullName = normalizeString(body.full_name);
     const username = normalizeString(body.username)?.toLowerCase() ?? "";
-    const password = body.password ?? "";
+    const password = typeof body.password === "string" ? body.password : "";
 
     if (!employeeNo || !fullName || !username || !password) {
       return NextResponse.json(
@@ -220,7 +243,7 @@ export async function POST(request: NextRequest) {
       await adminClient
         .from("user_login_accounts")
         .select("id")
-        .ilike("username", username)
+        .ilike("username", escapeLike(username))
         .maybeSingle();
 
     if (usernameError) {
@@ -319,6 +342,8 @@ export async function POST(request: NextRequest) {
     if (teacherError) {
       throw new Error(`Teacher record creation failed: ${teacherError.message}`);
     }
+
+    await savePortalPassword(adminClient, newUserId, institutionId, password);
 
     return NextResponse.json(
       {
@@ -440,9 +465,29 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const profileId =
-      normalizeString(body.profile_id) ||
-      (existingTeacher.profile_id ? String(existingTeacher.profile_id) : null);
+    // Only trust the account linked in the database, never one sent by the browser
+    const profileId = existingTeacher.profile_id
+      ? String(existingTeacher.profile_id)
+      : null;
+
+    if (profileId) {
+      const { data: target } = await adminClient
+        .from("profiles")
+        .select("role, institution_id")
+        .eq("id", profileId)
+        .maybeSingle();
+
+      if (
+        !target ||
+        target.role !== "teacher" ||
+        String(target.institution_id) !== institutionId
+      ) {
+        return NextResponse.json(
+          { error: "This teacher is linked to an account you cannot change." },
+          { status: 403 }
+        );
+      }
+    }
 
     const newUsername = normalizeString(body.username)?.toLowerCase() ?? null;
     const newPassword = typeof body.password === "string" ? body.password : "";
@@ -505,7 +550,7 @@ export async function PATCH(request: NextRequest) {
         const { data: takenUsername, error: checkError } = await adminClient
           .from("user_login_accounts")
           .select("id, user_id")
-          .ilike("username", newUsername)
+          .ilike("username", escapeLike(newUsername))
           .neq("user_id", profileId)
           .maybeSingle();
 
@@ -579,6 +624,15 @@ export async function PATCH(request: NextRequest) {
             { status: 500 }
           );
         }
+      }
+
+      if (newPassword) {
+        await savePortalPassword(
+          adminClient,
+          profileId,
+          institutionId,
+          newPassword
+        );
       }
 
       await adminClient
