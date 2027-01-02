@@ -1085,7 +1085,7 @@ export default function StudentsManagementPage() {
     setRollNo(st.roll_no || "");
     setGuardianPhone(st.guardian_phone || st.phone || "");
     setEmail(st.email || "");
-    setUsername(resolveStudentLoginUsername(st));
+    setUsername(st.profile_id ? resolveStudentLoginUsername(st) : "");
     setPortalPassword(st.portal_password || "");
     setCnicBform(st.cnic_bform || "");
     setBloodGroup(st.blood_group || "");
@@ -1172,7 +1172,7 @@ export default function StudentsManagementPage() {
       ["father_name", fatherName.trim() || null],
       ["department", department.trim() || null],
       ["roll_no", rollNo.trim() || null],
-      ["username", username.trim().toLowerCase() || null],
+      ["username", editingStudentId || portalPassword.trim() ? username.trim().toLowerCase() || null : null],
       ["cnic_bform", cnicBform.trim() || null],
       ["blood_group", bloodGroup || null],
       ["monthly_fee", parsedFee],
@@ -1224,18 +1224,18 @@ export default function StudentsManagementPage() {
 
     const parsedFee = Math.max(0, Number(monthlyFee) || 0);
     const cleanUsername = username.trim().toLowerCase();
-    if (!editingStudentId) {
+    if (!editingStudentId && portalPassword.trim()) {
       if (!/^[a-z0-9._-]{3,30}$/.test(cleanUsername)) {
         setNotice({
           type: "err",
-          text: "Portal Username must be 3–30 characters (letters, numbers, dots, underscores, or hyphens).",
+          text: "To create a login, the username must be 3–30 characters (letters, numbers, dots, underscores, or hyphens).",
         });
         return;
       }
       if (portalPassword.trim().length < 8) {
         setNotice({
           type: "err",
-          text: "Portal Password must contain at least 8 characters.",
+          text: "To create a login, the password must contain at least 8 characters. Leave it blank to add the student without a login.",
         });
         return;
       }
@@ -1332,6 +1332,7 @@ export default function StudentsManagementPage() {
           const passwordChanged =
             !!newPass && newPass !== editedStudentObj.portal_password;
           const usernameChanged =
+            !!cleanUsername &&
             cleanUsername !==
             resolveStudentLoginUsername(editedStudentObj).toLowerCase();
 
@@ -1475,7 +1476,9 @@ export default function StudentsManagementPage() {
                 )} saved & first fee bill (${
                   firstBillReceipt || getBillingMonthLabel(admissionDate)
                 }) added to Student Portal.`
-              : `Admitted ${fullName.trim()} (${admissionNo.trim()})! Login username: ${cleanUsername}`,
+              : `Admitted ${fullName.trim()} (${admissionNo.trim()})! ${
+                  newPass ? `Login username: ${cleanUsername}` : "No login created."
+                }`,
         });
       }
 
@@ -3024,7 +3027,7 @@ export default function StudentsManagementPage() {
 
           ctx.fillStyle = "#1e5b3f";
           ctx.font = "700 15.5px system-ui, -apple-system, sans-serif";
-          ctx.fillText(resolveStudentLoginUsername(st).slice(0, 26), cols[4].x, y + 26);
+          ctx.fillText((st.profile_id ? resolveStudentLoginUsername(st) : "No login").slice(0, 26), cols[4].x, y + 26);
 
           ctx.fillStyle = st.portal_password ? "#735318" : "#7c6b56";
           ctx.font = st.portal_password
@@ -4573,9 +4576,8 @@ export default function StudentsManagementPage() {
                 </label>
 
                 <label style={labelStyle}>
-                  Portal Login Username {!editingStudentId ? "*" : ""}
+                  Portal Login Username (optional)
                   <input
-                    required={!editingStudentId}
                     minLength={3}
                     maxLength={30}
                     pattern="[a-zA-Z0-9._-]+"
@@ -4587,13 +4589,12 @@ export default function StudentsManagementPage() {
                 </label>
 
                 <label style={labelStyle}>
-                  Initial Portal Password {!editingStudentId ? "*" : ""}
+                  Portal Password (optional)
                   <input
-                    required={!editingStudentId}
                     minLength={editingStudentId ? undefined : 8}
                     value={portalPassword}
                     onChange={(e) => setPortalPassword(e.target.value)}
-                    placeholder={editingStudentId ? "Leave blank to keep current" : "Minimum 8 characters"}
+                    placeholder={editingStudentId ? "Leave blank to keep current" : "Blank = no login"}
                     style={inputStyle}
                   />
                   <span style={{ display: "block", marginTop: 3, fontSize: 11, color: "#7a6850" }}>
@@ -5214,7 +5215,7 @@ export default function StudentsManagementPage() {
                           </td>
                           <td style={tdStyle}>
                             <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1e5b3f" }}>
-                              {resolveStudentLoginUsername(st)}
+                              {st.profile_id ? resolveStudentLoginUsername(st) : "No login"}
                             </div>
                             <div
                               style={{ fontSize: 11.5, color: "#735318", fontFamily: "monospace" }}
@@ -5358,7 +5359,7 @@ export default function StudentsManagementPage() {
                             Login Username
                           </span>
                           <strong style={{ color: "#1e5b3f", wordBreak: "break-all" }}>
-                            {resolveStudentLoginUsername(st)}
+                            {st.profile_id ? resolveStudentLoginUsername(st) : "No login"}
                           </strong>
                         </div>
                         <div>
@@ -5501,7 +5502,7 @@ export default function StudentsManagementPage() {
                 <div>
                   <span style={modalFieldLabel}>Portal Login Username</span>
                   <strong style={{ color: "#1e5b3f" }}>
-                    {resolveStudentLoginUsername(viewingStudent)}
+                    {viewingStudent.profile_id ? resolveStudentLoginUsername(viewingStudent) : "No login"}
                   </strong>
                 </div>
                 <div>
