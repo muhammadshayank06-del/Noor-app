@@ -547,7 +547,7 @@ export default function StudentsManagementPage() {
 
     setLoading(true);
 
-    const [classRes, studentRes, profilesRes, passwordRes] = await Promise.all([
+    const [classRes, studentRes, profilesRes, passwordRes, loginRes] = await Promise.all([
       supabase
         .from("classes")
         .select("*")
@@ -567,7 +567,20 @@ export default function StudentsManagementPage() {
         .from("portal_passwords")
         .select("user_id, password")
         .eq("institution_id", targetInstitutionId),
+      supabase
+        .from("user_login_accounts")
+        .select("user_id, username")
+        .eq("role", "student")
+        .eq("institution_id", targetInstitutionId)
+        .range(0, 4999),
     ]);
+
+    // The username that really signs in
+    const loginMap = new Map<string, string>(
+      ((loginRes.data || []) as Array<{ user_id: string; username: string }>).map(
+        (a) => [a.user_id, a.username]
+      )
+    );
 
     const passwordMap = new Map<string, string>(
       ((passwordRes.data || []) as Array<{ user_id: string; password: string }>).map(
@@ -670,7 +683,9 @@ export default function StudentsManagementPage() {
               ? String(linkedProf.email)
               : null,
           username:
-            row.username != null && String(row.username).trim()
+            profId && loginMap.get(profId)
+              ? String(loginMap.get(profId))
+              : row.username != null && String(row.username).trim()
               ? String(row.username).trim()
               : row.login_username != null && String(row.login_username).trim()
               ? String(row.login_username).trim()
@@ -1313,20 +1328,37 @@ export default function StudentsManagementPage() {
             student: { ...editedStudentObj, username: cleanUsername },
             password: newPass,
           };
-        } else if (editedStudentObj?.profile_id && newPass && newPass !== editedStudentObj.portal_password) {
-          const reset = await fetch("/api/login-accounts", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              user_id: editedStudentObj.profile_id,
-              password: newPass,
-            }),
-          });
-          const resetResult = await reset.json();
-          if (!reset.ok) {
-            throw new Error(resetResult.error || "Password reset failed.");
+        } else if (editedStudentObj?.profile_id) {
+          const passwordChanged =
+            !!newPass && newPass !== editedStudentObj.portal_password;
+          const usernameChanged =
+            cleanUsername !==
+            resolveStudentLoginUsername(editedStudentObj).toLowerCase();
+
+          if (passwordChanged || usernameChanged) {
+            const update = await fetch("/api/login-accounts", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                user_id: editedStudentObj.profile_id,
+                ...(passwordChanged ? { password: newPass } : {}),
+                ...(usernameChanged ? { username: cleanUsername } : {}),
+              }),
+            });
+            const updateResult = await update.json();
+            if (!update.ok) {
+              throw new Error(updateResult.error || "Login update failed.");
+            }
+            const sharePassword = passwordChanged
+              ? newPass
+              : editedStudentObj.portal_password;
+            if (sharePassword) {
+              shareLogin = {
+                student: { ...editedStudentObj, username: cleanUsername },
+                password: sharePassword,
+              };
+            }
           }
-          shareLogin = { student: editedStudentObj, password: newPass };
         }
 
         setNotice({
