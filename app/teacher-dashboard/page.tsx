@@ -71,6 +71,17 @@ function getHdPhotoUrl(url: string): string {
   return url;
 }
 
+// Temporary (1 hour) link, so photos can be kept private
+async function signPhoto(url: string, hd = false): Promise<string | null> {
+  const match = url.match(/\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/([^?]+)/);
+  if (!supabase || !match) return null;
+  const path = decodeURIComponent(match[2]);
+  const { data } = await supabase.storage
+    .from(match[1])
+    .createSignedUrl(hd ? getHdPhotoUrl(path) : path, 3600);
+  return data?.signedUrl ?? null;
+}
+
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (typeof err === "string") return err;
@@ -1079,13 +1090,18 @@ export default function TeacherDashboard() {
           .eq("id", activeInstitutionId)
           .maybeSingle();
 
+        const storedPhoto = (teacherData as TeacherData).photo_url;
+        const photoLink = storedPhoto
+          ? (await signPhoto(storedPhoto)) ?? storedPhoto
+          : null;
+
         if (active) {
           setInstitutionId(activeInstitutionId);
           if (inst?.name) {
             setInstitutionName(inst.name);
           }
           setInstitutionLogoUrl(inst?.logo_url || null);
-          setTeacher(teacherData as TeacherData);
+          setTeacher({ ...(teacherData as TeacherData), photo_url: photoLink });
         }
 
         const { data: lessonData, error: lessonError } = await client
@@ -1186,9 +1202,9 @@ export default function TeacherDashboard() {
     if (!teacher?.photo_url || downloadingPhoto) return;
     setDownloadingPhoto(true);
     try {
-      const hdUrl = getHdPhotoUrl(teacher.photo_url);
-      let response = await fetch(hdUrl);
-      if (!response.ok && hdUrl !== teacher.photo_url) {
+      const hdUrl = await signPhoto(teacher.photo_url, true);
+      let response = await fetch(hdUrl ?? teacher.photo_url);
+      if (!response.ok) {
         response = await fetch(teacher.photo_url);
       }
       if (!response.ok) throw new Error("Failed to download photo.");
