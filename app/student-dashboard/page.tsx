@@ -176,6 +176,17 @@ function getHdPhotoUrl(url: string): string {
   return url;
 }
 
+// Temporary (1 hour) link, so photos can be kept private
+async function signPhoto(url: string, hd = false): Promise<string | null> {
+  const raw = url.split("/student-photos/")[1]?.split("?")[0];
+  if (!supabase || !raw) return null;
+  const path = decodeURIComponent(raw);
+  const { data } = await supabase.storage
+    .from("student-photos")
+    .createSignedUrl(hd ? getHdPhotoUrl(path) : path, 3600);
+  return data?.signedUrl ?? null;
+}
+
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error) {
     return err.message;
@@ -1297,9 +1308,9 @@ export default function StudentDashboard() {
     if (!student?.photo_url || downloadingPhoto) return;
     setDownloadingPhoto(true);
     try {
-      const hdUrl = getHdPhotoUrl(student.photo_url);
-      let response = await fetch(hdUrl);
-      if (!response.ok && hdUrl !== student.photo_url) {
+      const hdUrl = await signPhoto(student.photo_url, true);
+      let response = await fetch(hdUrl ?? student.photo_url);
+      if (!response.ok) {
         response = await fetch(student.photo_url);
       }
       if (!response.ok) throw new Error("Failed to download photo.");
@@ -1421,6 +1432,10 @@ export default function StudentDashboard() {
         throw new Error(
           "Your student record is not linked to an institution. Please contact your administrator."
         );
+      }
+
+      if (currentStudent.photo_url) {
+        currentStudent.photo_url = await signPhoto(currentStudent.photo_url);
       }
 
       setStudent(currentStudent);
